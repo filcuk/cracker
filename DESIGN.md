@@ -24,6 +24,18 @@ The refresh token is single-use: refreshing it ourselves would log Claude Code o
 - Back off exponentially on 429 or network errors (capped). Show the last good figures with a "last updated" hint rather than blanking them.
 - Manual *Refresh* bypasses the timer. It doesn't bypass the backoff after a 429.
 
+## Settings
+
+- Stored as JSON at `<app config dir>/settings.json`. On Linux that's `~/.config/net.filcuk.cracker/`; on Windows, `%APPDATA%\net.filcuk.cracker\`.
+  - Written by Rust only, through a temp file plus rename so a crash can't leave a half-written file.
+  - A missing or invalid file means defaults; unknown fields are ignored.
+  - We use a plain file rather than `tauri-plugin-store`: the frontend never touches it directly, so the plugin adds nothing.
+- **All changes go through `settings::update`**: it cleans up the values, saves, applies only what changed (always on top, poll config) and emits `settings-changed`. The widget's **On top** button and the tray item use it too, so they persist.
+- Saved: manual folders, label overrides, hidden accounts (by folder path), poll interval (30s–1h) and always on top.
+- **Start at login** isn't stored. It's read from and written to the OS by `tauri-plugin-autostart` (Linux `~/.config/autostart`, Windows registry), and it registers whichever binary is running.
+- Widget **position** is saved by `tauri-plugin-window-state` (position only; its size follows the content). It's saved when the widget is hidden and on exit.
+- The settings window opens on demand (`settings_ui::open`). Commands that create windows are `async`, because creating a window from a sync command can deadlock on Windows.
+
 ## Security
 
 - Tokens stay in Rust. They're never sent to the webview, logged or saved anywhere by cracker.

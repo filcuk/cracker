@@ -1,6 +1,8 @@
 mod accounts;
 mod credentials;
 mod poller;
+mod settings;
+mod settings_ui;
 mod tray;
 mod usage;
 mod widget;
@@ -8,8 +10,11 @@ mod widget;
 use std::sync::Arc;
 
 use tauri::{AppHandle, Manager, State, WindowEvent};
+use tauri_plugin_autostart::MacosLauncher;
+use tauri_plugin_window_state::StateFlags;
 
-use poller::{PollConfig, Poller, Snapshot};
+use poller::{Poller, Snapshot};
+use settings::SettingsStore;
 use widget::WidgetState;
 
 #[tauri::command]
@@ -28,8 +33,8 @@ fn get_always_on_top(state: State<'_, WidgetState>) -> bool {
 }
 
 #[tauri::command]
-fn set_always_on_top(app: AppHandle, on: bool) -> Result<(), String> {
-    widget::set_always_on_top(&app, on).map_err(|e| e.to_string())
+fn set_always_on_top(app: AppHandle, on: bool) {
+    widget::set_always_on_top(&app, on);
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -44,11 +49,28 @@ pub fn run() {
                 .level(log::LevelFilter::Info)
                 .build(),
         )
+        // Remember the widget's position only; its size follows its content.
+        .plugin(
+            tauri_plugin_window_state::Builder::new()
+                .with_state_flags(StateFlags::POSITION)
+                .with_denylist(&[settings_ui::WINDOW])
+                .build(),
+        )
+        .plugin(tauri_plugin_autostart::init(
+            MacosLauncher::LaunchAgent,
+            None,
+        ))
+        .plugin(tauri_plugin_dialog::init())
         .manage(WidgetState::default())
         .setup(|app| {
-            let poller = Poller::new(PollConfig::default());
+            let store = SettingsStore::load(app.path().app_config_dir().ok());
+            let initial = store.get();
+            app.manage(store);
+
+            let poller = Poller::new(initial.poll_config());
             app.manage(poller.clone());
             tray::init(app.handle())?;
+            widget::apply_always_on_top(app.handle(), initial.always_on_top);
             tauri::async_runtime::spawn(poller::run(poller, app.handle().clone()));
             Ok(())
         })
@@ -65,7 +87,13 @@ pub fn run() {
             get_snapshot,
             refresh_now,
             get_always_on_top,
-            set_always_on_top
+            set_always_on_top,
+            settings_ui::open_settings,
+            settings_ui::get_settings_view,
+            settings_ui::save_settings,
+            settings_ui::set_autostart,
+            settings_ui::pick_folder,
+            settings_ui::expand_path,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

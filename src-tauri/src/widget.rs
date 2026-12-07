@@ -3,6 +3,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use tauri::{AppHandle, Emitter, Manager};
+use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
 pub const WINDOW: &str = "main";
 pub const ON_TOP_EVENT: &str = "always-on-top-changed";
@@ -29,17 +30,25 @@ impl WidgetState {
     }
 }
 
-/// Apply "always on top" to the widget, remember it and tell all windows.
-pub fn set_always_on_top(app: &AppHandle, on: bool) -> tauri::Result<()> {
-    if let Some(win) = app.get_webview_window(WINDOW) {
-        win.set_always_on_top(on)?;
+/// User toggle (widget button, tray, settings): persisted via settings.
+pub fn set_always_on_top(app: &AppHandle, on: bool) {
+    crate::settings::update(app, |s| s.always_on_top = on);
+}
+
+/// Apply "always on top" to the window, remember it and tell all windows.
+pub fn apply_always_on_top(app: &AppHandle, on: bool) {
+    if let Some(win) = app.get_webview_window(WINDOW)
+        && let Err(e) = win.set_always_on_top(on)
+    {
+        log::warn!("failed to set always on top: {e}");
     }
     app.state::<WidgetState>()
         .always_on_top
         .store(on, Ordering::Relaxed);
-    app.emit(ON_TOP_EVENT, on)?;
+    if let Err(e) = app.emit(ON_TOP_EVENT, on) {
+        log::warn!("failed to emit {ON_TOP_EVENT}: {e}");
+    }
     crate::tray::refresh(app);
-    Ok(())
 }
 
 pub fn is_visible(app: &AppHandle) -> bool {
@@ -76,6 +85,10 @@ pub fn hide(app: &AppHandle) {
         log::warn!("failed to hide widget: {e}");
     }
     set_visible(app, false);
+    // Save the position now rather than only on exit (logout may kill us).
+    if let Err(e) = app.save_window_state(StateFlags::POSITION) {
+        log::warn!("failed to save widget position: {e}");
+    }
     crate::tray::refresh(app);
 }
 

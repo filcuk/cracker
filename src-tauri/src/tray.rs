@@ -17,6 +17,7 @@ const TRAY_ID: &str = "main";
 const ID_REFRESH: &str = "refresh";
 const ID_TOGGLE: &str = "toggle-widget";
 const ID_ON_TOP: &str = "always-on-top";
+const ID_SETTINGS: &str = "settings";
 const ID_QUIT: &str = "quit";
 
 /// Last menu content, so we only rebuild when something visible changed
@@ -96,10 +97,9 @@ fn on_menu(app: &AppHandle, id: &str) {
         ID_TOGGLE => widget::toggle(app),
         ID_ON_TOP => {
             let on = !app.state::<WidgetState>().always_on_top();
-            if let Err(e) = widget::set_always_on_top(app, on) {
-                log::warn!("failed to set always on top: {e}");
-            }
+            widget::set_always_on_top(app, on);
         }
+        ID_SETTINGS => crate::settings_ui::open(app),
         ID_QUIT => app.exit(0),
         _ => {}
     }
@@ -155,6 +155,13 @@ fn build_menu(app: &AppHandle, model: &MenuModel) -> tauri::Result<Menu<Wry>> {
         "Always on top",
         true,
         model.on_top,
+        None::<&str>,
+    )?));
+    items.push(Box::new(MenuItem::with_id(
+        app,
+        ID_SETTINGS,
+        "Settings…",
+        true,
         None::<&str>,
     )?));
     items.push(Box::new(PredefinedMenuItem::separator(app)?));

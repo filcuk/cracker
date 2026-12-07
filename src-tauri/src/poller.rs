@@ -55,7 +55,7 @@ pub struct Snapshot {
     pub polled_at: Option<DateTime<Utc>>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PollConfig {
     pub interval: Duration,
     pub accounts: AccountOptions,
@@ -96,7 +96,6 @@ impl Poller {
     }
 
     /// Replace the config and poll right away.
-    #[allow(dead_code)] // used by settings (step 5)
     pub fn set_config(&self, config: PollConfig) {
         *self.config.lock().unwrap() = config;
         self.refresh();
@@ -146,7 +145,10 @@ async fn poll_once(
         return Snapshot::default();
     };
     let env_dir = std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from);
-    let accounts = accounts::resolve(&home, env_dir.as_deref(), &config.accounts);
+    let accounts: Vec<Account> = accounts::resolve(&home, env_dir.as_deref(), &config.accounts)
+        .into_iter()
+        .filter(|a| !a.hidden)
+        .collect();
 
     let mut previous: HashMap<String, AccountUsage> = poller
         .snapshot()

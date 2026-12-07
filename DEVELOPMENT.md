@@ -49,6 +49,12 @@ CLAUDE_CONFIG_DIR=~/.claude-work claude   # log in a second account once
 
 The new folder is detected automatically. Compare the widget's figures with `/usage` inside each Claude Code session.
 
+## Notes
+
+- `target/debug/cracker` loads its UI from the dev server (`localhost:1420`). Run it through `npm run tauri dev`, or build with `npm run tauri build -- --debug --no-bundle` to embed the frontend.
+- *Start at login* registers the binary that's currently running. If you enable it from a dev build, turn it off again (or delete `~/.config/autostart/cracker.desktop`).
+- Settings and the saved widget position are in `~/.config/net.filcuk.cracker/`. Delete them to start fresh.
+
 ## Builds and CI
 
 - Build Windows installers on Windows and Linux packages on Linux. Cross-compiling isn't supported in practice.

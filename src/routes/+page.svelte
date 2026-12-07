@@ -9,6 +9,7 @@
     getSnapshot,
     onAlwaysOnTopChanged,
     onUsageUpdated,
+    openSettings,
     refreshNow,
     setAlwaysOnTop,
     type Snapshot,
@@ -77,6 +78,7 @@
     <button class="icon" class:spin={refreshing} title="Refresh now" aria-label="Refresh now" onclick={refresh}
       >↻</button
     >
+    <button class="icon" title="Settings" aria-label="Settings" onclick={openSettings}>⚙</button>
     <button class="icon" title="Close" aria-label="Close" onclick={() => appWindow.close()}>✕</button>
   </header>
 

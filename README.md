@@ -25,13 +25,23 @@ Each Claude account lives in its own config folder:
 | Default | `~/.claude` (no setup needed) |
 | Extra | `CLAUDE_CONFIG_DIR=~/.claude-work claude` |
 
-cracker detects `~/.claude` and any `~/.claude-*` folders automatically. You can add other folders, set a label for each, or hide one in **Settings**. Accounts are shown stacked in the widget.
+cracker detects `~/.claude` and any `~/.claude-*` folders automatically. Accounts are shown stacked in the widget.
+
+## Settings
+
+Open from the widget's ⚙ button or the tray menu. Changes apply immediately.
+
+- **Accounts:** rename (the label defaults to the account email), show or hide, add folders (type a path or *Browse…*), remove added folders.
+- **Refresh every:** 30 seconds to 30 minutes (default 1 minute).
+- **Keep the widget on top** and **Start at login**.
+
+Settings live in `~/.config/net.filcuk.cracker/` (Linux) or `%APPDATA%\net.filcuk.cracker\` (Windows). Delete `settings.json` to reset them.
 
 ## Usage
 
-- **Widget:** drag it anywhere. Use the pin button to keep it **always on top**. Closing it hides it to the tray.
+- **Widget:** drag it anywhere; its position is remembered. **On top** keeps it above other windows. ⚙ opens Settings. Closing it hides it to the tray.
 - **Tray icon:**
-  - **Right click:** shows each account's usage, plus *Refresh*, *Show/Hide widget*, *Always on top*, *Settings* and *Quit*.
+  - **Right click:** shows each account's usage, plus *Refresh now*, *Show/Hide widget*, *Always on top*, *Settings…* and *Quit*.
   - **Left click:** shows or hides the widget (Windows). On Linux, use *Show/Hide widget* in the menu.
 
 ## Troubleshooting

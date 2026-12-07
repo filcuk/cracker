@@ -43,3 +43,41 @@ export const setAlwaysOnTop = (on: boolean) => invoke<void>("set_always_on_top",
 
 export const onAlwaysOnTopChanged = (cb: (on: boolean) => void): Promise<UnlistenFn> =>
   listen<boolean>("always-on-top-changed", (e) => cb(e.payload));
+
+// Settings (see src-tauri/src/settings.rs and settings_ui.rs)
+
+export interface Settings {
+  manualDirs: string[];
+  /** Label overrides keyed by account id (folder path). */
+  labels: Record<string, string>;
+  hidden: string[];
+  pollIntervalSecs: number;
+  alwaysOnTop: boolean;
+}
+
+export interface AccountInfo {
+  id: string;
+  dir: string;
+  source: "detected" | "manual";
+  autoLabel: string;
+  hidden: boolean;
+  loggedIn: boolean;
+}
+
+export interface SettingsView {
+  settings: Settings;
+  accounts: AccountInfo[];
+  autostart: boolean;
+}
+
+export const openSettings = () => invoke<void>("open_settings");
+export const getSettingsView = () => invoke<SettingsView>("get_settings_view");
+export const saveSettings = (settings: Settings) =>
+  invoke<SettingsView>("save_settings", { settings });
+export const setAutostart = (enabled: boolean) =>
+  invoke<SettingsView>("set_autostart", { enabled });
+export const pickFolder = () => invoke<string | null>("pick_folder");
+export const expandPath = (path: string) => invoke<string>("expand_path", { path });
+
+export const onSettingsChanged = (cb: (s: Settings) => void): Promise<UnlistenFn> =>
+  listen<Settings>("settings-changed", (e) => cb(e.payload));

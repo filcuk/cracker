@@ -23,12 +23,16 @@ pub struct Account {
     /// Stable id: the folder path as a string.
     pub id: String,
     pub dir: PathBuf,
+    /// Override if set, otherwise `auto_label`.
     pub label: String,
+    /// Email from `.claude.json`, or the folder name.
+    pub auto_label: String,
     pub source: Source,
+    pub hidden: bool,
 }
 
 /// User choices that shape the account list (persisted by settings).
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct AccountOptions {
     pub manual_dirs: Vec<PathBuf>,
     /// Label overrides, keyed by account id.
@@ -64,7 +68,8 @@ pub fn detect(home: &Path, env_config_dir: Option<&Path>) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Final, de-duplicated account list: detected folders, then manual ones, minus hidden.
+/// Final, de-duplicated account list: detected folders, then manual ones.
+/// Hidden accounts are included (flagged) so settings can list them.
 pub fn resolve(home: &Path, env_config_dir: Option<&Path>, opts: &AccountOptions) -> Vec<Account> {
     let detected = detect(home, env_config_dir)
         .into_iter()
@@ -83,20 +88,19 @@ pub fn resolve(home: &Path, env_config_dir: Option<&Path>, opts: &AccountOptions
             continue;
         }
         let id = dir.to_string_lossy().into_owned();
-        if opts.hidden.contains(&id) {
-            continue;
-        }
+        let auto_label = email_for(&dir, home).unwrap_or_else(|| fallback_label(&dir));
         let label = opts
             .labels
             .get(&id)
-            .filter(|l| !l.trim().is_empty())
-            .cloned()
-            .or_else(|| email_for(&dir, home))
-            .unwrap_or_else(|| fallback_label(&dir));
+            .map(|l| l.trim())
+            .filter(|l| !l.is_empty())
+            .map_or_else(|| auto_label.clone(), str::to_owned);
         accounts.push(Account {
+            hidden: opts.hidden.contains(&id),
             id,
             dir,
             label,
+            auto_label,
             source,
         });
     }
@@ -208,14 +212,16 @@ mod tests {
         let accounts = resolve(h, Some(&h.join(".claude")), &opts);
         let summary: Vec<_> = accounts
             .iter()
-            .map(|a| (a.label.as_str(), a.source))
+            .map(|a| (a.label.as_str(), a.source, a.hidden))
             .collect();
         assert_eq!(
             summary,
             [
-                ("Personal", Source::Detected),
-                ("x@example.com", Source::Manual)
+                ("Personal", Source::Detected, false),
+                (".claude-work", Source::Detected, true),
+                ("x@example.com", Source::Manual, false),
             ]
         );
+        assert_eq!(accounts[0].auto_label, ".claude");
     }
 }

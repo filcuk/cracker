@@ -6,7 +6,7 @@ src/                     Frontend (SvelteKit in SPA mode, Svelte 5 + TS)
     +layout.ts           Disables SSR (Tauri has no server)
     +layout.svelte       Global styles (src/app.css)
     +page.svelte         Widget window (route `/`)
-    settings/            Settings window        (planned)
+    settings/+page.svelte Settings window (route `/settings`)
   lib/                   Shared UI code
     components/          AccountCard, UsageBar
     format.ts            Percent / reset-time formatting, bar colour levels
@@ -22,8 +22,9 @@ src-tauri/               Rust backend (Tauri 2)
     poller.rs            Polling loop, backoff, state, events
     widget.rs            Widget window state: always on top, show/hide/toggle
     tray.rs              Tray icon, per-account usage menu, click handling
-    settings.rs          Persisted settings                            (planned)
-  capabilities/          Which windows may call which APIs
+    settings.rs          Persisted settings (JSON) + applying changes
+    settings_ui.rs       Settings window + its commands (folder picker, autostart)
+  capabilities/          Which windows may call which APIs (one file per window)
   icons/                 App and tray icons (Tauri defaults for now)
   tauri.conf.json        Windows, bundling, app metadata
 scripts/                 Dev environment setup (Linux / Windows)
