@@ -1,0 +1,2 @@
+# cracker
+ Claude usage tracker
