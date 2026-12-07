@@ -6,19 +6,19 @@ src/                     Frontend (SvelteKit in SPA mode, Svelte 5 + TS)
     +layout.ts           Disables SSR (Tauri has no server)
     widget/              Widget window          (planned)
     settings/            Settings window        (planned)
-  lib/                   Shared UI code         (planned)
-    components/          AccountCard, UsageBar
-    format.ts            Percent / reset-time formatting
+  lib/                   Shared UI code
+    components/          AccountCard, UsageBar          (planned)
+    format.ts            Percent / reset-time formatting (planned)
     api.ts               Typed wrappers for Tauri commands and events
 static/                  Static assets served as-is
 src-tauri/               Rust backend (Tauri 2)
   src/
     main.rs              Binary entry; calls lib::run
     lib.rs               App setup: plugins, windows, commands
-    accounts.rs          Account discovery + manual folders + labels   (planned)
-    credentials.rs       Read token + expiry from .credentials.json    (planned)
-    usage.rs             Usage endpoint client + lenient types         (planned)
-    poller.rs            Polling loop, backoff, state, events          (planned)
+    accounts.rs          Account discovery + manual folders + labels
+    credentials.rs       Read token + expiry from .credentials.json
+    usage.rs             Usage endpoint client + lenient types
+    poller.rs            Polling loop, backoff, state, events
     tray.rs              Tray icon and menu                            (planned)
     settings.rs          Persisted settings                            (planned)
   capabilities/          Which windows may call which APIs
