@@ -12,9 +12,19 @@
   "app": {
     "windows": [
       {
+        "label": "main",
         "title": "cracker",
-        "width": 800,
-        "height": 600
+        "url": "/",
+        "width": 300,
+        "height": 160,
+        "resizable": true,
+        "maximizable": false,
+        "minimizable": false,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "skipTaskbar": true,
+        "alwaysOnTop": false
       }
     ],
     "security": {

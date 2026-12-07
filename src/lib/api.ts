@@ -4,7 +4,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 export type Status = "loading" | "ok" | "stale" | "loggedOut" | "error";
 
-export interface Window {
+export interface LimitWindow {
   /** 0–100 */
   percent: number;
   /** ISO 8601 (UTC) */
@@ -12,8 +12,8 @@ export interface Window {
 }
 
 export interface Usage {
-  session: Window | null;
-  week: Window | null;
+  session: LimitWindow | null;
+  week: LimitWindow | null;
 }
 
 export interface AccountUsage {
@@ -37,3 +37,9 @@ export const refreshNow = () => invoke<void>("refresh_now");
 
 export const onUsageUpdated = (cb: (s: Snapshot) => void): Promise<UnlistenFn> =>
   listen<Snapshot>("usage-updated", (e) => cb(e.payload));
+
+export const getAlwaysOnTop = () => invoke<boolean>("get_always_on_top");
+export const setAlwaysOnTop = (on: boolean) => invoke<void>("set_always_on_top", { on });
+
+export const onAlwaysOnTopChanged = (cb: (on: boolean) => void): Promise<UnlistenFn> =>
+  listen<boolean>("always-on-top-changed", (e) => cb(e.payload));

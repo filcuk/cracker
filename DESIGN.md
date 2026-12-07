@@ -36,13 +36,17 @@ The refresh token is single-use: refreshing it ourselves would log Claude Code o
   - *Show/Hide widget* is a menu item.
   - Left click toggles the widget only where the platform supports it (Windows).
 - The tray tooltip is reliable only on Windows. Don't rely on it for information.
-- **Widget window:** frameless, transparent, hidden from the taskbar, draggable, and its height fits its content. Closing it hides it; the app quits only from the tray.
+- **Widget window:** frameless, transparent, hidden from the taskbar, draggable from anywhere except its buttons, and its height fits its content. Closing it hides it; the app quits only from the tray. *(Until the tray exists, closing it quits the app.)*
+  - The window is `resizable: true` on purpose: on Linux, a non-resizable window has its size locked, which stops the content-fit resize from working.
+  - On Linux, `main.rs` sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` (unless you've set it yourself), because WebKitGTK's DMA-BUF renderer draws transparent windows wrongly.
 - Window position and *always on top* persist across restarts. On Wayland, placement may be ignored by the compositor; that's accepted.
 
 ## UI
 
 - Widget card per account, stacked vertically:
   - **Session:** bar + % + reset time (local `HH:MM`, plus the date if it isn't today).
-  - **Week:** bar + % + days left (shown in hours when under 1 day).
+  - **Week:** bar + % + time left (`3d 4h left`, then `5h left` / `40m left`).
+- **Stale** accounts keep their last figures with dimmed bars. Accounts with no data yet show only their status message.
+- Times refresh every 30s without waiting for a poll.
 - Bar colour thresholds: normal < 70% ≤ warning < 90% ≤ critical.
 - Icons and images: supplied by the maintainer only. Never generate or borrow artwork; Tauri's default icon is used until a real one is provided.

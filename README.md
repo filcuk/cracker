@@ -3,7 +3,7 @@
 A small desktop widget and tray app that shows your **Claude plan usage** for one or more accounts:
 
 - **Session**: the current 5-hour period, as a bar and %, with the time it resets.
-- **Week**: the 7-day limit, as a bar and %, with the days left until it resets.
+- **Week**: the 7-day limit, as a bar and %, with the time left until it resets (e.g. `3d 4h left`).
 
 Runs on **Linux** and **Windows**.
 
@@ -41,4 +41,5 @@ cracker detects `~/.claude` and any `~/.claude-*` folders automatically. You can
 | No tray icon on GNOME | Install and enable the *AppIndicator and KStatusNotifierItem Support* extension. |
 | Account shows **stale** | Run Claude Code with that account (`CLAUDE_CONFIG_DIR=… claude`) so it refreshes its login. |
 | Account missing | Add its config folder in Settings. The folder must contain `.credentials.json`. |
+| Widget background missing or text smeared (Linux) | cracker sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` by default. If you've set it to `0` yourself, unset it. |
 | Widget won't stay on top or keep its position (Linux, Wayland) | Wayland limits window placement. Try an X11 session. |
