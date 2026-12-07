@@ -1,0 +1,35 @@
+# Structure
+
+```
+src/                     Frontend (SvelteKit in SPA mode, Svelte 5 + TS)
+  routes/
+    +layout.ts           Disables SSR (Tauri has no server)
+    widget/              Widget window          (planned)
+    settings/            Settings window        (planned)
+  lib/                   Shared UI code         (planned)
+    components/          AccountCard, UsageBar
+    format.ts            Percent / reset-time formatting
+    api.ts               Typed wrappers for Tauri commands and events
+static/                  Static assets served as-is
+src-tauri/               Rust backend (Tauri 2)
+  src/
+    main.rs              Binary entry; calls lib::run
+    lib.rs               App setup: plugins, windows, commands
+    accounts.rs          Account discovery + manual folders + labels   (planned)
+    credentials.rs       Read token + expiry from .credentials.json    (planned)
+    usage.rs             Usage endpoint client + lenient types         (planned)
+    poller.rs            Polling loop, backoff, state, events          (planned)
+    tray.rs              Tray icon and menu                            (planned)
+    settings.rs          Persisted settings                            (planned)
+  capabilities/          Which windows may call which APIs
+  icons/                 App and tray icons (Tauri defaults for now)
+  tauri.conf.json        Windows, bundling, app metadata
+scripts/                 Dev environment setup (Linux / Windows)
+rust-toolchain.toml      Pinned Rust version
+.nvmrc                   Pinned Node major version
+```
+
+## Layout rules
+
+- **Rust owns all I/O.** Reading files, making HTTP calls and holding tokens all happen in `src-tauri/`. The frontend only gets ready-to-display data (no tokens), through commands and the `usage-updated` event.
+- **One route per window.** Each Tauri window loads its own SvelteKit route (`/widget`, `/settings`). Shared pieces go in `src/lib/`.

@@ -1,0 +1,48 @@
+# Design
+
+## Data source
+
+- Usage figures come from `GET https://api.anthropic.com/api/oauth/usage`, with headers `Authorization: Bearer <accessToken>` and `anthropic-beta: oauth-2025-04-20`.
+  - This endpoint is **undocumented**, so parsing is **lenient**: every field is optional and unknown fields are ignored. A missing figure shows as "n/a" and never crashes the app.
+  - Fields used: `five_hour` and `seven_day`, each `{ utilization, resets_at }`.
+- **An account is a Claude config folder.** The default is `~/.claude`; others are set via `CLAUDE_CONFIG_DIR`.
+  - Token: `<dir>/.credentials.json` → `claudeAiOauth.accessToken`, `claudeAiOauth.expiresAt` (ms epoch).
+  - Label: `oauthAccount.emailAddress` from `.claude.json`. For the default folder that file is `~/.claude.json`; for other folders it's `<dir>/.claude.json`. The user can override the label.
+  - Discovery: `~/.claude` and `~/.claude-*` folders that contain `.credentials.json`, plus folders the user adds.
+
+## Never refresh tokens
+
+The refresh token is single-use: refreshing it ourselves would log Claude Code out. So cracker only ever **reads** the credentials:
+
+- Re-read `.credentials.json` on every poll, to pick up tokens Claude Code has refreshed.
+- If `expiresAt` is in the past or the API returns 401, mark the account **stale** and skip the call.
+- Never write to any Claude config file.
+
+## Polling
+
+- The default interval is 60s and can be changed in Settings.
+- Back off exponentially on 429 or network errors (capped). Show the last good figures with a "last updated" hint rather than blanking them.
+- Manual *Refresh* bypasses the timer. It doesn't bypass the backoff after a 429.
+
+## Security
+
+- Tokens stay in Rust. They're never sent to the webview, logged or saved anywhere by cracker.
+- Webview capabilities are kept to what each window needs.
+
+## Platform behaviour
+
+- **Linux tray** (AppIndicator) doesn't send click events, only the menu. So:
+  - All usage figures are shown as text items in the menu.
+  - *Show/Hide widget* is a menu item.
+  - Left click toggles the widget only where the platform supports it (Windows).
+- The tray tooltip is reliable only on Windows. Don't rely on it for information.
+- **Widget window:** frameless, transparent, hidden from the taskbar, draggable, and its height fits its content. Closing it hides it; the app quits only from the tray.
+- Window position and *always on top* persist across restarts. On Wayland, placement may be ignored by the compositor; that's accepted.
+
+## UI
+
+- Widget card per account, stacked vertically:
+  - **Session:** bar + % + reset time (local `HH:MM`, plus the date if it isn't today).
+  - **Week:** bar + % + days left (shown in hours when under 1 day).
+- Bar colour thresholds: normal < 70% ≤ warning < 90% ≤ critical.
+- Icons and images: supplied by the maintainer only. Never generate or borrow artwork; Tauri's default icon is used until a real one is provided.

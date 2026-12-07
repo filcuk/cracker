@@ -1,0 +1,55 @@
+# Development
+
+## Environment
+
+Project dependencies are installed inside the repo: npm packages go in `node_modules/` and Rust crates build into `src-tauri/target/`. The toolchains are installed per user and their versions are pinned in the repo:
+
+| What | Pinned by | Installed to |
+|---|---|---|
+| Rust | `rust-toolchain.toml` (picked up automatically by rustup) | `~/.cargo`, `~/.rustup` |
+| Node | `.nvmrc` (nvm on Linux, fnm on Windows) | `~/.nvm` / fnm dir |
+| System libraries (Linux) | `scripts/setup-linux.sh` | system (`apt`) |
+
+### Setup
+
+The setup scripts are idempotent, so they're safe to re-run.
+
+**Linux (Debian/Ubuntu/Mint):**
+
+```bash
+scripts/setup-linux.sh                 # full setup; apt step asks for sudo
+scripts/setup-linux.sh --skip-system   # user-local parts only
+```
+
+**Windows 10/11 (PowerShell):**
+
+```powershell
+.\scripts\setup-windows.ps1   # VS Build Tools, rustup, fnm + Node, npm deps
+```
+
+Open a new shell afterwards so the toolchains are on `PATH`.
+
+## Commands
+
+| Command | Purpose |
+|---|---|
+| `npm run tauri dev` | Run the app with hot reload |
+| `npm run tauri build` | Release build + installers (`src-tauri/target/release/bundle/`) |
+| `npm run check` | Svelte/TS type check |
+| `npm run build` | Build the frontend only (`build/`) |
+| `cargo test --manifest-path src-tauri/Cargo.toml` | Rust unit tests |
+| `cargo clippy --manifest-path src-tauri/Cargo.toml` | Rust lints |
+| `cargo fmt --manifest-path src-tauri/Cargo.toml` | Format Rust |
+
+## Testing with multiple accounts
+
+```bash
+CLAUDE_CONFIG_DIR=~/.claude-work claude   # log in a second account once
+```
+
+The new folder is detected automatically. Compare the widget's figures with `/usage` inside each Claude Code session.
+
+## Builds and CI
+
+- Build Windows installers on Windows and Linux packages on Linux. Cross-compiling isn't supported in practice.
+- CI (GitHub Actions + `tauri-action`) builds both platforms. *(Added in a later step.)*
