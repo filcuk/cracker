@@ -1,12 +1,13 @@
 mod accounts;
 mod credentials;
 mod poller;
+mod tray;
 mod usage;
 mod widget;
 
 use std::sync::Arc;
 
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager, State, WindowEvent};
 
 use poller::{PollConfig, Poller, Snapshot};
 use widget::WidgetState;
@@ -34,6 +35,10 @@ fn set_always_on_top(app: AppHandle, on: bool) -> Result<(), String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // Must be registered first: a second launch just shows the widget.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            widget::show(app);
+        }))
         .plugin(
             tauri_plugin_log::Builder::new()
                 .level(log::LevelFilter::Info)
@@ -43,8 +48,18 @@ pub fn run() {
         .setup(|app| {
             let poller = Poller::new(PollConfig::default());
             app.manage(poller.clone());
+            tray::init(app.handle())?;
             tauri::async_runtime::spawn(poller::run(poller, app.handle().clone()));
             Ok(())
+        })
+        // Closing the widget hides it; the app keeps running in the tray.
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event
+                && window.label() == widget::WINDOW
+            {
+                api.prevent_close();
+                widget::hide(window.app_handle());
+            }
         })
         .invoke_handler(tauri::generate_handler![
             get_snapshot,

@@ -36,7 +36,12 @@ The refresh token is single-use: refreshing it ourselves would log Claude Code o
   - *Show/Hide widget* is a menu item.
   - Left click toggles the widget only where the platform supports it (Windows).
 - The tray tooltip is reliable only on Windows. Don't rely on it for information.
-- **Widget window:** frameless, transparent, hidden from the taskbar, draggable from anywhere except its buttons, and its height fits its content. Closing it hides it; the app quits only from the tray. *(Until the tray exists, closing it quits the app.)*
+- **Tray menu updates:**
+  - The menu is rebuilt after each poll, but only when its content changed, because rebuilding closes an open menu on some platforms.
+  - Updates always run on the main thread (`tray::refresh`). This avoids a deadlock between the tray lock and menu building.
+  - Widget visibility and *always on top* are tracked in `WidgetState`, not queried from the window, because the platform reports stale values right after show/hide.
+- **Single instance:** launching the app again shows the existing widget instead of starting a second copy.
+- **Widget window:** frameless, transparent, hidden from the taskbar, draggable from anywhere except its buttons, and its height fits its content. Closing it hides it; the app quits only from the tray.
   - The window is `resizable: true` on purpose: on Linux, a non-resizable window has its size locked, which stops the content-fit resize from working.
   - On Linux, `main.rs` sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` (unless you've set it yourself), because WebKitGTK's DMA-BUF renderer draws transparent windows wrongly.
 - Window position and *always on top* persist across restarts. On Wayland, placement may be ignored by the compositor; that's accepted.

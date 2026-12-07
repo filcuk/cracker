@@ -126,6 +126,7 @@ pub async fn run(poller: Arc<Poller>, app: AppHandle) {
         if let Err(e) = app.emit(EVENT, &snapshot) {
             log::warn!("failed to emit {EVENT}: {e}");
         }
+        crate::tray::refresh(&app);
         forced = tokio::select! {
             _ = tokio::time::sleep(config.interval) => false,
             _ = poller.wake.notified() => true,

@@ -20,8 +20,8 @@ src-tauri/               Rust backend (Tauri 2)
     credentials.rs       Read token + expiry from .credentials.json
     usage.rs             Usage endpoint client + lenient types
     poller.rs            Polling loop, backoff, state, events
-    widget.rs            Widget window state (always on top)
-    tray.rs              Tray icon and menu                            (planned)
+    widget.rs            Widget window state: always on top, show/hide/toggle
+    tray.rs              Tray icon, per-account usage menu, click handling
     settings.rs          Persisted settings                            (planned)
   capabilities/          Which windows may call which APIs
   icons/                 App and tray icons (Tauri defaults for now)
