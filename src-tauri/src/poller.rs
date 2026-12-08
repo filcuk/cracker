@@ -2,7 +2,7 @@
 //! keeps the latest snapshot and emits `usage-updated` to all windows.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -19,6 +19,8 @@ use crate::usage::{self, FetchError, Usage};
 
 pub const EVENT: &str = "usage-updated";
 pub const DEFAULT_INTERVAL: Duration = Duration::from_secs(60);
+/// Session counts are local files, so they refresh much faster than usage.
+const SESSIONS_INTERVAL: Duration = Duration::from_secs(5);
 const MAX_BACKOFF: Duration = Duration::from_secs(15 * 60);
 const RETRY_SLACK: TimeDelta = TimeDelta::seconds(2);
 
@@ -130,6 +132,7 @@ pub async fn run(poller: Arc<Poller>, app: AppHandle) {
     if let Some(path) = crate::demo::path_from_env() {
         return run_demo(poller, app, path).await;
     }
+    tauri::async_runtime::spawn(watch_sessions(poller.clone(), app.clone()));
     let client = usage::client();
     let cache_path = poller.cache_dir.as_ref().map(|d| d.join(cache::FILE));
     let mut saved = cache_path.as_deref().map(cache::load).unwrap_or_default();
@@ -157,6 +160,44 @@ pub async fn run(poller: Arc<Poller>, app: AppHandle) {
             _ = poller.wake.notified() => true,
         };
     }
+}
+
+/// Re-counts each account's live sessions every few seconds between polls
+/// and emits an update only when a count changed.
+async fn watch_sessions(poller: Arc<Poller>, app: AppHandle) {
+    loop {
+        tokio::time::sleep(SESSIONS_INTERVAL).await;
+        // Read the files outside the lock.
+        let counts: HashMap<String, SessionCounts> = poller
+            .snapshot()
+            .accounts
+            .iter()
+            .map(|a| (a.id.clone(), sessions::count(Path::new(&a.dir))))
+            .collect();
+        let updated = {
+            let mut snapshot = poller.snapshot.lock().unwrap();
+            apply_session_counts(&mut snapshot, &counts).then(|| snapshot.clone())
+        };
+        if let Some(snapshot) = updated
+            && let Err(e) = app.emit(EVENT, &snapshot)
+        {
+            log::warn!("failed to emit {EVENT}: {e}");
+        }
+    }
+}
+
+/// Updates counts in place; true if any changed.
+fn apply_session_counts(snapshot: &mut Snapshot, counts: &HashMap<String, SessionCounts>) -> bool {
+    let mut changed = false;
+    for a in &mut snapshot.accounts {
+        if let Some(c) = counts.get(&a.id)
+            && a.sessions != *c
+        {
+            a.sessions = *c;
+            changed = true;
+        }
+    }
+    changed
 }
 
 /// Demo mode: show the demo file instead of real accounts. It's loaded at
@@ -451,6 +492,31 @@ mod tests {
             polled_at: None,
         };
         assert_eq!(to_cache(&snapshot, &backoffs), cache);
+    }
+
+    #[test]
+    fn session_counts_update_only_on_change() {
+        let entry = |id: &str| AccountUsage {
+            id: id.into(),
+            label: String::new(),
+            dir: String::new(),
+            source: Source::Detected,
+            status: Status::Ok,
+            message: None,
+            usage: None,
+            updated_at: None,
+            sessions: SessionCounts::default(),
+        };
+        let mut snapshot = Snapshot {
+            accounts: vec![entry("a"), entry("b")],
+            polled_at: None,
+        };
+        let busy = SessionCounts { active: 1, idle: 2 };
+        let counts = HashMap::from([("a".into(), busy), ("gone".into(), busy)]);
+        assert!(apply_session_counts(&mut snapshot, &counts));
+        assert_eq!(snapshot.accounts[0].sessions, busy);
+        assert_eq!(snapshot.accounts[1].sessions, SessionCounts::default());
+        assert!(!apply_session_counts(&mut snapshot, &counts));
     }
 
     #[test]
