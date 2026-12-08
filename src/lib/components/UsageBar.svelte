@@ -13,7 +13,7 @@
   interface Props {
     label: string;
     window: LimitWindow | null;
-    /** Text after the percentage, e.g. "resets 14:30". */
+    /** Text before the percentage (right-aligned), e.g. "resets 14:30". */
     detail: string;
     /** Length of the limit window, for the burn-trend projection. */
     durationMs: number;
@@ -36,8 +36,8 @@
 <div class="usage" {title}>
   <div class="row">
     <span class="label">{label}</span>
-    <span class="value">{pct === null ? "n/a" : formatPercent(pct)}</span>
     <span class="detail" class:out={runsOut}>{runsOut ?? detail}</span>
+    <span class="value">{pct === null ? "n/a" : formatPercent(pct)}</span>
   </div>
   <div
     class="track"
@@ -74,11 +74,15 @@
     width: 52px;
   }
   .value {
+    /* Fixed width so the percentages line up at the right edge. */
+    min-width: 4ch;
+    text-align: right;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
   }
   .detail {
-    margin-left: auto;
+    flex: 1;
+    text-align: right;
     color: var(--muted);
     font-size: 11px;
   }
