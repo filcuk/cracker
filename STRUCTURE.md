@@ -27,7 +27,7 @@ src-tauri/               Rust backend (Tauri 2)
   capabilities/          Which windows may call which APIs (one file per window)
   icons/                 App and tray icons (Tauri defaults for now)
   tauri.conf.json        Windows, bundling, app metadata
-scripts/                 Dev environment setup (Linux / Windows)
+scripts/                 Dev environment setup (Linux / Windows), widget screenshot (Linux X11)
 .github/workflows/       CI checks + release builds (Linux + Windows)
 rust-toolchain.toml      Pinned Rust version
 .nvmrc                   Pinned Node major version

@@ -40,6 +40,7 @@ Open a new shell afterwards so the toolchains are on `PATH`.
 | `cargo test --manifest-path src-tauri/Cargo.toml` | Rust unit tests |
 | `cargo clippy --manifest-path src-tauri/Cargo.toml` | Rust lints |
 | `cargo fmt --manifest-path src-tauri/Cargo.toml` | Format Rust |
+| `scripts/screenshot-linux.sh [dir]` | Screenshot the running widget with its transparency and rounded corners, saved as `cracker-YYYYMMDD-HHMMSS.png` (X11 only; needs `xwd`, `xwininfo`) |
 | `cargo clean --manifest-path src-tauri/Cargo.toml` | Delete all Rust build output (`src-tauri/target/`) |
 | `cargo clean --manifest-path src-tauri/Cargo.toml --profile dev` | Delete debug build output only; keeps release builds |
 
