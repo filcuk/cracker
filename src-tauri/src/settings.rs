@@ -112,7 +112,7 @@ impl SettingsStore {
     fn replace(&self, new: Settings) -> Settings {
         let old = std::mem::replace(&mut *self.current.lock().unwrap(), new.clone());
         if let Some(path) = &self.path
-            && let Err(e) = write(path, &new)
+            && let Err(e) = write_json(path, &new)
         {
             log::warn!("failed to save settings to {}: {e}", path.display());
         }
@@ -132,13 +132,13 @@ fn read(path: &Path) -> Settings {
     }
 }
 
-/// Write via a temp file + rename so a crash can't leave a half-written file.
-fn write(path: &Path, settings: &Settings) -> std::io::Result<()> {
+/// Write JSON via a temp file + rename so a crash can't leave a half-written file.
+pub(crate) fn write_json<T: Serialize>(path: &Path, value: &T) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
     let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec_pretty(settings)?)?;
+    std::fs::write(&tmp, serde_json::to_vec_pretty(value)?)?;
     std::fs::rename(&tmp, path)
 }
 
@@ -207,7 +207,7 @@ mod tests {
             mini_mode: true,
             transparent: false,
         };
-        write(&path, &s).unwrap();
+        write_json(&path, &s).unwrap();
         assert_eq!(read(&path), s);
     }
 

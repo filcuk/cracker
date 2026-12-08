@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { AccountUsage } from "$lib/api";
-  import { formatResetTime, formatTimeLeft, SESSION_MS, WEEK_MS } from "$lib/format";
+  import { asOf, formatResetTime, formatTimeLeft, SESSION_MS, WEEK_MS } from "$lib/format";
   import UsageBar from "./UsageBar.svelte";
 
   interface Props {
@@ -12,9 +12,11 @@
   const session = $derived(account.usage?.session ?? null);
   const week = $derived(account.usage?.week ?? null);
   const hasData = $derived(account.usage !== null);
+  const age = $derived(asOf(account, now));
+  const note = $derived([account.message, age].filter(Boolean).join(" · "));
 </script>
 
-<section class="card" class:dim={account.status === "stale"}>
+<section class="card" class:dim={age !== null}>
   <header>
     <span class="label" title={account.dir}>{account.label}</span>
     <span
@@ -44,8 +46,8 @@
     <p class="note">Loading…</p>
   {/if}
 
-  {#if account.message}
-    <p class="note {account.status}">{account.message}</p>
+  {#if note}
+    <p class="note {account.status}">{note}</p>
   {/if}
 </section>
 
@@ -77,8 +79,11 @@
   .sessions.busy {
     color: var(--ok);
   }
-  .dim :global(.track) {
-    opacity: 0.45;
+  /* Figures not from the latest poll: washed-out bars and values. */
+  .dim :global(.track),
+  .dim :global(.value) {
+    opacity: 0.5;
+    filter: saturate(0.25);
   }
   .note {
     margin: 0;

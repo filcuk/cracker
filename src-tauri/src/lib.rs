@@ -1,4 +1,5 @@
 mod accounts;
+mod cache;
 mod credentials;
 mod poller;
 mod sessions;
@@ -78,7 +79,7 @@ pub fn run() {
             let initial = store.get();
             app.manage(store);
 
-            let poller = Poller::new(initial.poll_config());
+            let poller = Poller::new(initial.poll_config(), app.path().app_cache_dir().ok());
             app.manage(poller.clone());
             tray::init(app.handle())?;
             widget::apply_always_on_top(app.handle(), initial.always_on_top);

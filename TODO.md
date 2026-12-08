@@ -17,6 +17,7 @@ Open work and things that still need checking. See [AGENTS.md](AGENTS.md#todo) f
   - [ ] remove an added folder (its label and hidden flag go too)
   - [ ] change the refresh interval
   - [ ] *Keep on top* and *Start at login* checkboxes
+- [ ] **Not-live styling:** check the faded bars/rings and `as of HH:MM` note look right for a `cached` account (restart within one interval) and a rate-limited one, in full and mini mode.
 - [ ] **Session counts on Windows:** check Claude Code writes `<dir>/sessions/<pid>.json` there and that `sessions::is_alive` (Win32 `OpenProcess`) counts running sessions and skips closed ones. Not compiled locally; `windows-sys` is a Windows-only dependency.
 - [ ] **Other Linux desktops:** only tested on Cinnamon (X11). Check GNOME (needs the AppIndicator extension), KDE and a Wayland session.
 - [ ] **Release workflow:** push a test tag and check the draft release has the `.msi`, `-setup.exe`, `.deb`, `.rpm` and `.AppImage`.

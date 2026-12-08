@@ -3,6 +3,7 @@
   // the middle, or the reset time once the session is used up.
   import type { AccountUsage } from "$lib/api";
   import {
+    asOf,
     describeProjection,
     formatPercent,
     formatResetTime,
@@ -27,6 +28,7 @@
   const pct = $derived(session ? Math.min(100, Math.max(0, session.percent)) : null);
   const trend = $derived(projection(session, SESSION_MS, now));
   const spent = $derived(pct !== null && pct >= 100);
+  const age = $derived(asOf(account, now));
 
   const text = $derived.by(() => {
     if (pct === null) return account.usage === null && account.status === "loading" ? "…" : "n/a";
@@ -41,7 +43,7 @@
         ? ""
         : `Session ${formatPercent(pct)} · ${formatResetTime(session?.resetsAt ?? null, now)}`,
       describeProjection(trend, now),
-      account.message ?? "",
+      [account.message, age].filter(Boolean).join(" · "),
     ]
       .filter(Boolean)
       .join("\n"),
@@ -52,7 +54,7 @@
 
 <div
   class="ring"
-  class:dim={account.status === "stale" || account.status === "error"}
+  class:dim={age !== null || account.status === "stale" || account.status === "error"}
   {title}
   role="progressbar"
   aria-label="{account.label} session"
@@ -83,6 +85,7 @@
   }
   .dim {
     opacity: 0.5;
+    filter: saturate(0.25);
   }
   .text {
     position: absolute;

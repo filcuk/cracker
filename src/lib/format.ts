@@ -1,5 +1,5 @@
 // Display formatting for usage figures. `now` is passed in so views can tick.
-import type { LimitWindow } from "./api";
+import type { AccountUsage, LimitWindow } from "./api";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -104,4 +104,13 @@ export function describeProjection(p: Projection | null, now: Date): string {
   if (!p) return "";
   if (p.runsOutAt) return `On pace to run out ~${formatWhen(p.runsOutAt, now)}`;
   return `On pace for ~${formatPercent(p.percent)} by reset`;
+}
+
+/**
+ * "as of 14:30" when the shown figures didn't come from the latest poll
+ * (saved from a previous run, rate limited, stale…); null when they're live.
+ */
+export function asOf(account: AccountUsage, now: Date): string | null {
+  if (account.status === "ok" || account.usage === null || !account.updatedAt) return null;
+  return `as of ${formatWhen(new Date(account.updatedAt), now)}`;
 }

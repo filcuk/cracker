@@ -2,7 +2,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
-export type Status = "loading" | "ok" | "stale" | "loggedOut" | "error";
+/** `cached`: figures saved by a previous run, not fetched yet in this one. */
+export type Status = "loading" | "cached" | "ok" | "stale" | "loggedOut" | "error";
 
 export interface LimitWindow {
   /** 0–100 */

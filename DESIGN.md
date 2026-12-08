@@ -24,6 +24,9 @@ The refresh token is single-use: refreshing it ourselves would log Claude Code o
 - The default interval is 60s and can be changed in Settings.
 - Back off exponentially on 429 or network errors (capped). Show the last good figures with a "last updated" hint rather than blanking them.
 - Manual *Refresh* bypasses the timer. It doesn't bypass the backoff after a 429.
+- **Cache across restarts:** the last good figures and backoff state (`retry_at`, failures, rate limited) are saved per account to `<app cache dir>/usage.json` (Linux `~/.cache/net.filcuk.cracker/`, Windows `%LOCALAPPDATA%\net.filcuk.cracker\`), only when they change. No tokens.
+  - On start they're shown straight away with status `cached`. An account isn't fetched again until one interval after its saved figures, or until its saved backoff ends, so restarting (e.g. during development) doesn't hammer the endpoint and can't skip a rate-limit wait.
+  - The startup poll isn't forced; manual *Refresh* still fetches a `cached` account right away.
 
 ## Settings
 
@@ -65,7 +68,7 @@ The refresh token is single-use: refreshing it ourselves would log Claude Code o
   - **Header:** label on the left, `sessions <working> / <idle>` right-aligned (highlighted while any session is working; tooltip explains). Only sessions on this computer.
   - **Session:** bar + % + reset time (local `HH:MM`, plus the date if it isn't today).
   - **Week:** bar + % + time left (`3d 4h left`, then `5h left` / `40m left`).
-- **Stale** accounts keep their last figures with dimmed bars. Accounts with no data yet show only their status message.
+- **Not live:** figures that didn't come from the latest poll (`cached`, rate limited/error, stale) are washed out (lower opacity and saturation on bars, % values and mini rings) and get an `as of HH:MM` note (also in the ring tooltip and tray menu). Accounts with no data yet show only their status message.
 - Times refresh every 30s without waiting for a poll.
 - **Transparency** (Settings only, default on): when off, the widget's background is opaque. The window itself stays transparent, so the rounded corners still work. The widget reads it via `get_settings` and follows `settings-changed`.
 - **Mini mode:** one line with a ring per account showing session usage only (plus its burn trend), % in the middle, or the reset time once the session is at 100%. The account label is in the tooltip only. The window fits both width and height to its content. Toggled like *always on top* (widget button, tray, settings) and tracked in `WidgetState`.

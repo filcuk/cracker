@@ -235,8 +235,16 @@ where
     } else if a.status == Status::Loading {
         lines.push("    Loading…".into());
     }
-    if let Some(msg) = &a.message {
-        lines.push(format!("    {msg}"));
+    // Figures not fetched by the latest poll get their age.
+    let as_of = a
+        .updated_at
+        .filter(|_| a.usage.is_some() && a.status != Status::Ok)
+        .map(|t| format!("as of {}", when(t, now)));
+    match (&a.message, as_of) {
+        (Some(msg), Some(as_of)) => lines.push(format!("    {msg} · {as_of}")),
+        (Some(msg), None) => lines.push(format!("    {msg}")),
+        (None, Some(as_of)) => lines.push(format!("    {as_of}")),
+        (None, None) => {}
     }
     lines
 }
@@ -264,11 +272,19 @@ fn reset_time<Tz: TimeZone>(at: DateTime<Utc>, now: &DateTime<Tz>) -> String
 where
     Tz::Offset: Display,
 {
+    format!("resets {}", when(at, now))
+}
+
+/// "14:30", or "8 Dec 14:30" when not today (in `now`'s zone).
+fn when<Tz: TimeZone>(at: DateTime<Utc>, now: &DateTime<Tz>) -> String
+where
+    Tz::Offset: Display,
+{
     let local = at.with_timezone(&now.timezone());
     if local.date_naive() == now.date_naive() {
-        format!("resets {}", local.format("%H:%M"))
+        local.format("%H:%M").to_string()
     } else {
-        format!("resets {}", local.format("%-d %b %H:%M"))
+        local.format("%-d %b %H:%M").to_string()
     }
 }
 
@@ -378,6 +394,22 @@ mod tests {
                 "---",
             ]
         );
+    }
+
+    #[test]
+    fn menu_lines_show_age_of_figures_not_live() {
+        let now = utc("2026-12-07T10:00:00Z");
+        let mut cached = account(Status::Cached, Some(Usage::default()), None);
+        cached.updated_at = Some(utc("2026-12-07T09:58:00Z"));
+        let mut limited = account(Status::Error, Some(Usage::default()), Some("Rate limited"));
+        limited.updated_at = Some(utc("2026-12-06T09:58:00Z"));
+        let snap = Snapshot {
+            accounts: vec![cached, limited],
+            polled_at: None,
+        };
+        let lines: Vec<_> = info_lines(&snap, now).into_iter().flatten().collect();
+        assert!(lines.contains(&"    as of 09:58".to_string()));
+        assert!(lines.contains(&"    Rate limited · as of 6 Dec 09:58".to_string()));
     }
 
     #[test]
