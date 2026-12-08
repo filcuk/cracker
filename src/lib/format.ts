@@ -1,4 +1,5 @@
 // Display formatting for usage figures. `now` is passed in so views can tick.
+import type { LimitWindow } from "./api";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -28,10 +29,7 @@ const time = (d: Date) => d.toLocaleTimeString(undefined, { hour: "2-digit", min
 /** Session reset: "resets 14:30", or "resets 8 Dec 14:30" when not today. */
 export function formatResetTime(iso: string | null, now: Date): string {
   if (!iso) return "";
-  const d = new Date(iso);
-  if (sameDay(d, now)) return `resets ${time(d)}`;
-  const date = d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
-  return `resets ${date} ${time(d)}`;
+  return `resets ${formatWhen(new Date(iso), now)}`;
 }
 
 /** Week reset: "3d 4h left", "5h left", "40m left". */
@@ -49,3 +47,49 @@ export function formatTimeLeft(iso: string | null, now: Date): string {
 /** Full local date-time, for tooltips. */
 export const formatFull = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "";
+
+/** Fixed lengths of the limit windows (the API only gives the reset time). */
+export const SESSION_MS = 5 * HOUR;
+export const WEEK_MS = 7 * DAY;
+
+/** Below this share of the window elapsed, a projection is too noisy to show. */
+const MIN_ELAPSED = 0.1;
+
+export interface Projection {
+  /** Usage expected at reset at the current average rate, capped at 100. */
+  percent: number;
+  /** When usage would hit 100% at that rate, if before the reset. */
+  runsOutAt: Date | null;
+}
+
+/** Linear projection of a window's usage to its reset (see DESIGN.md). */
+export function projection(
+  window: LimitWindow | null,
+  durationMs: number,
+  now: Date,
+): Projection | null {
+  if (!window?.resetsAt || window.percent <= 0) return null;
+  const resetsAt = new Date(window.resetsAt).getTime();
+  const start = resetsAt - durationMs;
+  const elapsed = Math.min(1, Math.max(0, (now.getTime() - start) / durationMs));
+  if (elapsed < MIN_ELAPSED) return null;
+  const projected = window.percent / elapsed;
+  const runsOutAt =
+    projected > 100 && window.percent < 100
+      ? new Date(start + durationMs * (100 / projected))
+      : null;
+  return { percent: Math.min(projected, 100), runsOutAt };
+}
+
+/** "14:30", or "8 Dec 14:30" when not today. */
+export function formatWhen(d: Date, now: Date): string {
+  if (sameDay(d, now)) return time(d);
+  return `${d.toLocaleDateString(undefined, { day: "numeric", month: "short" })} ${time(d)}`;
+}
+
+/** Tooltip line describing a projection. */
+export function describeProjection(p: Projection | null, now: Date): string {
+  if (!p) return "";
+  if (p.runsOutAt) return `On pace to run out ~${formatWhen(p.runsOutAt, now)}`;
+  return `On pace for ~${formatPercent(p.percent)} by reset`;
+}

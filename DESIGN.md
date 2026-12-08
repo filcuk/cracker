@@ -66,4 +66,7 @@ The refresh token is single-use: refreshing it ourselves would log Claude Code o
 - **Stale** accounts keep their last figures with dimmed bars. Accounts with no data yet show only their status message.
 - Times refresh every 30s without waiting for a poll.
 - Bar colour thresholds: normal < 70% ≤ warning < 90% ≤ critical.
+- **Burn trend:** a translucent layer under each bar shows the usage projected at reset at the current average rate.
+  - The API gives only the reset time, so window lengths are fixed: 5h (session) and 7d (week). Elapsed share = `1 − (resetsAt − now) / length`; projection = `percent / elapsed`, capped at 100%.
+  - Hidden for the first 10% of a window (too noisy) and at 0% usage. Coloured by the projected level; the tooltip says when usage would run out, if before the reset.
 - Icons and images: supplied by the maintainer only. Never generate or borrow artwork; Tauri's default icon is used until a real one is provided.

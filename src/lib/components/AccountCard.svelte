@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { AccountUsage } from "$lib/api";
-  import { formatResetTime, formatTimeLeft } from "$lib/format";
+  import { formatResetTime, formatTimeLeft, SESSION_MS, WEEK_MS } from "$lib/format";
   import UsageBar from "./UsageBar.svelte";
 
   interface Props {
@@ -18,8 +18,20 @@
   <header title={account.dir}>{account.label}</header>
 
   {#if hasData}
-    <UsageBar label="Session" window={session} detail={formatResetTime(session?.resetsAt ?? null, now)} />
-    <UsageBar label="Week" window={week} detail={formatTimeLeft(week?.resetsAt ?? null, now)} />
+    <UsageBar
+      label="Session"
+      window={session}
+      detail={formatResetTime(session?.resetsAt ?? null, now)}
+      durationMs={SESSION_MS}
+      {now}
+    />
+    <UsageBar
+      label="Week"
+      window={week}
+      detail={formatTimeLeft(week?.resetsAt ?? null, now)}
+      durationMs={WEEK_MS}
+      {now}
+    />
   {:else if account.status === "loading"}
     <p class="note">Loading…</p>
   {/if}
@@ -39,8 +51,8 @@
     background: var(--card);
   }
   header {
-    font-size: 12px;
-    font-weight: 600;
+    font-size: 11px;
+    color: var(--muted);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

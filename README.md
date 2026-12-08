@@ -51,7 +51,7 @@ Settings live in `~/.config/net.filcuk.cracker/` (Linux) or `%APPDATA%\net.filcu
 
 ## Usage
 
-- **Widget:** drag it anywhere; its position is remembered. **On top** keeps it above other windows. ⚙ opens Settings. Closing it hides it to the tray.
+- **Widget:** drag it anywhere; its position is remembered. The faint bar behind each usage bar is the burn trend: where usage will be at reset if you keep the current pace (full = you'll run out early; hover for when). **On top** keeps it above other windows. ⚙ opens Settings. Closing it hides it to the tray.
 - **Tray icon:**
   - **Right click:** shows each account's usage, plus *Refresh now*, *Show/Hide widget*, *Always on top*, *Settings…* and *Quit*.
   - **Left click:** shows or hides the widget (Windows). On Linux, use *Show/Hide widget* in the menu.
