@@ -9,12 +9,13 @@ use std::time::Duration;
 
 use chrono::{DateTime, TimeDelta, Utc};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::Notify;
 
 use crate::accounts::{self, Account, AccountOptions, Source};
 use crate::cache::{self, Cache, CachedAccount};
 use crate::credentials::{self, CredentialsError};
+use crate::history::History;
 use crate::sessions::{self, SessionCounts};
 use crate::usage::{self, FetchError, Usage};
 
@@ -216,7 +217,9 @@ pub async fn run(poller: Arc<Poller>, app: AppHandle) {
     loop {
         *poller.next_due.lock().unwrap() = None;
         let config = poller.config.lock().unwrap().clone();
+        let started = Utc::now();
         let mut snapshot = poll_once(&poller, &client, &config, &mut backoffs, forced).await;
+        record_history(&app.state::<History>(), &snapshot, started);
         snapshot.next_fetch = next_fetch(backoffs.values(), config.interval);
         poller.snapshot.lock().unwrap().next_fetch = snapshot.next_fetch.clone();
         publish(&app, &snapshot);
@@ -235,6 +238,18 @@ pub async fn run(poller: Arc<Poller>, app: AppHandle) {
             _ = tokio::time::sleep(wait_until(due, now)) => false,
             _ = poller.wake.notified() => poller.manual.swap(false, Ordering::Relaxed),
         };
+    }
+}
+
+/// Appends the figures fetched in this pass (since `started`) to the history.
+fn record_history(history: &History, snapshot: &Snapshot, started: DateTime<Utc>) {
+    for a in &snapshot.accounts {
+        if a.status == Status::Ok
+            && let (Some(at), Some(usage)) = (a.updated_at, &a.usage)
+            && at >= started
+        {
+            history.record(&a.id, at, usage);
+        }
     }
 }
 

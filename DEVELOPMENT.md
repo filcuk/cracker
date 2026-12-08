@@ -93,6 +93,7 @@ File format (every field optional; times in minutes relative to launch, so the b
 - *Start at login* registers the binary that's currently running. If you enable it from a dev build, turn it off again (or delete `~/.config/autostart/cracker.desktop`).
 - `src-tauri/target/` grows with every build (tens of GB over time). If the disk fills up, linking fails with `ld terminated with signal 7 [Bus error]`; free space with one of the `cargo clean` commands above. The next build starts from scratch.
 - Settings and the saved widget position are in `~/.config/net.filcuk.cracker/`. Delete them to start fresh.
+- Usage history is in `~/.local/share/net.filcuk.cracker/history.sqlite3`. Inspect it with e.g. `sqlite3 ~/.local/share/net.filcuk.cracker/history.sqlite3 "SELECT * FROM usage ORDER BY fetched_at DESC LIMIT 10"`. Schema and rules: DESIGN.md.
 
 ## App icon
 

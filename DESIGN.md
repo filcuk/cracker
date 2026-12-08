@@ -33,6 +33,14 @@ The refresh token is single-use: refreshing it ourselves would log Claude Code o
 - **Cache across restarts:** the last good figures and fetch timing (`fetched_at`, `retry_at`, failures, rate limited) are saved per account to `<app cache dir>/usage.json` (Linux `~/.cache/net.filcuk.cracker/`, Windows `%LOCALAPPDATA%\net.filcuk.cracker\`), only when they change. No tokens.
   - On start they're shown straight away with status `cached`, and the timing rules above carry over, so restarting (e.g. during development) doesn't fetch again before an interval has passed and can't skip a rate-limit wait. Cache files from before `fetched_at` use `updatedAt` instead.
 
+## Usage history
+
+- **SQLite** (`rusqlite`, bundled so there's no system dependency) at `<app data dir>/history.sqlite3`. Owned by `history.rs`; nothing reads it yet, it's collected for future charts.
+- **One row per successful fetch per account** (recorded by the poll loop for accounts that reached `ok` in that pass): `account` (id = folder path), `fetched_at`, `session_percent`, `session_resets_at`, `week_percent`, `week_resets_at`. Times are Unix ms UTC; a missing window is `NULL`. No tokens, labels or emails (the account id is a local folder path).
+- **Retention:** `historyRetentionDays` (default 90, max 36 500; 0 = forever). Rows older than that are deleted on start, after every insert and when the setting changes.
+- **Schema changes:** bump `SCHEMA_VERSION` (stored in `PRAGMA user_version`) and migrate from the old version in `open_db`. Add columns rather than changing meaning, so old rows stay readable.
+- If the database can't be opened, history is skipped with a warning; the app works as normal.
+
 ## Settings
 
 - Stored as JSON at `<app config dir>/settings.json`. On Linux that's `~/.config/net.filcuk.cracker/`; on Windows, `%APPDATA%\net.filcuk.cracker\`.
@@ -40,7 +48,7 @@ The refresh token is single-use: refreshing it ourselves would log Claude Code o
   - A missing or invalid file means defaults; unknown fields are ignored.
   - We use a plain file rather than `tauri-plugin-store`: the frontend never touches it directly, so the plugin adds nothing.
 - **All changes go through `settings::update`**: it cleans up the values, saves, applies only what changed (always on top, mini mode, poll config) and emits `settings-changed`. The widget's **pin** button and the tray item use it too, so they persist.
-- Saved: manual folders, label overrides, hidden accounts (by folder path), poll interval (30s–1h), always on top, mini mode, auto-minimise and its delay, and background transparency.
+- Saved: manual folders, label overrides, hidden accounts (by folder path), poll interval (30s–1h), always on top, mini mode, auto-minimise and its delay, history retention, and background transparency.
 - **Start at login** isn't stored. It's read from and written to the OS by `tauri-plugin-autostart` (Linux `~/.config/autostart`, Windows registry), and it registers whichever binary is running.
 - Widget **position** is saved by `tauri-plugin-window-state` (position only; its size follows the content). It's saved 0.5s after the widget stops moving (so a killed process, e.g. a dev restart or logout, keeps it), when the widget is hidden, and on exit.
 - The settings window opens on demand (`settings_ui::open`). Commands that create windows are `async`, because creating a window from a sync command can deadlock on Windows.

@@ -49,6 +49,16 @@
     view = await getSettingsView();
   }
 
+  /** Whole days, 0 or more; anything else puts the saved value back. */
+  function setRetention(input: HTMLInputElement) {
+    const days = Number(input.value);
+    if (input.value.trim() === "" || !Number.isInteger(days) || days < 0 || days > 36_500) {
+      input.value = String(view?.settings.historyRetentionDays ?? 90);
+      return;
+    }
+    save((s) => (s.historyRetentionDays = days));
+  }
+
   async function save(change: (s: Settings) => void) {
     if (!view) return;
     const next: Settings = structuredClone($state.snapshot(view.settings));
@@ -245,6 +255,24 @@
       </label>
     </section>
 
+    <section>
+      <h2>History</h2>
+      <label class="field">
+        <span>Keep usage history for</span>
+        <input
+          type="number"
+          class="days"
+          min="0"
+          max="36500"
+          step="1"
+          value={view.settings.historyRetentionDays}
+          onchange={(e) => setRetention(e.currentTarget)}
+        />
+        <span>days</span>
+      </label>
+      <p class="hint">Each refresh is logged locally for future charts. 0 keeps it forever.</p>
+    </section>
+
     {#if error}<p class="error">{error}</p>{/if}
   {:else}
     <p class="hint">Loading…</p>
@@ -335,6 +363,7 @@
     color: var(--muted);
   }
   input[type="text"],
+  input[type="number"],
   select {
     font: inherit;
     color: var(--text);
@@ -395,6 +424,9 @@
     align-items: center;
     gap: 6px;
     flex-shrink: 0;
+  }
+  input.days {
+    width: 6ch;
   }
   .field {
     display: flex;

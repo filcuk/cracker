@@ -2,6 +2,7 @@ mod accounts;
 mod cache;
 mod credentials;
 mod demo;
+mod history;
 mod poller;
 mod sessions;
 mod settings;
@@ -85,6 +86,10 @@ pub fn run() {
             let initial = store.get();
             app.manage(store);
 
+            app.manage(history::History::open(
+                app.path().app_data_dir().ok(),
+                initial.history_retention_days,
+            ));
             let poller = Poller::new(initial.poll_config(), app.path().app_cache_dir().ok());
             app.manage(poller.clone());
             tray::init(app.handle())?;

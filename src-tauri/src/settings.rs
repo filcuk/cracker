@@ -18,6 +18,8 @@ const FILE: &str = "settings.json";
 pub const MIN_INTERVAL_SECS: u64 = 30;
 pub const MAX_INTERVAL_SECS: u64 = 3600;
 pub const MAX_AUTO_MINI_DELAY_SECS: u64 = 300;
+/// 100 years; keeps the cutoff date in range.
+pub const MAX_HISTORY_RETENTION_DAYS: u32 = 36_500;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -37,6 +39,8 @@ pub struct Settings {
     pub auto_mini: bool,
     /// Wait after the last session stops before auto-minimising (0: at once).
     pub auto_mini_delay_secs: u64,
+    /// Days of usage history to keep (`history.rs`); 0 = forever.
+    pub history_retention_days: u32,
     /// Translucent widget background; off = opaque.
     pub transparent: bool,
 }
@@ -52,6 +56,7 @@ impl Default for Settings {
             mini_mode: false,
             auto_mini: false,
             auto_mini_delay_secs: 10,
+            history_retention_days: 90,
             transparent: true,
         }
     }
@@ -64,6 +69,7 @@ impl Settings {
             .poll_interval_secs
             .clamp(MIN_INTERVAL_SECS, MAX_INTERVAL_SECS);
         self.auto_mini_delay_secs = self.auto_mini_delay_secs.min(MAX_AUTO_MINI_DELAY_SECS);
+        self.history_retention_days = self.history_retention_days.min(MAX_HISTORY_RETENTION_DAYS);
 
         let mut seen = HashSet::new();
         self.manual_dirs = self
@@ -174,6 +180,10 @@ fn apply_changes(app: &AppHandle, old: &Settings, new: &Settings) {
     if old.mini_mode != new.mini_mode {
         crate::widget::apply_mini_mode(app, new.mini_mode);
     }
+    if old.history_retention_days != new.history_retention_days {
+        app.state::<crate::history::History>()
+            .set_retention(new.history_retention_days);
+    }
     if old.auto_mini != new.auto_mini {
         crate::widget::cancel_pending(app);
     }
@@ -205,6 +215,7 @@ mod tests {
         assert_eq!(s.poll_interval_secs, 60);
         assert!(s.transparent, "transparency is on by default");
         assert_eq!(s.auto_mini_delay_secs, 10);
+        assert_eq!(s.history_retention_days, 90);
     }
 
     #[test]
@@ -220,6 +231,7 @@ mod tests {
             mini_mode: true,
             auto_mini: true,
             auto_mini_delay_secs: 30,
+            history_retention_days: 0,
             transparent: false,
         };
         write_json(&path, &s).unwrap();
@@ -237,6 +249,7 @@ mod tests {
             mini_mode: false,
             auto_mini: false,
             auto_mini_delay_secs: 10,
+            history_retention_days: 90,
             transparent: true,
         }
         .sanitized();
@@ -258,5 +271,12 @@ mod tests {
         }
         .sanitized();
         assert_eq!(s.auto_mini_delay_secs, MAX_AUTO_MINI_DELAY_SECS);
+
+        let s = Settings {
+            history_retention_days: u32::MAX,
+            ..Settings::default()
+        }
+        .sanitized();
+        assert_eq!(s.history_retention_days, MAX_HISTORY_RETENTION_DAYS);
     }
 }

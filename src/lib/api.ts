@@ -84,6 +84,8 @@ export interface Settings {
   autoMini: boolean;
   /** Wait after the last session stops before auto-minimising (0: at once). */
   autoMiniDelaySecs: number;
+  /** Days of usage history to keep; 0 = forever. */
+  historyRetentionDays: number;
   /** Translucent widget background (default on). */
   transparent: boolean;
 }

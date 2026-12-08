@@ -25,6 +25,7 @@ src-tauri/               Rust backend (Tauri 2)
     sessions.rs          Count live Claude Code sessions (busy/idle) per account
     poller.rs            Polling loop, backoff, state, events
     cache.rs             Last figures + backoff saved across restarts (usage.json)
+    history.rs           Usage history log (SQLite, history.sqlite3) + retention
     demo.rs              Demo mode: dummy accounts from a JSON file (CRACKER_DEMO)
     widget.rs            Widget window state: always on top, mini mode, show/hide/toggle
     tray.rs              Tray icon, per-account usage menu, click handling
