@@ -12,10 +12,6 @@ const config = {
     adapter: adapter({
       fallback: "index.html",
     }),
-    // Maintainer-supplied artwork (assets/icon.svg is also the source for src-tauri/icons/).
-    alias: {
-      $assets: "assets",
-    },
   },
 };
 

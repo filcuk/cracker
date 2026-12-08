@@ -99,7 +99,7 @@ File format (every field optional; times in minutes relative to launch, so the b
 The icon artwork is in `assets/` (see STRUCTURE.md). To change it:
 
 1. Edit `assets/icon-design.svg` in Inkscape (the editable source; keep it in the repo).
-2. Export it over `assets/icon.svg` as a plain SVG (*Save As → Optimized SVG* or *Plain SVG*). The widget header uses this file directly.
+2. Export it over `assets/icon.svg` as a plain SVG (*Save As → Optimized SVG* or *Plain SVG*).
 3. Regenerate the app and tray icons from it, then delete the mobile icons (the app is desktop only):
 
    ```bash

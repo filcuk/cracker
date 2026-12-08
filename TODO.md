@@ -32,5 +32,5 @@ Open work and things that still need checking. See [AGENTS.md](AGENTS.md#todo) f
 ## To do
 
 - [x] **App and tray icon:** maintainer's `assets/icon.svg` applied; `src-tauri/icons/` regenerated with `npm run tauri icon assets/icon.svg` (128px PNG checked by eye).
-- [ ] **New icon in place:** after restarting `npm run tauri dev`, check the logo shows left of *Cracker* in the widget header and the tray shows the new icon (Linux panel and Windows notification area); check it stays legible at tray size.
+- [ ] **New icon in place:** after restarting `npm run tauri dev`, check the tray shows the new icon (Linux panel and Windows notification area); check it stays legible at tray size.
 - [ ] **SvelteKit advisories:** `npm audit` flags SvelteKit 2. The issues only affect a running server, which a Tauri app doesn't have, but consider upgrading to SvelteKit 3 (a breaking change).

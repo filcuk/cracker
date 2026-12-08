@@ -87,5 +87,5 @@ The refresh token is single-use: refreshing it ourselves would log Claude Code o
     - An **even-pace tick** at the elapsed share of the window. Fill past it = burning faster than the window allows; the gap shows by how much. Always shown when the reset time is known.
     - When the projection runs out before the reset, the row's detail text becomes `out ~HH:MM` (warning colour) instead of the reset time / time left; the reset time stays in the tooltip.
 - Icons and images: supplied by the maintainer only. Never generate or borrow artwork.
-  - App icon: `assets/icon.svg` is the single source for the widget header logo, the window/app icon and the tray icon (the tray uses the default window icon). Don't edit the generated PNGs or the plain SVG by hand; change `assets/icon-design.svg` and re-export (DEVELOPMENT.md).
+  - App icon: `assets/icon.svg` is the single source for the window/app icon and the tray icon (the tray uses the default window icon). The widget itself doesn't show it. Don't edit the generated PNGs or the plain SVG by hand; change `assets/icon-design.svg` and re-export (DEVELOPMENT.md).
   - Exception: small UI icons come from [Lucide](https://lucide.dev) (`@lucide/svelte`, ISC, credited in README), approved by the maintainer. Ask before adding another icon source.

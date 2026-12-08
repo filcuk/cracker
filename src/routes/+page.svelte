@@ -24,7 +24,6 @@
     type Snapshot,
   } from "$lib/api";
   import { Minimize2, Pin, PinOff, WandSparkles } from "@lucide/svelte";
-  import appIcon from "$assets/icon.svg";
   import CountdownRing from "$lib/components/CountdownRing.svelte";
   import AccountCard from "$lib/components/AccountCard.svelte";
   import SessionRing from "$lib/components/SessionRing.svelte";
@@ -119,7 +118,6 @@
     >
   {:else}
     <header>
-      <img class="logo" src={appIcon} alt="" draggable="false" />
       <span class="title">Cracker</span>
       <button
         class="icon"
@@ -203,10 +201,6 @@
     align-items: center;
     gap: 4px;
     padding: 0 2px 0 4px;
-  }
-  .logo {
-    width: 16px;
-    height: 16px;
   }
   .title {
     flex: 1;

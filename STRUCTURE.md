@@ -12,9 +12,9 @@ src/                     Frontend (SvelteKit in SPA mode, Svelte 5 + TS)
     format.ts            Percent / reset-time formatting, bar colour levels
     api.ts               Typed wrappers for Tauri commands and events
 static/                  Static assets served as-is
-assets/                  Maintainer-supplied artwork (`$assets` alias in svelte.config.js)
+assets/                  Maintainer-supplied artwork
   icon-design.svg        Inkscape source of the app icon; edit this, not used by the app
-  icon.svg               Plain SVG export: widget header logo and source for src-tauri/icons/
+  icon.svg               Plain SVG export: source for src-tauri/icons/
 src-tauri/               Rust backend (Tauri 2)
   src/
     main.rs              Binary entry; calls lib::run
