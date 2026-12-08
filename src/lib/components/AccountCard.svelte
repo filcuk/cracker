@@ -28,21 +28,23 @@
   </header>
 
   {#if hasData}
-    <UsageBar
-      label="Session"
-      window={session}
-      detail={formatResetTime(session?.resetsAt ?? null, now)}
-      durationMs={SESSION_MS}
-      {now}
-    />
-    <UsageBar
-      label="Week"
-      window={week}
-      detail={formatTimeLeft(week?.resetsAt ?? null, now)}
-      durationMs={WEEK_MS}
-      {now}
-      barAbove
-    />
+    <div class="bars">
+      <UsageBar
+        label="Session"
+        window={session}
+        detail={formatResetTime(session?.resetsAt ?? null, now)}
+        durationMs={SESSION_MS}
+        {now}
+      />
+      <UsageBar
+        label="Week"
+        window={week}
+        detail={formatTimeLeft(week?.resetsAt ?? null, now)}
+        durationMs={WEEK_MS}
+        {now}
+        barAbove
+      />
+    </div>
   {:else if account.status === "loading"}
     <p class="note">Loading…</p>
   {/if}
@@ -60,6 +62,12 @@
     padding: 10px 12px;
     border-radius: 10px;
     background: var(--card);
+  }
+  /* The two bars sit together mid-card, closer than the card's other rows. */
+  .bars {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
   }
   header {
     display: flex;
