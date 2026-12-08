@@ -16,7 +16,7 @@
   const note = $derived([account.message, age].filter(Boolean).join(" · "));
 </script>
 
-<section class="card" class:dim={age !== null}>
+<section class="card" class:dim={age !== null} class:busy={account.sessions.active > 0}>
   <header>
     <span class="label" title={account.dir}>{account.label}</span>
     <span
@@ -62,6 +62,13 @@
     padding: 10px 12px;
     border-radius: 10px;
     background: var(--card);
+    /* Inset ring rather than a border, so it doesn't shift the layout. */
+    box-shadow: inset 0 0 0 1px transparent;
+    transition: box-shadow 0.2s linear;
+  }
+  /* A Claude Code session is working on this account. */
+  .card.busy {
+    box-shadow: inset 0 0 0 1px var(--ok);
   }
   /* The two bars sit together mid-card, closer than the card's other rows. */
   .bars {
