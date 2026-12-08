@@ -29,8 +29,8 @@
   import SessionRing from "$lib/components/SessionRing.svelte";
 
   const appWindow = getCurrentWindow();
-  /** Each half of the full/mini switch animation (keep in sync with the CSS). */
-  const SWITCH_MS = 120;
+  /** Each half of the full/mini switch (keep in sync with the CSS). */
+  const SWITCH_MS = 80;
 
   let snapshot = $state<Snapshot | null>(null);
   let onTop = $state(false);
@@ -213,12 +213,12 @@
     background: var(--bg);
     transform-origin: top left; /* the window grows and shrinks from its top-left corner */
     transition:
-      opacity 120ms ease,
-      transform 120ms ease;
+      opacity 80ms linear,
+      transform 80ms linear;
   }
   main.switching {
     opacity: 0;
-    transform: scale(0.94);
+    transform: scale(0.96);
   }
   @media (prefers-reduced-motion: reduce) {
     main {
