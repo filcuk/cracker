@@ -16,6 +16,13 @@ export interface Usage {
   week: LimitWindow | null;
 }
 
+export interface SessionCounts {
+  /** Claude Code sessions currently working. */
+  active: number;
+  /** Running sessions waiting for input. */
+  idle: number;
+}
+
 export interface AccountUsage {
   id: string;
   label: string;
@@ -25,6 +32,7 @@ export interface AccountUsage {
   message: string | null;
   usage: Usage | null;
   updatedAt: string | null;
+  sessions: SessionCounts;
 }
 
 export interface Snapshot {

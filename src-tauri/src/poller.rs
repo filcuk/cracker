@@ -13,6 +13,7 @@ use tokio::sync::Notify;
 
 use crate::accounts::{self, Account, AccountOptions, Source};
 use crate::credentials::{self, CredentialsError};
+use crate::sessions::{self, SessionCounts};
 use crate::usage::{self, FetchError, Usage};
 
 pub const EVENT: &str = "usage-updated";
@@ -46,6 +47,8 @@ pub struct AccountUsage {
     /// Last successfully fetched figures (kept across errors).
     pub usage: Option<Usage>,
     pub updated_at: Option<DateTime<Utc>>,
+    /// Running Claude Code sessions on this machine (read locally every poll).
+    pub sessions: SessionCounts,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -190,9 +193,11 @@ async fn poll_account(
         message: None,
         usage: None,
         updated_at: None,
+        sessions: SessionCounts::default(),
     });
     entry.label = account.label.clone();
     entry.source = account.source;
+    entry.sessions = sessions::count(&account.dir);
 
     if let Some(at) = backoff.retry_at {
         let waiting = Instant::now() < at;

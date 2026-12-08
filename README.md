@@ -4,6 +4,7 @@ A small desktop widget and tray app that shows your **Claude plan usage** for on
 
 - **Session**: the current 5-hour period, as a bar and %, with the time it resets.
 - **Week**: the 7-day limit, as a bar and %, with the time left until it resets (e.g. `3d 4h left`).
+- **Sessions**: how many Claude Code sessions are running on this computer for the account, as `sessions <working> / <idle>` next to its name.
 
 Runs on **Linux** and **Windows**.
 

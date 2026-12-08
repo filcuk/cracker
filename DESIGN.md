@@ -8,6 +8,7 @@
 - **An account is a Claude config folder.** The default is `~/.claude`; others are set via `CLAUDE_CONFIG_DIR`.
   - Token: `<dir>/.credentials.json` → `claudeAiOauth.accessToken`, `claudeAiOauth.expiresAt` (ms epoch).
   - Label: `oauthAccount.emailAddress` from `.claude.json`. For the default folder that file is `~/.claude.json`; for other folders it's `<dir>/.claude.json`. The user can override the label.
+  - Live sessions: `<dir>/sessions/<pid>.json`, written by Claude Code per running session (undocumented; parsed leniently). `status` `busy` counts as working, anything else as idle. Files of dead processes are skipped: on Linux `/proc/<pid>/stat` must exist and its start time must match `procStart` (guards against PID reuse); on Windows the process must be running. Counted locally on every poll, so they can lag by up to one interval.
   - Discovery: `~/.claude` and `~/.claude-*` folders that contain `.credentials.json`, plus folders the user adds.
 
 ## Never refresh tokens
@@ -61,6 +62,7 @@ The refresh token is single-use: refreshing it ourselves would log Claude Code o
 ## UI
 
 - Widget card per account, stacked vertically:
+  - **Header:** label on the left, `sessions <working> / <idle>` right-aligned (highlighted while any session is working; tooltip explains). Only sessions on this computer.
   - **Session:** bar + % + reset time (local `HH:MM`, plus the date if it isn't today).
   - **Week:** bar + % + time left (`3d 4h left`, then `5h left` / `40m left`).
 - **Stale** accounts keep their last figures with dimmed bars. Accounts with no data yet show only their status message.

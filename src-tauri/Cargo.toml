@@ -30,6 +30,9 @@ tauri-plugin-autostart = "2.7.0"
 tauri-plugin-window-state = "2.5.1"
 tauri-plugin-dialog = "2.9.0"
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading"] }
+
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

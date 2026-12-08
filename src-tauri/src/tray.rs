@@ -338,6 +338,7 @@ mod tests {
             message: message.map(Into::into),
             usage,
             updated_at: None,
+            sessions: Default::default(),
         }
     }
 

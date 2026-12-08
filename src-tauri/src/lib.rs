@@ -1,6 +1,7 @@
 mod accounts;
 mod credentials;
 mod poller;
+mod sessions;
 mod settings;
 mod settings_ui;
 mod tray;

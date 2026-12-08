@@ -19,6 +19,7 @@ src-tauri/               Rust backend (Tauri 2)
     accounts.rs          Account discovery + manual folders + labels
     credentials.rs       Read token + expiry from .credentials.json
     usage.rs             Usage endpoint client + lenient types
+    sessions.rs          Count live Claude Code sessions (busy/idle) per account
     poller.rs            Polling loop, backoff, state, events
     widget.rs            Widget window state: always on top, mini mode, show/hide/toggle
     tray.rs              Tray icon, per-account usage menu, click handling

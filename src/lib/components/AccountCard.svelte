@@ -15,7 +15,15 @@
 </script>
 
 <section class="card" class:dim={account.status === "stale"}>
-  <header title={account.dir}>{account.label}</header>
+  <header>
+    <span class="label" title={account.dir}>{account.label}</span>
+    <span
+      class="sessions"
+      class:busy={account.sessions.active > 0}
+      title="Claude Code sessions on this computer: {account.sessions.active} working, {account.sessions.idle} idle"
+      >sessions {account.sessions.active} / {account.sessions.idle}</span
+    >
+  </header>
 
   {#if hasData}
     <UsageBar
@@ -51,11 +59,23 @@
     background: var(--card);
   }
   header {
+    display: flex;
+    gap: 8px;
     font-size: 11px;
     color: var(--muted);
+    white-space: nowrap;
+  }
+  .label {
+    flex: 1;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
+  }
+  .sessions {
+    font-variant-numeric: tabular-nums;
+  }
+  .sessions.busy {
+    color: var(--ok);
   }
   .dim :global(.track) {
     opacity: 0.45;
