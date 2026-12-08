@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -21,6 +22,8 @@ pub const EVENT: &str = "usage-updated";
 pub const DEFAULT_INTERVAL: Duration = Duration::from_secs(60);
 /// Session counts are local files, so they refresh much faster than usage.
 const SESSIONS_INTERVAL: Duration = Duration::from_secs(5);
+/// Shortest wait between poll passes, so a due time in the past can't spin.
+const MIN_WAIT: Duration = Duration::from_secs(1);
 const MAX_BACKOFF: Duration = Duration::from_secs(15 * 60);
 const RETRY_SLACK: TimeDelta = TimeDelta::seconds(2);
 
@@ -84,6 +87,8 @@ pub struct Poller {
     snapshot: Mutex<Snapshot>,
     config: Mutex<PollConfig>,
     wake: Notify,
+    /// The pending wake-up is a manual refresh (fetch even if not due).
+    manual: AtomicBool,
     /// Where last figures and backoff are saved (`None`: not saved).
     cache_dir: Option<PathBuf>,
 }
@@ -94,6 +99,7 @@ impl Poller {
             snapshot: Mutex::default(),
             config: Mutex::new(config),
             wake: Notify::new(),
+            manual: AtomicBool::new(false),
             cache_dir,
         })
     }
@@ -102,24 +108,56 @@ impl Poller {
         self.snapshot.lock().unwrap().clone()
     }
 
-    /// Poll now instead of waiting for the timer (rate-limit backoff still applies).
+    /// Manual refresh: fetch every account now, even if not due or rate limited.
     pub fn refresh(&self) {
+        self.manual.store(true, Ordering::Relaxed);
         self.wake.notify_one();
     }
 
-    /// Replace the config and poll right away.
+    /// Replace the config and poll right away. Only accounts that are due
+    /// (or new) are fetched.
     pub fn set_config(&self, config: PollConfig) {
         *self.config.lock().unwrap() = config;
-        self.refresh();
+        self.wake.notify_one();
     }
 }
 
+/// Per-account fetch timing. Wall-clock times so they survive restarts.
 #[derive(Debug, Default)]
 struct Backoff {
+    /// Last request to the usage endpoint, successful or not.
+    fetched_at: Option<DateTime<Utc>>,
     failures: u32,
-    /// Wall-clock so it can be saved across restarts.
+    /// Don't poll before this (after errors or a rate limit).
     retry_at: Option<DateTime<Utc>>,
     rate_limited: bool,
+}
+
+impl Backoff {
+    /// When the next automatic fetch may happen; `None`: now.
+    fn due(&self, interval: Duration) -> Option<DateTime<Utc>> {
+        let interval = TimeDelta::from_std(interval).unwrap_or_default();
+        self.fetched_at.map(|t| t + interval).max(self.retry_at)
+    }
+}
+
+/// How long to sleep until the next account is due (between `MIN_WAIT` and
+/// `interval`; accounts never fetched don't shorten it).
+fn next_wait<'a>(
+    backoffs: impl IntoIterator<Item = &'a Backoff>,
+    interval: Duration,
+    now: DateTime<Utc>,
+) -> Duration {
+    backoffs
+        .into_iter()
+        .filter_map(|b| b.due(interval))
+        .min()
+        .map_or(interval, |at| {
+            (at - now)
+                .to_std()
+                .unwrap_or_default()
+                .clamp(MIN_WAIT, interval)
+        })
 }
 
 /// Exponential backoff from the poll interval, capped, never below Retry-After.
@@ -136,8 +174,7 @@ pub async fn run(poller: Arc<Poller>, app: AppHandle) {
     let client = usage::client();
     let cache_path = poller.cache_dir.as_ref().map(|d| d.join(cache::FILE));
     let mut saved = cache_path.as_deref().map(cache::load).unwrap_or_default();
-    let interval = poller.config.lock().unwrap().interval;
-    let (seed, mut backoffs) = restore(&saved, interval, Utc::now());
+    let (seed, mut backoffs) = restore(&saved, Utc::now());
     poller.snapshot.lock().unwrap().accounts = seed;
     // Not forced: accounts restored as fresh or rate limited wait their turn.
     let mut forced = false;
@@ -153,9 +190,10 @@ pub async fn run(poller: Arc<Poller>, app: AppHandle) {
             }
         }
         crate::tray::refresh(&app);
+        let wait = next_wait(backoffs.values(), config.interval, Utc::now());
         forced = tokio::select! {
-            _ = tokio::time::sleep(config.interval) => false,
-            _ = poller.wake.notified() => true,
+            _ = tokio::time::sleep(wait) => false,
+            _ = poller.wake.notified() => poller.manual.swap(false, Ordering::Relaxed),
         };
     }
 }
@@ -226,25 +264,19 @@ async fn run_demo(poller: Arc<Poller>, app: AppHandle, path: PathBuf) {
     }
 }
 
-/// Snapshot entries and backoffs from the saved cache. Figures newer than one
-/// interval aren't fetched again until they're due.
-fn restore(
-    cache: &Cache,
-    interval: Duration,
-    now: DateTime<Utc>,
-) -> (Vec<AccountUsage>, HashMap<String, Backoff>) {
-    let interval = TimeDelta::from_std(interval).unwrap_or_default();
+/// Snapshot entries and fetch timing from the saved cache, so a restart
+/// doesn't fetch an account again before it's due.
+fn restore(cache: &Cache, now: DateTime<Utc>) -> (Vec<AccountUsage>, HashMap<String, Backoff>) {
     let mut entries = Vec::new();
     let mut backoffs = HashMap::new();
     for (id, c) in &cache.accounts {
-        let fresh_until = c.updated_at.map(|t| t + interval);
-        let retry_at = c.retry_at.max(fresh_until).filter(|t| *t > now);
         let rate_limited = c.rate_limited && c.retry_at.is_some_and(|t| t > now);
         backoffs.insert(
             id.clone(),
             Backoff {
+                fetched_at: c.fetched_at.or(c.updated_at),
                 failures: c.failures,
-                retry_at,
+                retry_at: c.retry_at,
                 rate_limited,
             },
         );
@@ -279,6 +311,7 @@ fn to_cache(snapshot: &Snapshot, backoffs: &HashMap<String, Backoff>) -> Cache {
             let entry = CachedAccount {
                 usage: a.usage.clone(),
                 updated_at: a.updated_at,
+                fetched_at: b.and_then(|b| b.fetched_at),
                 retry_at: b.and_then(|b| b.retry_at),
                 failures: b.map_or(0, |b| b.failures),
                 rate_limited: b.is_some_and(|b| b.rate_limited),
@@ -352,12 +385,13 @@ async fn poll_account(
     entry.source = account.source;
     entry.sessions = sessions::count(&account.dir);
 
-    if let Some(at) = backoff.retry_at {
-        // Slack: the poll timer can fire a moment before `retry_at`.
-        let waiting = Utc::now() + RETRY_SLACK < at;
-        if waiting && (!forced || backoff.rate_limited) {
-            return entry;
-        }
+    // Slack: the poll timer can fire a moment before the due time.
+    if !forced
+        && backoff
+            .due(interval)
+            .is_some_and(|at| Utc::now() + RETRY_SLACK < at)
+    {
+        return entry;
     }
 
     let creds = match credentials::read(&account.dir) {
@@ -380,7 +414,9 @@ async fn poll_account(
         return entry;
     }
 
-    match usage::fetch(client, &creds.access_token).await {
+    let result = usage::fetch(client, &creds.access_token).await;
+    backoff.fetched_at = Some(Utc::now());
+    match result {
         Ok(u) => {
             log::info!(
                 "{}: session {} · week {}",
@@ -388,7 +424,10 @@ async fn poll_account(
                 fmt_pct(u.session.as_ref().map(|w| w.percent)),
                 fmt_pct(u.week.as_ref().map(|w| w.percent)),
             );
-            *backoff = Backoff::default();
+            *backoff = Backoff {
+                fetched_at: backoff.fetched_at,
+                ..Backoff::default()
+            };
             entry.status = Status::Ok;
             entry.message = None;
             entry.usage = Some(u);
@@ -456,6 +495,7 @@ mod tests {
         CachedAccount {
             usage: Some(Usage::default()),
             updated_at: updated_ago.map(|s| now - TimeDelta::seconds(s)),
+            fetched_at: updated_ago.map(|s| now - TimeDelta::seconds(s)),
             retry_at: retry_in.map(|s| now + TimeDelta::seconds(s)),
             failures: u32::from(rate_limited),
             rate_limited,
@@ -473,14 +513,13 @@ mod tests {
                 ("expired-limit".into(), cached(Some(600), Some(-5), true)),
             ]),
         };
-        let (entries, backoffs) = restore(&cache, MIN, now);
+        let (entries, backoffs) = restore(&cache, now);
 
-        let fresh = &backoffs["fresh"];
-        assert!(fresh.retry_at.is_some_and(|t| t > now) && !fresh.rate_limited);
-        assert!(backoffs["old"].retry_at.is_none());
-        let limited = &backoffs["limited"];
-        assert!(limited.retry_at.is_some_and(|t| t > now) && limited.rate_limited);
-        assert!(!backoffs["expired-limit"].rate_limited);
+        let due = |id: &str| backoffs[id].due(MIN).is_some_and(|t| t > now);
+        assert!(due("fresh") && !backoffs["fresh"].rate_limited);
+        assert!(!due("old"));
+        assert!(due("limited") && backoffs["limited"].rate_limited);
+        assert!(!due("expired-limit") && !backoffs["expired-limit"].rate_limited);
 
         let status = |id: &str| entries.iter().find(|e| e.id == id).unwrap().status;
         assert_eq!(status("fresh"), Status::Cached);
@@ -494,12 +533,56 @@ mod tests {
         let cache = Cache {
             accounts: HashMap::from([("a".into(), cached(Some(600), Some(300), true))]),
         };
-        let (accounts, backoffs) = restore(&cache, MIN, now);
+        let (accounts, backoffs) = restore(&cache, now);
         let snapshot = Snapshot {
             accounts,
             polled_at: None,
         };
         assert_eq!(to_cache(&snapshot, &backoffs), cache);
+    }
+
+    #[test]
+    fn restore_falls_back_to_updated_at() {
+        let mut c = cached(Some(10), None, false);
+        c.fetched_at = None;
+        let cache = Cache {
+            accounts: HashMap::from([("a".into(), c.clone())]),
+        };
+        let (_, backoffs) = restore(&cache, Utc::now());
+        assert_eq!(backoffs["a"].fetched_at, c.updated_at);
+    }
+
+    #[test]
+    fn due_is_later_of_interval_and_retry() {
+        let now = Utc::now();
+        let b = Backoff {
+            fetched_at: Some(now),
+            ..Backoff::default()
+        };
+        assert_eq!(b.due(MIN), Some(now + TimeDelta::seconds(60)));
+        let b = Backoff {
+            retry_at: Some(now + TimeDelta::seconds(300)),
+            ..b
+        };
+        assert_eq!(b.due(MIN), Some(now + TimeDelta::seconds(300)));
+        assert_eq!(Backoff::default().due(MIN), None);
+    }
+
+    #[test]
+    fn next_wait_sleeps_until_first_due() {
+        let now = Utc::now();
+        let at = |secs: i64| Backoff {
+            fetched_at: Some(now - MIN_DELTA + TimeDelta::seconds(secs)),
+            ..Backoff::default()
+        };
+        const MIN_DELTA: TimeDelta = TimeDelta::seconds(60);
+        // Due in 10s and 40s: wake at the first.
+        let wait = next_wait(&[at(40), at(10)], MIN, now);
+        assert_eq!(wait, Duration::from_secs(10));
+        // Overdue: short wait, not a spin.
+        assert_eq!(next_wait(&[at(-30)], MIN, now), MIN_WAIT);
+        // Nothing fetched yet: the normal interval.
+        assert_eq!(next_wait(&[Backoff::default()], MIN, now), MIN);
     }
 
     #[test]

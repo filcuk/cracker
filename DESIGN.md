@@ -27,10 +27,10 @@ The refresh token is single-use: refreshing it ourselves would log Claude Code o
 
 - The default interval is 60s and can be changed in Settings.
 - Back off exponentially on 429 or network errors (capped). Show the last good figures with a "last updated" hint rather than blanking them.
-- Manual *Refresh* bypasses the timer. It doesn't bypass the backoff after a 429.
-- **Cache across restarts:** the last good figures and backoff state (`retry_at`, failures, rate limited) are saved per account to `<app cache dir>/usage.json` (Linux `~/.cache/net.filcuk.cracker/`, Windows `%LOCALAPPDATA%\net.filcuk.cracker\`), only when they change. No tokens.
-  - On start they're shown straight away with status `cached`. An account isn't fetched again until one interval after its saved figures, or until its saved backoff ends, so restarting (e.g. during development) doesn't hammer the endpoint and can't skip a rate-limit wait.
-  - The startup poll isn't forced; manual *Refresh* still fetches a `cached` account right away.
+- **One fetch per interval per account.** Each account remembers its last request to the endpoint (`fetched_at`, successful or not). It's fetched again only once that's an interval old and any backoff has ended. This holds for every automatic poll: the timer, startup, and settings changes (which re-poll but only fetch accounts that are due or new). The poll loop sleeps until the next account is due (at most one interval).
+- **Manual *Refresh* always fetches**, ignoring the interval and any backoff (including a 429's `Retry-After`). It's the only exception; it's a deliberate user action.
+- **Cache across restarts:** the last good figures and fetch timing (`fetched_at`, `retry_at`, failures, rate limited) are saved per account to `<app cache dir>/usage.json` (Linux `~/.cache/net.filcuk.cracker/`, Windows `%LOCALAPPDATA%\net.filcuk.cracker\`), only when they change. No tokens.
+  - On start they're shown straight away with status `cached`, and the timing rules above carry over, so restarting (e.g. during development) doesn't fetch again before an interval has passed and can't skip a rate-limit wait. Cache files from before `fetched_at` use `updatedAt` instead.
 
 ## Settings
 

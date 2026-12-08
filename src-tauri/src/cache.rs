@@ -25,6 +25,9 @@ pub struct Cache {
 pub struct CachedAccount {
     pub usage: Option<Usage>,
     pub updated_at: Option<DateTime<Utc>>,
+    /// Last request to the usage endpoint, successful or not. Older files
+    /// lack it; `updated_at` stands in.
+    pub fetched_at: Option<DateTime<Utc>>,
     /// Don't poll before this (after errors or a rate limit).
     pub retry_at: Option<DateTime<Utc>>,
     pub failures: u32,
@@ -71,6 +74,7 @@ mod tests {
                         week: None,
                     }),
                     updated_at: Some(Utc::now()),
+                    fetched_at: Some(Utc::now()),
                     retry_at: None,
                     failures: 2,
                     rate_limited: true,
