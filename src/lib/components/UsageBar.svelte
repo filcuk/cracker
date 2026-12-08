@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { LimitWindow } from "$lib/api";
+  import RollingText from "./RollingText.svelte";
   import {
     describeProjection,
     elapsedShare,
@@ -39,7 +40,7 @@
   <div class="row">
     <span class="label">{label}</span>
     <span class="detail" class:out={runsOut}>{runsOut ?? detail}</span>
-    <span class="value">{pct === null ? "n/a" : formatPercent(pct)}</span>
+    <span class="value"><RollingText text={pct === null ? "n/a" : formatPercent(pct)} /></span>
   </div>
   <div
     class="track"

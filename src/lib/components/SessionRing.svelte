@@ -2,6 +2,7 @@
   // Mini-mode view of one account: its session usage as a ring with the % in
   // the middle, or the reset time once the session is used up.
   import type { AccountUsage } from "$lib/api";
+  import RollingText from "./RollingText.svelte";
   import {
     asOf,
     describeProjection,
@@ -73,7 +74,7 @@
       {/if}
     </g>
   </svg>
-  <span class="text" class:small={spent}>{text}</span>
+  <span class="text" class:small={spent}><RollingText {text} /></span>
 </div>
 
 <style>
