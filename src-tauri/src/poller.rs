@@ -66,6 +66,17 @@ pub struct AccountUsage {
 pub struct Snapshot {
     pub accounts: Vec<AccountUsage>,
     pub polled_at: Option<DateTime<Utc>>,
+    /// The next automatic fetch (first account due), for the widget's
+    /// countdown ring. `None`: nothing scheduled (no account fetched yet).
+    pub next_fetch: Option<FetchWindow>,
+}
+
+/// From the last fetch of the account that's due next to when it's due.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FetchWindow {
+    pub from: DateTime<Utc>,
+    pub at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -163,6 +174,22 @@ fn next_due<'a>(
         .map_or(latest, |at| at.min(latest))
 }
 
+/// The account fetch due first, with when its wait started.
+fn next_fetch<'a>(
+    backoffs: impl IntoIterator<Item = &'a Backoff>,
+    interval: Duration,
+) -> Option<FetchWindow> {
+    let interval_delta = TimeDelta::from_std(interval).unwrap_or_default();
+    backoffs
+        .into_iter()
+        .filter_map(|b| {
+            let at = b.due(interval)?;
+            let from = b.fetched_at.unwrap_or(at - interval_delta);
+            Some(FetchWindow { from, at })
+        })
+        .min_by_key(|w| w.at)
+}
+
 /// Timer length until `due` (at least `MIN_WAIT`, so an overdue time can't spin).
 fn wait_until(due: DateTime<Utc>, now: DateTime<Utc>) -> Duration {
     (due - now).to_std().unwrap_or_default().max(MIN_WAIT)
@@ -189,7 +216,9 @@ pub async fn run(poller: Arc<Poller>, app: AppHandle) {
     loop {
         *poller.next_due.lock().unwrap() = None;
         let config = poller.config.lock().unwrap().clone();
-        let snapshot = poll_once(&poller, &client, &config, &mut backoffs, forced).await;
+        let mut snapshot = poll_once(&poller, &client, &config, &mut backoffs, forced).await;
+        snapshot.next_fetch = next_fetch(backoffs.values(), config.interval);
+        poller.snapshot.lock().unwrap().next_fetch = snapshot.next_fetch.clone();
         publish(&app, &snapshot);
         if let Some(path) = &cache_path {
             let cache = to_cache(&snapshot, &backoffs);
@@ -380,6 +409,7 @@ async fn poll_once(
     let snapshot = Snapshot {
         accounts: out,
         polled_at: Some(Utc::now()),
+        next_fetch: None,
     };
     *poller.snapshot.lock().unwrap() = snapshot.clone();
     snapshot
@@ -560,6 +590,7 @@ mod tests {
         let snapshot = Snapshot {
             accounts,
             polled_at: None,
+            next_fetch: None,
         };
         assert_eq!(to_cache(&snapshot, &backoffs), cache);
     }
@@ -611,6 +642,20 @@ mod tests {
     }
 
     #[test]
+    fn next_fetch_is_first_due_with_its_start() {
+        let now = Utc::now();
+        let secs = TimeDelta::seconds;
+        let fetched = |ago: i64| Backoff {
+            fetched_at: Some(now - secs(ago)),
+            ..Backoff::default()
+        };
+        let w = next_fetch(&[fetched(10), fetched(50), Backoff::default()], MIN).unwrap();
+        assert_eq!(w.from, now - secs(50));
+        assert_eq!(w.at, now + secs(10));
+        assert_eq!(next_fetch(&[Backoff::default()], MIN), None);
+    }
+
+    #[test]
     fn wait_until_never_spins() {
         let now = Utc::now();
         assert_eq!(
@@ -636,6 +681,7 @@ mod tests {
         let mut snapshot = Snapshot {
             accounts: vec![entry("a"), entry("b")],
             polled_at: None,
+            next_fetch: None,
         };
         let busy = SessionCounts { active: 1, idle: 2 };
         let counts = HashMap::from([("a".into(), busy), ("gone".into(), busy)]);

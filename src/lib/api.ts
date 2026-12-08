@@ -39,6 +39,8 @@ export interface AccountUsage {
 export interface Snapshot {
   accounts: AccountUsage[];
   polledAt: string | null;
+  /** Next automatic fetch (ISO 8601): from the last fetch to when it's due. */
+  nextFetch: { from: string; at: string } | null;
 }
 
 export const getSnapshot = () => invoke<Snapshot>("get_snapshot");

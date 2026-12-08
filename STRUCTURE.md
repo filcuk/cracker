@@ -8,7 +8,7 @@ src/                     Frontend (SvelteKit in SPA mode, Svelte 5 + TS)
     +page.svelte         Widget window (route `/`)
     settings/+page.svelte Settings window (route `/settings`)
   lib/                   Shared UI code
-    components/          AccountCard, UsageBar, SessionRing (mini mode)
+    components/          AccountCard, UsageBar, SessionRing (mini mode), CountdownRing (button timers)
     format.ts            Percent / reset-time formatting, bar colour levels
     api.ts               Typed wrappers for Tauri commands and events
 static/                  Static assets served as-is

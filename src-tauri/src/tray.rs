@@ -377,6 +377,7 @@ mod tests {
                 account(Status::LoggedOut, None, Some("Not logged in")),
             ],
             polled_at: None,
+            next_fetch: None,
         };
         let lines: Vec<_> = info_lines(&snap, now)
             .into_iter()
@@ -406,6 +407,7 @@ mod tests {
         let snap = Snapshot {
             accounts: vec![cached, limited],
             polled_at: None,
+            next_fetch: None,
         };
         let lines: Vec<_> = info_lines(&snap, now).into_iter().flatten().collect();
         assert!(lines.contains(&"    as of 09:58".to_string()));

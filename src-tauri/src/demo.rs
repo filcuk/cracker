@@ -103,6 +103,7 @@ pub fn snapshot(path: &Path, now: DateTime<Utc>) -> Snapshot {
     Snapshot {
         accounts,
         polled_at: Some(now),
+        next_fetch: None,
     }
 }
 

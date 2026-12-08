@@ -25,6 +25,7 @@
   } from "$lib/api";
   import { Minimize2, Pin, PinOff, WandSparkles } from "@lucide/svelte";
   import appIcon from "$assets/icon.svg";
+  import CountdownRing from "$lib/components/CountdownRing.svelte";
   import AccountCard from "$lib/components/AccountCard.svelte";
   import SessionRing from "$lib/components/SessionRing.svelte";
 
@@ -39,6 +40,15 @@
   let pending = $state<{ ms: number; id: number } | null>(null);
   let now = $state(new Date());
   let refreshing = $state(false);
+  // Countdown to the next automatic fetch. Derived from the strings so it only
+  // restarts when the schedule changes, not on every session-count update.
+  const nextFrom = $derived(snapshot?.nextFetch?.from ?? null);
+  const nextAt = $derived(snapshot?.nextFetch?.at ?? null);
+  const fetchRing = $derived.by(() => {
+    if (!nextFrom || !nextAt) return null;
+    const from = Date.parse(nextFrom);
+    return { key: nextAt, durationMs: Date.parse(nextAt) - from, elapsedMs: Date.now() - from };
+  });
   let root: HTMLElement;
 
   onMount(() => {
@@ -133,11 +143,7 @@
       >
         <WandSparkles size={14} />
         {#if pending}
-          {#key pending.id}
-            <svg class="countdown" viewBox="0 0 22 22" aria-hidden="true" style="--ms: {pending.ms}ms">
-              <circle cx="11" cy="11" r="10" pathLength="100" />
-            </svg>
-          {/key}
+          {#key pending.id}<CountdownRing durationMs={pending.ms} />{/key}
         {/if}
       </button>
       <button
@@ -148,9 +154,12 @@
       >
         <Minimize2 size={14} />
       </button>
-      <button class="icon" class:spin={refreshing} title="Refresh now" aria-label="Refresh now" onclick={refresh}
-        >↻</button
-      >
+      <button class="icon" title="Refresh now" aria-label="Refresh now" onclick={refresh}>
+        <span class:spin={refreshing}>↻</span>
+        {#if fetchRing && !refreshing}
+          {#key fetchRing.key}<CountdownRing durationMs={fetchRing.durationMs} elapsedMs={fetchRing.elapsedMs} />{/key}
+        {/if}
+      </button>
       <button class="icon" title="Settings" aria-label="Settings" onclick={openSettings}>⚙</button>
       <button class="icon" title="Close" aria-label="Close" onclick={() => appWindow.close()}>✕</button>
     </header>
@@ -217,6 +226,7 @@
     background: rgba(255, 255, 255, 0.1);
   }
   .icon {
+    position: relative; /* for CountdownRing */
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -229,31 +239,8 @@
   .icon.active {
     color: var(--ok);
   }
-  /* Auto-minimise countdown: a ring that fills around the wand. */
-  .icon:has(.countdown) {
-    position: relative;
-  }
-  .countdown {
-    position: absolute;
-    inset: 0;
-    transform: rotate(-90deg);
-    pointer-events: none;
-  }
-  .countdown circle {
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.5;
-    stroke-linecap: round;
-    stroke-dasharray: 100;
-    stroke-dashoffset: 100;
-    animation: countdown var(--ms) linear forwards;
-  }
-  @keyframes countdown {
-    to {
-      stroke-dashoffset: 0;
-    }
-  }
   .spin {
+    display: inline-block;
     animation: spin 0.8s linear infinite;
   }
   @keyframes spin {
