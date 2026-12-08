@@ -107,7 +107,7 @@ The icon artwork is in `assets/` (see STRUCTURE.md). To change it:
    rm -rf src-tauri/icons/android src-tauri/icons/ios src-tauri/icons/64x64.png
    ```
 
-4. Restart `npm run tauri dev`: the tray picks up the new icon only after a rebuild.
+4. The icon is embedded at compile time; `build.rs` watches `src-tauri/icons/`, so `npm run tauri dev` rebuilds on its own. If a Linux panel still shows the old tray icon, restart the app (some panels cache it).
 
 ## Builds and CI
 
