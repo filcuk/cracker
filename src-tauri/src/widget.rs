@@ -21,7 +21,7 @@ pub struct WidgetState {
     visible: AtomicBool,
     /// Bumped on every move; a pending save only runs if it's still current.
     moves: AtomicU64,
-    /// Whether any Claude Code session was running at the last snapshot
+    /// Whether any Claude Code session was working at the last snapshot
     /// (`None` before the first one), for auto-minimise.
     sessions: Mutex<Option<bool>>,
 }
@@ -97,8 +97,8 @@ pub fn set_auto_mini(app: &AppHandle, on: bool) {
     });
 }
 
-/// A new snapshot: with auto-minimise on, go mini when the last session ends
-/// and back to the full view when one starts.
+/// A new snapshot: with auto-minimise on, go mini when no session is working
+/// any more and back to the full view when one starts working.
 pub fn on_sessions(app: &AppHandle, busy: bool) {
     let prev = app
         .state::<WidgetState>()

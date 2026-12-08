@@ -168,12 +168,10 @@ fn publish(app: &AppHandle, snapshot: &Snapshot) {
     crate::widget::on_sessions(app, has_sessions(snapshot));
 }
 
-/// Whether any shown account has a running Claude Code session.
-pub fn has_sessions(snapshot: &Snapshot) -> bool {
-    snapshot
-        .accounts
-        .iter()
-        .any(|a| a.sessions.active + a.sessions.idle > 0)
+/// Whether any shown account has a Claude Code session working right now
+/// (idle sessions waiting for input don't count).
+fn has_sessions(snapshot: &Snapshot) -> bool {
+    snapshot.accounts.iter().any(|a| a.sessions.active > 0)
 }
 
 /// Re-counts each account's live sessions every few seconds between polls

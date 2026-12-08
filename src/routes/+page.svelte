@@ -119,8 +119,8 @@
         class="icon"
         class:active={autoMini}
         title={autoMini
-          ? "Auto-minimise is on: mini when no Claude Code sessions run, full view when one starts"
-          : "Auto-minimise: mini when no Claude Code sessions run, full view when one starts"}
+          ? "Auto-minimise is on: mini when no Claude Code session is working, full view when one starts"
+          : "Auto-minimise: mini when no Claude Code session is working, full view when one starts"}
         aria-label="Auto-minimise"
         aria-pressed={autoMini}
         onclick={() => setAutoMini(!autoMini)}
