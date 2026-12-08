@@ -8,9 +8,11 @@
   import {
     getAlwaysOnTop,
     getMiniMode,
+    getSettings,
     getSnapshot,
     onAlwaysOnTopChanged,
     onMiniModeChanged,
+    onSettingsChanged,
     onUsageUpdated,
     openSettings,
     refreshNow,
@@ -27,6 +29,7 @@
   let snapshot = $state<Snapshot | null>(null);
   let onTop = $state(false);
   let mini = $state(false);
+  let transparent = $state(true);
   let now = $state(new Date());
   let refreshing = $state(false);
   let root: HTMLElement;
@@ -35,6 +38,7 @@
     getSnapshot().then((s) => (snapshot = s));
     getAlwaysOnTop().then((v) => (onTop = v));
     getMiniMode().then((v) => (mini = v));
+    getSettings().then((s) => (transparent = s.transparent));
     const unlisten = [
       onUsageUpdated((s) => {
         snapshot = s;
@@ -42,6 +46,7 @@
       }),
       onAlwaysOnTopChanged((v) => (onTop = v)),
       onMiniModeChanged((v) => (mini = v)),
+      onSettingsChanged((s) => (transparent = s.transparent)),
     ];
 
     const tick = setInterval(() => (now = new Date()), 30_000);
@@ -75,7 +80,7 @@
 
 <!-- Dragging is a mouse-only affordance; all actions are real buttons. -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<main bind:this={root} class:mini onmousedown={drag}>
+<main bind:this={root} class:mini class:opaque={!transparent} onmousedown={drag}>
   {#if mini}
     {#if snapshot === null}
       <span class="empty">…</span>
@@ -139,6 +144,9 @@
     padding: 8px;
     border-radius: 12px;
     background: var(--bg);
+  }
+  main.opaque {
+    background: var(--bg-opaque);
   }
   main.mini {
     width: max-content;

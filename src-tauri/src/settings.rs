@@ -31,6 +31,8 @@ pub struct Settings {
     pub always_on_top: bool,
     /// Compact one-line widget showing session rings only.
     pub mini_mode: bool,
+    /// Translucent widget background; off = opaque.
+    pub transparent: bool,
 }
 
 impl Default for Settings {
@@ -42,6 +44,7 @@ impl Default for Settings {
             poll_interval_secs: 60,
             always_on_top: false,
             mini_mode: false,
+            transparent: true,
         }
     }
 }
@@ -188,6 +191,7 @@ mod tests {
         let s = read(&path);
         assert!(s.always_on_top);
         assert_eq!(s.poll_interval_secs, 60);
+        assert!(s.transparent, "transparency is on by default");
     }
 
     #[test]
@@ -201,6 +205,7 @@ mod tests {
             poll_interval_secs: 120,
             always_on_top: true,
             mini_mode: true,
+            transparent: false,
         };
         write(&path, &s).unwrap();
         assert_eq!(read(&path), s);
@@ -215,6 +220,7 @@ mod tests {
             poll_interval_secs: 1,
             always_on_top: false,
             mini_mode: false,
+            transparent: true,
         }
         .sanitized();
         assert_eq!(s.manual_dirs, [PathBuf::from("/a"), PathBuf::from("/b")]);

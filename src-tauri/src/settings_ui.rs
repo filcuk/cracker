@@ -85,6 +85,12 @@ pub async fn open_settings(app: AppHandle) {
     open(&app);
 }
 
+/// Plain settings, for the widget (no account discovery).
+#[tauri::command]
+pub fn get_settings(app: AppHandle) -> Settings {
+    app.state::<SettingsStore>().get()
+}
+
 #[tauri::command]
 pub fn get_settings_view(app: AppHandle) -> SettingsView {
     view(&app)

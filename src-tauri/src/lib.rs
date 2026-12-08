@@ -102,6 +102,7 @@ pub fn run() {
             get_mini_mode,
             set_mini_mode,
             settings_ui::open_settings,
+            settings_ui::get_settings,
             settings_ui::get_settings_view,
             settings_ui::save_settings,
             settings_ui::set_autostart,

@@ -1,5 +1,6 @@
 :root {
   --bg: rgba(22, 23, 28, 0.88);
+  --bg-opaque: rgb(22, 23, 28);
   --card: rgba(255, 255, 255, 0.05);
   --text: #ececf1;
   --muted: #9a9aa6;

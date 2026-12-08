@@ -61,6 +61,8 @@ export interface Settings {
   alwaysOnTop: boolean;
   /** Compact one-line widget showing session rings only. */
   miniMode: boolean;
+  /** Translucent widget background (default on). */
+  transparent: boolean;
 }
 
 export interface AccountInfo {
@@ -79,6 +81,7 @@ export interface SettingsView {
 }
 
 export const openSettings = () => invoke<void>("open_settings");
+export const getSettings = () => invoke<Settings>("get_settings");
 export const getSettingsView = () => invoke<SettingsView>("get_settings_view");
 export const saveSettings = (settings: Settings) =>
   invoke<SettingsView>("save_settings", { settings });

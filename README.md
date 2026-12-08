@@ -45,7 +45,7 @@ Open from the widget's ⚙ button or the tray menu. Changes apply immediately.
 
 - **Accounts:** rename (the label defaults to the account email), show or hide, add folders (type a path or *Browse…*), remove added folders.
 - **Refresh every:** 30 seconds to 30 minutes (default 1 minute).
-- **Keep the widget on top**, **Mini mode** and **Start at login**.
+- **Keep the widget on top**, **Mini mode**, **Transparent widget background** (on by default; turn off for a solid background) and **Start at login**.
 
 Settings live in `~/.config/net.filcuk.cracker/` (Linux) or `%APPDATA%\net.filcuk.cracker\` (Windows). Delete `settings.json` to reset them.
 
