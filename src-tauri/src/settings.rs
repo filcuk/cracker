@@ -17,6 +17,7 @@ pub const EVENT: &str = "settings-changed";
 const FILE: &str = "settings.json";
 pub const MIN_INTERVAL_SECS: u64 = 30;
 pub const MAX_INTERVAL_SECS: u64 = 3600;
+pub const MAX_AUTO_MINI_DELAY_SECS: u64 = 300;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -34,6 +35,8 @@ pub struct Settings {
     /// Switch to mini mode when the last Claude Code session ends and back
     /// to the full view when one starts.
     pub auto_mini: bool,
+    /// Wait after the last session stops before auto-minimising (0: at once).
+    pub auto_mini_delay_secs: u64,
     /// Translucent widget background; off = opaque.
     pub transparent: bool,
 }
@@ -48,6 +51,7 @@ impl Default for Settings {
             always_on_top: false,
             mini_mode: false,
             auto_mini: false,
+            auto_mini_delay_secs: 10,
             transparent: true,
         }
     }
@@ -59,6 +63,7 @@ impl Settings {
         self.poll_interval_secs = self
             .poll_interval_secs
             .clamp(MIN_INTERVAL_SECS, MAX_INTERVAL_SECS);
+        self.auto_mini_delay_secs = self.auto_mini_delay_secs.min(MAX_AUTO_MINI_DELAY_SECS);
 
         let mut seen = HashSet::new();
         self.manual_dirs = self
@@ -169,6 +174,9 @@ fn apply_changes(app: &AppHandle, old: &Settings, new: &Settings) {
     if old.mini_mode != new.mini_mode {
         crate::widget::apply_mini_mode(app, new.mini_mode);
     }
+    if old.auto_mini != new.auto_mini {
+        crate::widget::cancel_pending(app);
+    }
     let config = new.poll_config();
     if old.poll_config() != config {
         app.state::<Arc<Poller>>().set_config(config);
@@ -196,6 +204,7 @@ mod tests {
         assert!(s.always_on_top);
         assert_eq!(s.poll_interval_secs, 60);
         assert!(s.transparent, "transparency is on by default");
+        assert_eq!(s.auto_mini_delay_secs, 10);
     }
 
     #[test]
@@ -210,6 +219,7 @@ mod tests {
             always_on_top: true,
             mini_mode: true,
             auto_mini: true,
+            auto_mini_delay_secs: 30,
             transparent: false,
         };
         write_json(&path, &s).unwrap();
@@ -226,6 +236,7 @@ mod tests {
             always_on_top: false,
             mini_mode: false,
             auto_mini: false,
+            auto_mini_delay_secs: 10,
             transparent: true,
         }
         .sanitized();
@@ -240,5 +251,12 @@ mod tests {
         }
         .sanitized();
         assert_eq!(s.poll_interval_secs, MAX_INTERVAL_SECS);
+
+        let s = Settings {
+            auto_mini_delay_secs: 9999,
+            ..Settings::default()
+        }
+        .sanitized();
+        assert_eq!(s.auto_mini_delay_secs, MAX_AUTO_MINI_DELAY_SECS);
     }
 }

@@ -22,6 +22,18 @@
     { secs: 1800, label: "30 minutes" },
   ];
 
+  const AUTO_MINI_DELAYS = [
+    { secs: 0, label: "Immediately" },
+    { secs: 5, label: "5 seconds" },
+    { secs: 10, label: "10 seconds" },
+    { secs: 15, label: "15 seconds" },
+    { secs: 30, label: "30 seconds" },
+    { secs: 60, label: "1 minute" },
+    { secs: 120, label: "2 minutes" },
+    { secs: 180, label: "3 minutes" },
+    { secs: 300, label: "5 minutes" },
+  ];
+
   let view = $state<SettingsView | null>(null);
   let newPath = $state("");
   let addError = $state("");
@@ -190,6 +202,30 @@
           onchange={(e) => save((s) => (s.miniMode = e.currentTarget.checked))}
         />
         Mini mode (one line of session rings)
+      </label>
+      <label class="check">
+        <input
+          type="checkbox"
+          checked={view.settings.autoMini}
+          onchange={(e) => save((s) => (s.autoMini = e.currentTarget.checked))}
+        />
+        Auto-minimise when no Claude Code session is working
+      </label>
+      <label class="field">
+        <span>Auto-minimise after</span>
+        <select
+          class="select"
+          disabled={!view.settings.autoMini}
+          value={view.settings.autoMiniDelaySecs}
+          onchange={(e) => save((s) => (s.autoMiniDelaySecs = Number(e.currentTarget.value)))}
+        >
+          {#each AUTO_MINI_DELAYS as opt (opt.secs)}
+            <option value={opt.secs}>{opt.label}</option>
+          {/each}
+          {#if !AUTO_MINI_DELAYS.some((o) => o.secs === view?.settings.autoMiniDelaySecs)}
+            <option value={view.settings.autoMiniDelaySecs}>{view.settings.autoMiniDelaySecs} seconds</option>
+          {/if}
+        </select>
       </label>
       <label class="check">
         <input

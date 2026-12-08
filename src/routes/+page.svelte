@@ -11,6 +11,7 @@
     getSettings,
     getSnapshot,
     onAlwaysOnTopChanged,
+    onAutoMiniPending,
     onMiniModeChanged,
     onSettingsChanged,
     onUsageUpdated,
@@ -33,6 +34,8 @@
   let mini = $state(false);
   let transparent = $state(true);
   let autoMini = $state(false);
+  /** Auto-minimise countdown; `id` restarts the ring animation. */
+  let pending = $state<{ ms: number; id: number } | null>(null);
   let now = $state(new Date());
   let refreshing = $state(false);
   let root: HTMLElement;
@@ -49,6 +52,7 @@
       }),
       onAlwaysOnTopChanged((v) => (onTop = v)),
       onMiniModeChanged((v) => (mini = v)),
+      onAutoMiniPending((p) => (pending = p && { ms: p.ms, id: Date.now() })),
       onSettingsChanged(applySettings),
     ];
 
@@ -126,6 +130,13 @@
         onclick={() => setAutoMini(!autoMini)}
       >
         <WandSparkles size={14} />
+        {#if pending}
+          {#key pending.id}
+            <svg class="countdown" viewBox="0 0 22 22" aria-hidden="true" style="--ms: {pending.ms}ms">
+              <circle cx="11" cy="11" r="10" pathLength="100" />
+            </svg>
+          {/key}
+        {/if}
       </button>
       <button
         class="icon"
@@ -211,6 +222,30 @@
   }
   .icon.active {
     color: var(--ok);
+  }
+  /* Auto-minimise countdown: a ring that fills around the wand. */
+  .icon:has(.countdown) {
+    position: relative;
+  }
+  .countdown {
+    position: absolute;
+    inset: 0;
+    transform: rotate(-90deg);
+    pointer-events: none;
+  }
+  .countdown circle {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-dasharray: 100;
+    stroke-dashoffset: 100;
+    animation: countdown var(--ms) linear forwards;
+  }
+  @keyframes countdown {
+    to {
+      stroke-dashoffset: 0;
+    }
   }
   .spin {
     animation: spin 0.8s linear infinite;

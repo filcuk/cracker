@@ -10,6 +10,8 @@ use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 pub const WINDOW: &str = "main";
 pub const ON_TOP_EVENT: &str = "always-on-top-changed";
 pub const MINI_EVENT: &str = "mini-mode-changed";
+/// Auto-minimise countdown: `{ ms }` when it starts, `null` when it ends.
+pub const AUTO_MINI_PENDING_EVENT: &str = "auto-mini-pending";
 /// Quiet time after the last move before the position is saved.
 const SAVE_DELAY: Duration = Duration::from_millis(500);
 
@@ -24,6 +26,14 @@ pub struct WidgetState {
     /// Whether any Claude Code session was working at the last snapshot
     /// (`None` before the first one), for auto-minimise.
     sessions: Mutex<Option<bool>>,
+    /// Bumped on every session change; a delayed minimise only runs if it's
+    /// still current.
+    auto_mini_gen: AtomicU64,
+}
+
+#[derive(Clone, serde::Serialize)]
+struct Pending {
+    ms: u64,
 }
 
 impl Default for WidgetState {
@@ -34,6 +44,7 @@ impl Default for WidgetState {
             visible: AtomicBool::new(true), // the window starts visible
             moves: AtomicU64::new(0),
             sessions: Mutex::new(None),
+            auto_mini_gen: AtomicU64::new(0),
         }
     }
 }
@@ -86,8 +97,10 @@ pub fn apply_mini_mode(app: &AppHandle, on: bool) {
 }
 
 /// User toggle for auto-minimise (widget button): persisted via settings.
-/// Turning it on applies it right away if sessions have been counted.
+/// Turning it on applies it right away if sessions have been counted;
+/// either way any countdown is cancelled.
 pub fn set_auto_mini(app: &AppHandle, on: bool) {
+    cancel_pending(app);
     let busy = *app.state::<WidgetState>().sessions.lock().unwrap();
     crate::settings::update(app, |s| {
         s.auto_mini = on;
@@ -98,7 +111,8 @@ pub fn set_auto_mini(app: &AppHandle, on: bool) {
 }
 
 /// A new snapshot: with auto-minimise on, go mini when no session is working
-/// any more and back to the full view when one starts working.
+/// any more (after the configured delay) and back to the full view at once
+/// when one starts working.
 pub fn on_sessions(app: &AppHandle, busy: bool) {
     let prev = app
         .state::<WidgetState>()
@@ -109,9 +123,65 @@ pub fn on_sessions(app: &AppHandle, busy: bool) {
     let Some(mini) = auto_mini_target(prev, busy) else {
         return;
     };
+    let id = cancel_pending(app);
     let settings = app.state::<crate::settings::SettingsStore>().get();
-    if settings.auto_mini && settings.mini_mode != mini {
+    if !settings.auto_mini || settings.mini_mode == mini {
+        return;
+    }
+    let delay = auto_mini_delay(prev, settings.auto_mini_delay_secs);
+    if delay.is_zero() {
         set_mini_mode(app, mini);
+        return;
+    }
+    emit_pending(
+        app,
+        Some(Pending {
+            ms: delay.as_millis() as u64,
+        }),
+    );
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(delay).await;
+        if app
+            .state::<WidgetState>()
+            .auto_mini_gen
+            .load(Ordering::Relaxed)
+            != id
+        {
+            return;
+        }
+        emit_pending(&app, None);
+        let settings = app.state::<crate::settings::SettingsStore>().get();
+        if settings.auto_mini && !settings.mini_mode {
+            set_mini_mode(&app, true);
+        }
+    });
+}
+
+/// Cancels a pending auto-minimise (if any); returns the new generation.
+pub fn cancel_pending(app: &AppHandle) -> u64 {
+    let id = app
+        .state::<WidgetState>()
+        .auto_mini_gen
+        .fetch_add(1, Ordering::Relaxed)
+        + 1;
+    emit_pending(app, None);
+    id
+}
+
+fn emit_pending(app: &AppHandle, pending: Option<Pending>) {
+    if let Err(e) = app.emit(AUTO_MINI_PENDING_EVENT, pending) {
+        log::warn!("failed to emit {AUTO_MINI_PENDING_EVENT}: {e}");
+    }
+}
+
+/// Wait before auto-minimising: only when a working session just stopped,
+/// not on the first count (nothing ended) or when restoring.
+fn auto_mini_delay(prev: Option<bool>, delay_secs: u64) -> Duration {
+    if prev == Some(true) {
+        Duration::from_secs(delay_secs)
+    } else {
+        Duration::ZERO
     }
 }
 
@@ -207,5 +277,13 @@ mod tests {
         // No change: leave a manual toggle alone.
         assert_eq!(auto_mini_target(Some(true), true), None);
         assert_eq!(auto_mini_target(Some(false), false), None);
+    }
+
+    #[test]
+    fn auto_mini_waits_only_after_a_session_stops() {
+        assert_eq!(auto_mini_delay(Some(true), 10), Duration::from_secs(10));
+        assert_eq!(auto_mini_delay(None, 10), Duration::ZERO);
+        assert_eq!(auto_mini_delay(Some(false), 10), Duration::ZERO);
+        assert_eq!(auto_mini_delay(Some(true), 0), Duration::ZERO);
     }
 }

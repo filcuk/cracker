@@ -58,6 +58,12 @@ export const setMiniMode = (on: boolean) => invoke<void>("set_mini_mode", { on }
 
 export const setAutoMini = (on: boolean) => invoke<void>("set_auto_mini", { on });
 
+/** Auto-minimise countdown: `{ ms }` when it starts, `null` when it ends. */
+export const onAutoMiniPending = (
+  cb: (p: { ms: number } | null) => void,
+): Promise<UnlistenFn> =>
+  listen<{ ms: number } | null>("auto-mini-pending", (e) => cb(e.payload));
+
 export const onMiniModeChanged = (cb: (on: boolean) => void): Promise<UnlistenFn> =>
   listen<boolean>("mini-mode-changed", (e) => cb(e.payload));
 
@@ -74,6 +80,8 @@ export interface Settings {
   miniMode: boolean;
   /** Go mini when no Claude Code sessions run, full view when one starts. */
   autoMini: boolean;
+  /** Wait after the last session stops before auto-minimising (0: at once). */
+  autoMiniDelaySecs: number;
   /** Translucent widget background (default on). */
   transparent: boolean;
 }

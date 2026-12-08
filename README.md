@@ -46,13 +46,13 @@ Open from the widget's ⚙ button or the tray menu. Changes apply immediately.
 
 - **Accounts:** rename (the label defaults to the account email), show or hide, add folders (type a path or *Browse…*), remove added folders.
 - **Refresh every:** 30 seconds to 30 minutes (default 1 minute).
-- **Keep the widget on top**, **Mini mode**, **Transparent widget background** (on by default; turn off for a solid background) and **Start at login**.
+- **Keep the widget on top**, **Mini mode**, **Auto-minimise** and its delay (immediately to 5 minutes), **Transparent widget background** (on by default; turn off for a solid background) and **Start at login**.
 
 Settings live in `~/.config/net.filcuk.cracker/` (Linux) or `%APPDATA%\net.filcuk.cracker\` (Windows). Delete `settings.json` to reset them.
 
 ## Usage
 
-- **Widget:** drag it anywhere; its position is remembered. Each usage bar has a burn trend: the faint bar behind it is where usage will be at reset at the current pace, and the thin tick marks an even pace (fill past the tick = burning too fast). When you're on pace to run out early, the reset time is replaced by `out ~15:20`. The **pin** keeps it above other windows (click again to unpin). The **wand** turns on auto-minimise: the widget switches to mini mode when no Claude Code session is working (idle ones waiting for input don't count) and back to the full view when one starts working (you can still switch by hand in between). **Minimize** shrinks it to one line of session rings (hover a ring for the account; a used-up session shows its reset time); ⤢ restores the full view. ⚙ opens Settings. Closing it hides it to the tray.
+- **Widget:** drag it anywhere; its position is remembered. Each usage bar has a burn trend: the faint bar behind it is where usage will be at reset at the current pace, and the thin tick marks an even pace (fill past the tick = burning too fast). When you're on pace to run out early, the reset time is replaced by `out ~15:20`. The **pin** keeps it above other windows (click again to unpin). The **wand** turns on auto-minimise: the widget switches to mini mode when no Claude Code session is working (idle ones waiting for input don't count) after a short wait (10 seconds by default, shown as a ring filling around the wand; change it in Settings), and back to the full view as soon as one starts working (you can still switch by hand in between). **Minimize** shrinks it to one line of session rings (hover a ring for the account; a used-up session shows its reset time); ⤢ restores the full view. ⚙ opens Settings. Closing it hides it to the tray.
 - **Tray icon:**
   - **Right click:** shows each account's usage, plus *Refresh now*, *Show/Hide widget*, *Always on top*, *Mini mode*, *Settings…* and *Quit*.
   - **Left click:** shows or hides the widget (Windows). On Linux, use *Show/Hide widget* in the menu.
