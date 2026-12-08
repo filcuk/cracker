@@ -18,6 +18,7 @@
     setMiniMode,
     type Snapshot,
   } from "$lib/api";
+  import { Minimize2, Pin, PinOff } from "@lucide/svelte";
   import AccountCard from "$lib/components/AccountCard.svelte";
   import SessionRing from "$lib/components/SessionRing.svelte";
 
@@ -92,13 +93,23 @@
     <header>
       <span class="title">Cracker</span>
       <button
-        class="pill"
+        class="icon"
         class:active={onTop}
-        title="Keep the widget above other windows"
+        title={onTop ? "Stop keeping the widget on top" : "Keep the widget above other windows"}
+        aria-label="Always on top"
         aria-pressed={onTop}
-        onclick={() => setAlwaysOnTop(!onTop)}>On top</button
+        onclick={() => setAlwaysOnTop(!onTop)}
       >
-      <button class="pill" title="Compact view: session usage only" onclick={() => setMiniMode(true)}>Mini</button>
+        {#if onTop}<PinOff size={14} />{:else}<Pin size={14} />{/if}
+      </button>
+      <button
+        class="icon"
+        title="Mini mode: session usage only"
+        aria-label="Mini mode"
+        onclick={() => setMiniMode(true)}
+      >
+        <Minimize2 size={14} />
+      </button>
       <button class="icon" class:spin={refreshing} title="Refresh now" aria-label="Refresh now" onclick={refresh}
         >↻</button
       >
@@ -161,22 +172,17 @@
     background: rgba(255, 255, 255, 0.1);
   }
   .icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     width: 22px;
     height: 22px;
     padding: 0;
     font-size: 13px;
     line-height: 22px;
   }
-  .pill {
-    font-size: 11px;
-    padding: 2px 8px;
-    color: var(--muted);
-    border: 1px solid var(--track);
-  }
-  .pill.active {
-    color: var(--text);
-    background: rgba(79, 163, 247, 0.25);
-    border-color: var(--ok);
+  .icon.active {
+    color: var(--ok);
   }
   .spin {
     animation: spin 0.8s linear infinite;

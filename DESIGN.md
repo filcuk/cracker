@@ -30,7 +30,7 @@ The refresh token is single-use: refreshing it ourselves would log Claude Code o
   - Written by Rust only, through a temp file plus rename so a crash can't leave a half-written file.
   - A missing or invalid file means defaults; unknown fields are ignored.
   - We use a plain file rather than `tauri-plugin-store`: the frontend never touches it directly, so the plugin adds nothing.
-- **All changes go through `settings::update`**: it cleans up the values, saves, applies only what changed (always on top, mini mode, poll config) and emits `settings-changed`. The widget's **On top** button and the tray item use it too, so they persist.
+- **All changes go through `settings::update`**: it cleans up the values, saves, applies only what changed (always on top, mini mode, poll config) and emits `settings-changed`. The widget's **pin** button and the tray item use it too, so they persist.
 - Saved: manual folders, label overrides, hidden accounts (by folder path), poll interval (30s–1h), always on top and mini mode.
 - **Start at login** isn't stored. It's read from and written to the OS by `tauri-plugin-autostart` (Linux `~/.config/autostart`, Windows registry), and it registers whichever binary is running.
 - Widget **position** is saved by `tauri-plugin-window-state` (position only; its size follows the content). It's saved when the widget is hidden and on exit.
@@ -74,3 +74,4 @@ The refresh token is single-use: refreshing it ourselves would log Claude Code o
     - An **even-pace tick** at the elapsed share of the window. Fill past it = burning faster than the window allows; the gap shows by how much. Always shown when the reset time is known.
     - When the projection runs out before the reset, the row's detail text becomes `out ~HH:MM` (warning colour) instead of the reset time / time left; the reset time stays in the tooltip.
 - Icons and images: supplied by the maintainer only. Never generate or borrow artwork; Tauri's default icon is used until a real one is provided.
+  - Exception: small UI icons come from [Lucide](https://lucide.dev) (`@lucide/svelte`, ISC, credited in README), approved by the maintainer. Ask before adding another icon source.

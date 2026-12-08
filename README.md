@@ -51,7 +51,7 @@ Settings live in `~/.config/net.filcuk.cracker/` (Linux) or `%APPDATA%\net.filcu
 
 ## Usage
 
-- **Widget:** drag it anywhere; its position is remembered. Each usage bar has a burn trend: the faint bar behind it is where usage will be at reset at the current pace, and the thin tick marks an even pace (fill past the tick = burning too fast). When you're on pace to run out early, the reset time is replaced by `out ~15:20`. **On top** keeps it above other windows. **Mini** shrinks it to one line of session rings (hover a ring for the account; a used-up session shows its reset time); ⤢ restores the full view. ⚙ opens Settings. Closing it hides it to the tray.
+- **Widget:** drag it anywhere; its position is remembered. Each usage bar has a burn trend: the faint bar behind it is where usage will be at reset at the current pace, and the thin tick marks an even pace (fill past the tick = burning too fast). When you're on pace to run out early, the reset time is replaced by `out ~15:20`. The **pin** keeps it above other windows (click again to unpin). **Minimize** shrinks it to one line of session rings (hover a ring for the account; a used-up session shows its reset time); ⤢ restores the full view. ⚙ opens Settings. Closing it hides it to the tray.
 - **Tray icon:**
   - **Right click:** shows each account's usage, plus *Refresh now*, *Show/Hide widget*, *Always on top*, *Mini mode*, *Settings…* and *Quit*.
   - **Left click:** shows or hides the widget (Windows). On Linux, use *Show/Hide widget* in the menu.
@@ -65,3 +65,7 @@ Settings live in `~/.config/net.filcuk.cracker/` (Linux) or `%APPDATA%\net.filcu
 | Account missing | Add its config folder in Settings. The folder must contain `.credentials.json`. |
 | Widget background missing or text smeared (Linux) | cracker sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` by default. If you've set it to `0` yourself, unset it. |
 | Widget won't stay on top or keep its position (Linux, Wayland) | Wayland limits window placement. Try an X11 session. |
+
+## Credits
+
+UI icons from [Lucide](https://lucide.dev) (ISC license).
