@@ -22,6 +22,7 @@ src-tauri/               Rust backend (Tauri 2)
     sessions.rs          Count live Claude Code sessions (busy/idle) per account
     poller.rs            Polling loop, backoff, state, events
     cache.rs             Last figures + backoff saved across restarts (usage.json)
+    demo.rs              Demo mode: dummy accounts from a JSON file (CRACKER_DEMO)
     widget.rs            Widget window state: always on top, mini mode, show/hide/toggle
     tray.rs              Tray icon, per-account usage menu, click handling
     settings.rs          Persisted settings (JSON) + applying changes
@@ -29,7 +30,8 @@ src-tauri/               Rust backend (Tauri 2)
   capabilities/          Which windows may call which APIs (one file per window)
   icons/                 App and tray icons (Tauri defaults for now)
   tauri.conf.json        Windows, bundling, app metadata
-scripts/                 Dev environment setup (Linux / Windows), widget screenshot (Linux X11)
+scripts/                 Dev environment setup (Linux / Windows), widget screenshot (Linux X11), demo launcher
+demo/                    Example demo-mode files (see DEVELOPMENT.md)
 .github/workflows/       CI checks + release builds (Linux + Windows)
 rust-toolchain.toml      Pinned Rust version
 .nvmrc                   Pinned Node major version

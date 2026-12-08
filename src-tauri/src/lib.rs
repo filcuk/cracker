@@ -1,6 +1,7 @@
 mod accounts;
 mod cache;
 mod credentials;
+mod demo;
 mod poller;
 mod sessions;
 mod settings;

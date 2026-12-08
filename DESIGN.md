@@ -11,6 +11,10 @@
   - Live sessions: `<dir>/sessions/<pid>.json`, written by Claude Code per running session (undocumented; parsed leniently). `status` `busy` counts as working, anything else as idle. Files of dead processes are skipped: on Linux `/proc/<pid>/stat` must exist and its start time must match `procStart` (guards against PID reuse); on Windows the process must be running. Counted locally on every poll, so they can lag by up to one interval.
   - Discovery: `~/.claude` and `~/.claude-*` folders that contain `.credentials.json`, plus folders the user adds.
 
+## Demo mode
+
+`CRACKER_DEMO=<file.json>` replaces real accounts with dummy ones, for UI testing and screenshots (format in DEVELOPMENT.md). It's handled entirely in the poller (`demo.rs`): no credentials, network or cache, so it can't leak or overwrite real data. The frontend doesn't know about it. Times are relative to load so screenshots are reproducible.
+
 ## Never refresh tokens
 
 The refresh token is single-use: refreshing it ourselves would log Claude Code out. So cracker only ever **reads** the credentials:

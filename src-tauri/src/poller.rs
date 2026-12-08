@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use chrono::{DateTime, TimeDelta, Utc};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
 use tokio::sync::Notify;
 
@@ -22,7 +22,7 @@ pub const DEFAULT_INTERVAL: Duration = Duration::from_secs(60);
 const MAX_BACKOFF: Duration = Duration::from_secs(15 * 60);
 const RETRY_SLACK: TimeDelta = TimeDelta::seconds(2);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Status {
     /// Not fetched yet.
@@ -127,6 +127,9 @@ fn backoff_delay(interval: Duration, failures: u32, retry_after: Option<Duration
 }
 
 pub async fn run(poller: Arc<Poller>, app: AppHandle) {
+    if let Some(path) = crate::demo::path_from_env() {
+        return run_demo(poller, app, path).await;
+    }
     let client = usage::client();
     let cache_path = poller.cache_dir.as_ref().map(|d| d.join(cache::FILE));
     let mut saved = cache_path.as_deref().map(cache::load).unwrap_or_default();
@@ -153,6 +156,24 @@ pub async fn run(poller: Arc<Poller>, app: AppHandle) {
             _ = tokio::time::sleep(config.interval) => false,
             _ = poller.wake.notified() => true,
         };
+    }
+}
+
+/// Demo mode: show the demo file instead of real accounts. It's loaded at
+/// start and on *Refresh now*; between those the countdowns run normally.
+async fn run_demo(poller: Arc<Poller>, app: AppHandle, path: PathBuf) {
+    log::warn!(
+        "demo mode: showing {} instead of real accounts",
+        path.display()
+    );
+    loop {
+        let snapshot = crate::demo::snapshot(&path, Utc::now());
+        *poller.snapshot.lock().unwrap() = snapshot.clone();
+        if let Err(e) = app.emit(EVENT, &snapshot) {
+            log::warn!("failed to emit {EVENT}: {e}");
+        }
+        crate::tray::refresh(&app);
+        poller.wake.notified().await;
     }
 }
 

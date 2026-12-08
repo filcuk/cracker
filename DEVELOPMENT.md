@@ -34,6 +34,7 @@ Open a new shell afterwards so the toolchains are on `PATH`.
 | Command | Purpose |
 |---|---|
 | `npm run tauri dev` | Run the app with hot reload |
+| `npm run demo [-- file.json]` | Run with dummy accounts instead of real ones (see [Demo mode](#demo-mode)) |
 | `npm run tauri build` | Release build + installers (`src-tauri/target/release/bundle/`) |
 | `npm run check` | Svelte/TS type check |
 | `npm run build` | Build the frontend only (`build/`) |
@@ -51,6 +52,40 @@ CLAUDE_CONFIG_DIR=~/.claude-work claude   # log in a second account once
 ```
 
 The new folder is detected automatically. Compare the widget's figures with `/usage` inside each Claude Code session.
+
+## Demo mode
+
+For UI testing and product screenshots with consistent dummy values. Set `CRACKER_DEMO` to a JSON file and the app shows its accounts instead of real ones: no credentials are read, nothing is fetched, and the saved figures cache isn't touched.
+
+```bash
+npm run demo                            # demo/two-accounts.json: one ahead of pace, one slightly behind
+npm run demo -- demo/my-values.json     # your own file
+scripts/screenshot-linux.sh             # then take the screenshot
+```
+
+Quit any running cracker first; a second instance only shows the first one's widget. Settings (mini mode, transparency, position) still apply and are saved as usual.
+
+File format (every field optional; times in minutes relative to launch, so the burn trend looks the same every time):
+
+```json
+{
+  "accounts": [
+    {
+      "label": "alex@example.com",
+      "status": "ok",
+      "message": null,
+      "sessions": { "active": 2, "idle": 1 },
+      "session": { "percent": 68, "resetsInMins": 150 },
+      "week": { "percent": 62, "resetsInMins": 5040 },
+      "updatedMinsAgo": 0
+    }
+  ]
+}
+```
+
+- `status`: `ok` (default), `cached`, `loading`, `stale`, `loggedOut` or `error`. Anything but `ok` shows the figures faded with `as of` (set its age with `updatedMinsAgo`); `message` is the status note, e.g. `"Rate limited"`.
+- Pace: the session window is 300 min and the week 10080 min. With `resetsInMins: 150` half the session has gone, so above 50% is ahead of pace.
+- *Refresh now* reloads the file (and re-anchors the times), so you can edit values while it runs. A broken file shows as an error account.
 
 ## Notes
 
