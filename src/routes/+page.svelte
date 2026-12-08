@@ -2,7 +2,7 @@
   // The widget: one stacked card per account, or in mini mode one line of
   // session rings. The window is frameless, dragged from anywhere but the
   // buttons, and resized to fit its content.
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { LogicalSize } from "@tauri-apps/api/dpi";
   import {
@@ -72,21 +72,19 @@
       onSettingsChanged(applySettings),
     ];
 
-    const tick = setInterval(() => (now = new Date()), 30_000);
+    const clock = setInterval(() => (now = new Date()), 30_000);
 
     // Fit the window to the content (fixed width normally, both in mini mode).
-    // Layout size, not getBoundingClientRect: that includes the switch animation's scale.
+    // Layout (border-box) size, unaffected by any transform.
     const fit = new ResizeObserver(([entry]) => {
       const box = entry.borderBoxSize[0];
       const [width, height] = [box.inlineSize, box.blockSize];
-      if (width > 0 && height > 0) {
-        appWindow.setSize(new LogicalSize(Math.ceil(width), Math.ceil(height)));
-      }
+      if (width > 0 && height > 0) fitWindow(width, height);
     });
     fit.observe(root);
 
     return () => {
-      clearInterval(tick);
+      clearInterval(clock);
       clearTimeout(switchTimer);
       fit.disconnect();
       unlisten.forEach((p) => p.then((f) => f()));
@@ -100,8 +98,16 @@
 
   /** Switch full/mini: fade the view out, swap it (the window resizes while
    *  it's invisible), fade the new one in. Skipped for reduced motion. */
+  function fitWindow(width: number, height: number) {
+    return appWindow.setSize(new LogicalSize(Math.ceil(width), Math.ceil(height)));
+  }
+
+  /** Bumped per switch, so an older switch's async steps don't finish a newer one. */
+  let switchId = 0;
+
   function showMode(target: boolean, animate = true) {
     clearTimeout(switchTimer);
+    const id = ++switchId;
     if (!animate || matchMedia("(prefers-reduced-motion: reduce)").matches) {
       mini = target;
       switching = false;
@@ -109,10 +115,18 @@
     }
     if (target === mini && !switching) return;
     switching = true;
-    switchTimer = setTimeout(() => {
+    switchTimer = setTimeout(async () => {
       mini = target;
-      // Let the new view lay out (and the window resize) before fading in.
-      requestAnimationFrame(() => requestAnimationFrame(() => (switching = false)));
+      // Resize the window to the new view and wait for it before fading in,
+      // so the window doesn't repaint mid-fade.
+      await tick();
+      const { width, height } = root.getBoundingClientRect();
+      await fitWindow(width, height).catch(() => {});
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          if (id === switchId) switching = false;
+        }),
+      );
     }, SWITCH_MS);
   }
 
@@ -211,18 +225,14 @@
     padding: 8px;
     border-radius: 12px;
     background: var(--bg);
-    transform-origin: top left; /* the window grows and shrinks from its top-left corner */
-    transition:
-      opacity 80ms linear,
-      transform 80ms linear;
-    /* Keep the compositing layer permanently: otherwise it's dropped when the
-       transition ends and small text re-rasterises with different
-       anti-aliasing, which looks like a flicker. */
-    will-change: opacity, transform;
+    /* Fade only: a scale made text re-rasterise when it finished (a visible
+       "shutter" over the ring %). The layer is kept permanently for the same
+       reason. */
+    transition: opacity 80ms linear;
+    will-change: opacity;
   }
   main.switching {
     opacity: 0;
-    transform: scale(0.96);
   }
   @media (prefers-reduced-motion: reduce) {
     main {
