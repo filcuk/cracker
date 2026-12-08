@@ -7,6 +7,7 @@ Guidance for AI agents working on **cracker**, a Tauri 2 desktop app (Rust + Sve
 - [DESIGN.md](DESIGN.md): data source, the **never refresh tokens** rule, platform limits. Follow these decisions.
 - [STRUCTURE.md](STRUCTURE.md): where code goes.
 - [DEVELOPMENT.md](DEVELOPMENT.md): setup and commands.
+- [TODO.md](TODO.md): open work and unverified items.
 
 ## Hard rules
 
@@ -28,6 +29,19 @@ Guidance for AI agents working on **cracker**, a Tauri 2 desktop app (Rust + Sve
 
 - Work one plan step at a time. Stop after each step with a [Conventional Commits](https://www.conventionalcommits.org/) message for the maintainer to review and commit. Don't commit yourself.
 - Keep README.md (users), DEVELOPMENT.md (developers) and STRUCTURE.md/DESIGN.md up to date when behaviour or layout changes.
+
+## TODO
+
+[TODO.md](TODO.md) tracks open work and anything not yet verified.
+
+- **Read it at the start of a task.** If your work touches a listed item, deal with it or mention it.
+- **Add an item** when you leave something unfinished, can't test something (e.g. the other OS, or UI you can't click), find a bug you're not fixing, or need something from the maintainer (e.g. artwork).
+- **Sections:**
+  - **Verify:** built, but not yet confirmed working.
+  - **To do:** not built yet.
+- **Item format:** `- [ ] **Short title:** what's needed and why`. Use nested checkboxes for a checklist under one item. Name files or commands where useful.
+- **Tick an item off (`[x]`) only when it's actually done or verified.** Say how in your hand-off. Delete ticked items once the maintainer has committed them, so the file stays short.
+- Changes to TODO.md go in the same commit as the work they relate to.
 
 ## Verify before handing off
 

@@ -1,0 +1,26 @@
+# TODO
+
+Open work and things that still need checking. See [AGENTS.md](AGENTS.md#todo) for how to use this file.
+
+## Verify
+
+- [ ] **Windows build:** the app has never been built on Windows. Check that the first `ci.yml` run passes on `windows-latest`.
+- [ ] **Windows behaviour:** run an installer from `release.yml` and check:
+  - [ ] tray: left click shows/hides the widget, right click opens the menu, tooltip
+  - [ ] widget: frameless, transparent, no taskbar entry, dragging, auto-height
+  - [ ] *Always on top* and widget position survive a restart
+  - [ ] *Start at login* (registry entry), folder picker, single instance
+- [ ] **Settings window controls** (so far only checked by loading a seeded settings file):
+  - [ ] edit and clear a label
+  - [ ] Show/Hide an account
+  - [ ] add a folder by typed path (with `~`) and by *Browse…*; adding a duplicate is rejected
+  - [ ] remove an added folder (its label and hidden flag go too)
+  - [ ] change the refresh interval
+  - [ ] *Keep on top* and *Start at login* checkboxes
+- [ ] **Other Linux desktops:** only tested on Cinnamon (X11). Check GNOME (needs the AppIndicator extension), KDE and a Wayland session.
+- [ ] **Release workflow:** push a test tag and check the draft release has the `.msi`, `-setup.exe`, `.deb`, `.rpm` and `.AppImage`.
+
+## To do
+
+- [ ] **App and tray icon:** replace Tauri's default icon in `src-tauri/icons/` with the maintainer's own artwork (waiting on the maintainer to supply it; don't create one), then regenerate the sizes with `npm run tauri icon <file>`.
+- [ ] **SvelteKit advisories:** `npm audit` flags SvelteKit 2. The issues only affect a running server, which a Tauri app doesn't have, but consider upgrading to SvelteKit 3 (a breaking change).

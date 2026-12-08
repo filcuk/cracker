@@ -31,6 +31,7 @@ scripts/                 Dev environment setup (Linux / Windows)
 .github/workflows/       CI checks + release builds (Linux + Windows)
 rust-toolchain.toml      Pinned Rust version
 .nvmrc                   Pinned Node major version
+TODO.md                  Open work and unverified items (see AGENTS.md)
 ```
 
 ## Layout rules
