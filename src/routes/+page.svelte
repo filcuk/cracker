@@ -29,10 +29,16 @@
   import SessionRing from "$lib/components/SessionRing.svelte";
 
   const appWindow = getCurrentWindow();
+  /** Each half of the full/mini switch animation (keep in sync with the CSS). */
+  const SWITCH_MS = 120;
 
   let snapshot = $state<Snapshot | null>(null);
   let onTop = $state(false);
+  /** Mode on screen; lags the requested mode during the switch animation. */
   let mini = $state(false);
+  /** The view is faded out mid-switch (see `showMode`). */
+  let switching = $state(false);
+  let switchTimer: ReturnType<typeof setTimeout> | undefined;
   let transparent = $state(true);
   let autoMini = $state(false);
   /** Auto-minimise countdown; `id` restarts the ring animation. */
@@ -53,7 +59,7 @@
   onMount(() => {
     getSnapshot().then((s) => (snapshot = s));
     getAlwaysOnTop().then((v) => (onTop = v));
-    getMiniMode().then((v) => (mini = v));
+    getMiniMode().then((v) => showMode(v, false));
     getSettings().then(applySettings);
     const unlisten = [
       onUsageUpdated((s) => {
@@ -61,7 +67,7 @@
         refreshing = false;
       }),
       onAlwaysOnTopChanged((v) => (onTop = v)),
-      onMiniModeChanged((v) => (mini = v)),
+      onMiniModeChanged((v) => showMode(v)),
       onAutoMiniPending((p) => (pending = p && { ms: p.ms, id: Date.now() })),
       onSettingsChanged(applySettings),
     ];
@@ -69,8 +75,10 @@
     const tick = setInterval(() => (now = new Date()), 30_000);
 
     // Fit the window to the content (fixed width normally, both in mini mode).
-    const fit = new ResizeObserver(() => {
-      const { width, height } = root.getBoundingClientRect();
+    // Layout size, not getBoundingClientRect: that includes the switch animation's scale.
+    const fit = new ResizeObserver(([entry]) => {
+      const box = entry.borderBoxSize[0];
+      const [width, height] = [box.inlineSize, box.blockSize];
       if (width > 0 && height > 0) {
         appWindow.setSize(new LogicalSize(Math.ceil(width), Math.ceil(height)));
       }
@@ -79,6 +87,7 @@
 
     return () => {
       clearInterval(tick);
+      clearTimeout(switchTimer);
       fit.disconnect();
       unlisten.forEach((p) => p.then((f) => f()));
     };
@@ -87,6 +96,24 @@
   function applySettings(s: Settings) {
     transparent = s.transparent;
     autoMini = s.autoMini;
+  }
+
+  /** Switch full/mini: fade the view out, swap it (the window resizes while
+   *  it's invisible), fade the new one in. Skipped for reduced motion. */
+  function showMode(target: boolean, animate = true) {
+    clearTimeout(switchTimer);
+    if (!animate || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      mini = target;
+      switching = false;
+      return;
+    }
+    if (target === mini && !switching) return;
+    switching = true;
+    switchTimer = setTimeout(() => {
+      mini = target;
+      // Let the new view lay out (and the window resize) before fading in.
+      requestAnimationFrame(() => requestAnimationFrame(() => (switching = false)));
+    }, SWITCH_MS);
   }
 
   function drag(e: MouseEvent) {
@@ -102,7 +129,7 @@
 
 <!-- Dragging is a mouse-only affordance; all actions are real buttons. -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<main bind:this={root} class:mini class:opaque={!transparent} onmousedown={drag}>
+<main bind:this={root} class:mini class:switching class:opaque={!transparent} onmousedown={drag}>
   {#if mini}
     {#if snapshot === null}
       <span class="empty">…</span>
@@ -184,6 +211,19 @@
     padding: 8px;
     border-radius: 12px;
     background: var(--bg);
+    transform-origin: top left; /* the window grows and shrinks from its top-left corner */
+    transition:
+      opacity 120ms ease,
+      transform 120ms ease;
+  }
+  main.switching {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    main {
+      transition: none;
+    }
   }
   main.opaque {
     background: var(--bg-opaque);
