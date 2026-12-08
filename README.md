@@ -9,6 +9,18 @@ Runs on **Linux** and **Windows**.
 
 > Status: early development. See [DEVELOPMENT.md](DEVELOPMENT.md) to build from source.
 
+## Install
+
+Download from the [Releases](https://github.com/filcuk/cracker/releases) page:
+
+| OS | File |
+|---|---|
+| Windows | `.msi` or `-setup.exe` |
+| Debian / Ubuntu / Mint | `.deb` (`sudo apt install ./cracker_*.deb`) |
+| Other Linux | `.AppImage` (make it executable and run it; it's large because it bundles its own WebKitGTK) |
+
+Builds aren't code-signed yet, so Windows SmartScreen may warn on first run (*More info → Run anyway*).
+
 ## How it works
 
 cracker reads the login that Claude Code already stores on your machine (`.credentials.json` in each Claude config folder). With it, cracker asks Anthropic for the same figures Claude Code's `/usage` command shows. It never logs in or refreshes tokens itself.

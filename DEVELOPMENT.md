@@ -57,5 +57,25 @@ The new folder is detected automatically. Compare the widget's figures with `/us
 
 ## Builds and CI
 
-- Build Windows installers on Windows and Linux packages on Linux. Cross-compiling isn't supported in practice.
-- CI (GitHub Actions + `tauri-action`) builds both platforms. *(Added in a later step.)*
+Build Windows installers on Windows and Linux packages on Linux. Cross-compiling isn't supported in practice.
+
+```bash
+npm run tauri build                          # all bundles for this OS
+npm run tauri build -- --bundles deb         # just the .deb
+npm run tauri build -- --debug --no-bundle   # quick build with embedded UI
+```
+
+Output: `src-tauri/target/release/bundle/`. On Linux, AppImageLauncher intercepts AppImages; run with `APPIMAGELAUNCHER_DISABLE=1` to skip its dialog.
+
+| Workflow | Trigger | What it does |
+|---|---|---|
+| `.github/workflows/ci.yml` | push to `main`, PRs, manual | Type check, frontend build, `cargo fmt --check`, clippy, tests, on Ubuntu 22.04 and Windows |
+| `.github/workflows/release.yml` | tag `v*`, manual | Builds installers with `tauri-action` on both OSes. A tag creates a **draft** GitHub release with the files; a manual run only uploads workflow artifacts |
+
+### Releasing
+
+1. Bump `version` in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`.
+2. Commit, then tag and push: `git tag v0.2.0 && git push origin v0.2.0`.
+3. Check the draft release on GitHub and publish it.
+
+Linux builds run on Ubuntu 22.04 so the packages work on older distros (glibc compatibility).

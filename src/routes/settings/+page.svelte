@@ -1,0 +1,357 @@
+<script lang="ts">
+  // Settings window. Every change is saved immediately (no Save button).
+  import { onMount } from "svelte";
+  import {
+    expandPath,
+    getSettingsView,
+    onSettingsChanged,
+    pickFolder,
+    saveSettings,
+    setAutostart,
+    type AccountInfo,
+    type Settings,
+    type SettingsView,
+  } from "$lib/api";
+
+  const INTERVALS = [
+    { secs: 30, label: "30 seconds" },
+    { secs: 60, label: "1 minute" },
+    { secs: 120, label: "2 minutes" },
+    { secs: 300, label: "5 minutes" },
+    { secs: 600, label: "10 minutes" },
+    { secs: 1800, label: "30 minutes" },
+  ];
+
+  let view = $state<SettingsView | null>(null);
+  let newPath = $state("");
+  let addError = $state("");
+  let error = $state("");
+
+  onMount(() => {
+    load();
+    const unlisten = onSettingsChanged(() => load());
+    return () => void unlisten.then((f) => f());
+  });
+
+  async function load() {
+    view = await getSettingsView();
+  }
+
+  async function save(change: (s: Settings) => void) {
+    if (!view) return;
+    const next: Settings = structuredClone($state.snapshot(view.settings));
+    change(next);
+    try {
+      view = await saveSettings(next);
+      error = "";
+    } catch (e) {
+      error = `Couldn't save settings: ${e}`;
+    }
+  }
+
+  function setLabel(account: AccountInfo, label: string) {
+    save((s) => {
+      if (label.trim()) s.labels[account.id] = label.trim();
+      else delete s.labels[account.id];
+    });
+  }
+
+  function setShown(account: AccountInfo, shown: boolean) {
+    save((s) => {
+      s.hidden = s.hidden.filter((id) => id !== account.id);
+      if (!shown) s.hidden.push(account.id);
+    });
+  }
+
+  function remove(account: AccountInfo) {
+    save((s) => {
+      s.manualDirs = s.manualDirs.filter((d) => d !== account.id);
+      s.hidden = s.hidden.filter((id) => id !== account.id);
+      delete s.labels[account.id];
+    });
+  }
+
+  async function browse() {
+    const path = await pickFolder();
+    if (path) {
+      newPath = path;
+      await add();
+    }
+  }
+
+  async function add() {
+    addError = "";
+    if (!view || !newPath.trim()) return;
+    const path = await expandPath(newPath);
+    if (view.accounts.some((a) => a.id === path) || view.settings.manualDirs.includes(path)) {
+      addError = "That folder is already listed.";
+      return;
+    }
+    await save((s) => s.manualDirs.push(path));
+    newPath = "";
+  }
+
+  async function toggleAutostart(enabled: boolean) {
+    try {
+      view = await setAutostart(enabled);
+      error = "";
+    } catch (e) {
+      error = `Couldn't change start at login: ${e}`;
+      await load();
+    }
+  }
+</script>
+
+<main>
+  {#if view}
+    <section>
+      <h2>Accounts</h2>
+      <p class="hint">
+        Each account is a Claude config folder. <code>~/.claude</code> and <code>~/.claude-*</code> are found
+        automatically; use <code>CLAUDE_CONFIG_DIR=…&nbsp;claude</code> to log in another account.
+      </p>
+
+      {#each view.accounts as account (account.id)}
+        <div class="account" class:hidden={account.hidden}>
+          <div class="row">
+            <input
+              class="label"
+              type="text"
+              aria-label="Label for {account.dir}"
+              placeholder={account.autoLabel}
+              value={view.settings.labels[account.id] ?? ""}
+              onchange={(e) => setLabel(account, e.currentTarget.value)}
+            />
+            <label class="check" title="Show this account in the widget and tray">
+              <input
+                type="checkbox"
+                checked={!account.hidden}
+                onchange={(e) => setShown(account, e.currentTarget.checked)}
+              />
+              Show
+            </label>
+            {#if account.source === "manual"}
+              <button class="small" onclick={() => remove(account)}>Remove</button>
+            {/if}
+          </div>
+          <div class="meta">
+            <span class="path" title={account.dir}>{account.dir}</span>
+            {#if !account.loggedIn}<span class="badge">not logged in</span>{/if}
+            {#if account.source === "manual"}<span class="badge muted">added</span>{/if}
+          </div>
+        </div>
+      {:else}
+        <p class="hint">No accounts found yet.</p>
+      {/each}
+
+      <form
+        class="row add"
+        onsubmit={(e) => {
+          e.preventDefault();
+          add();
+        }}
+      >
+        <input type="text" placeholder="Add folder, e.g. ~/.claude-work" bind:value={newPath} />
+        <button type="button" onclick={browse}>Browse…</button>
+        <button type="submit" disabled={!newPath.trim()}>Add</button>
+      </form>
+      {#if addError}<p class="error">{addError}</p>{/if}
+    </section>
+
+    <section>
+      <h2>General</h2>
+      <label class="field">
+        <span>Refresh every</span>
+        <select
+          class="select"
+          value={view.settings.pollIntervalSecs}
+          onchange={(e) => save((s) => (s.pollIntervalSecs = Number(e.currentTarget.value)))}
+        >
+          {#each INTERVALS as opt (opt.secs)}
+            <option value={opt.secs}>{opt.label}</option>
+          {/each}
+          {#if !INTERVALS.some((o) => o.secs === view?.settings.pollIntervalSecs)}
+            <option value={view.settings.pollIntervalSecs}>{view.settings.pollIntervalSecs} seconds</option>
+          {/if}
+        </select>
+      </label>
+      <label class="check">
+        <input
+          type="checkbox"
+          checked={view.settings.alwaysOnTop}
+          onchange={(e) => save((s) => (s.alwaysOnTop = e.currentTarget.checked))}
+        />
+        Keep the widget on top of other windows
+      </label>
+      <label class="check">
+        <input
+          type="checkbox"
+          checked={view.autostart}
+          onchange={(e) => toggleAutostart(e.currentTarget.checked)}
+        />
+        Start at login
+      </label>
+    </section>
+
+    {#if error}<p class="error">{error}</p>{/if}
+  {:else}
+    <p class="hint">Loading…</p>
+  {/if}
+</main>
+
+<style>
+  :global(html) {
+    color-scheme: dark; /* dark native controls (select, checkbox) */
+  }
+  :global(html),
+  :global(body) {
+    background: #16171c;
+    overflow: auto;
+  }
+  input[type="checkbox"] {
+    accent-color: var(--ok);
+  }
+  main {
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    font-size: 13px;
+  }
+  h2 {
+    margin: 0 0 6px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  section {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .hint {
+    margin: 0;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  code {
+    font-size: 11px;
+    background: var(--card);
+    padding: 1px 4px;
+    border-radius: 4px;
+  }
+  .account {
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--card);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .account.hidden .label {
+    opacity: 0.55;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .meta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--muted);
+    min-width: 0;
+  }
+  .path {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .badge {
+    flex-shrink: 0;
+    padding: 0 6px;
+    border-radius: 8px;
+    color: var(--warn);
+    border: 1px solid currentColor;
+  }
+  .badge.muted {
+    color: var(--muted);
+  }
+  input[type="text"],
+  select {
+    font: inherit;
+    color: var(--text);
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid var(--track);
+    border-radius: 6px;
+    padding: 4px 8px;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  input[type="text"] {
+    flex: 1;
+    min-width: 0;
+  }
+  input:focus,
+  select:focus {
+    outline: none;
+    border-color: var(--ok);
+  }
+  .select {
+    appearance: none;
+    -webkit-appearance: none;
+    padding-right: 26px;
+    background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+      linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+    background-position:
+      calc(100% - 14px) 50%,
+      calc(100% - 9px) 50%;
+    background-size: 5px 5px;
+    background-repeat: no-repeat;
+    background-color: rgba(255, 255, 255, 0.06);
+  }
+  select option {
+    background: #16171c;
+    color: var(--text);
+  }
+  button {
+    font-size: 12px;
+    padding: 4px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--track);
+    background: rgba(255, 255, 255, 0.06);
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  button:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.12);
+  }
+  button:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  button.small {
+    padding: 2px 8px;
+  }
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .field {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .error {
+    margin: 0;
+    color: var(--crit);
+    font-size: 12px;
+  }
+</style>

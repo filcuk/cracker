@@ -1,0 +1,224 @@
+//! Persisted user settings (`<app config dir>/settings.json`) and applying
+//! them to the running app. All changes go through [`update`], which saves,
+//! applies and notifies windows (`settings-changed`).
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::accounts::AccountOptions;
+use crate::poller::{PollConfig, Poller};
+
+pub const EVENT: &str = "settings-changed";
+const FILE: &str = "settings.json";
+pub const MIN_INTERVAL_SECS: u64 = 30;
+pub const MAX_INTERVAL_SECS: u64 = 3600;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Settings {
+    /// Extra Claude config folders added by the user.
+    pub manual_dirs: Vec<PathBuf>,
+    /// Label overrides, keyed by account id (folder path).
+    pub labels: HashMap<String, String>,
+    /// Hidden account ids.
+    pub hidden: Vec<String>,
+    pub poll_interval_secs: u64,
+    pub always_on_top: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            manual_dirs: Vec::new(),
+            labels: HashMap::new(),
+            hidden: Vec::new(),
+            poll_interval_secs: 60,
+            always_on_top: false,
+        }
+    }
+}
+
+impl Settings {
+    /// Normalise user input: clamp the interval, drop blanks and duplicates.
+    pub fn sanitized(mut self) -> Self {
+        self.poll_interval_secs = self
+            .poll_interval_secs
+            .clamp(MIN_INTERVAL_SECS, MAX_INTERVAL_SECS);
+
+        let mut seen = HashSet::new();
+        self.manual_dirs = self
+            .manual_dirs
+            .into_iter()
+            .filter(|d| !d.as_os_str().is_empty())
+            .filter(|d| seen.insert(d.clone()))
+            .collect();
+
+        self.labels = self
+            .labels
+            .into_iter()
+            .map(|(k, v)| (k, v.trim().to_owned()))
+            .filter(|(_, v)| !v.is_empty())
+            .collect();
+
+        let mut seen = HashSet::new();
+        self.hidden.retain(|id| seen.insert(id.clone()));
+        self
+    }
+
+    pub fn poll_config(&self) -> PollConfig {
+        PollConfig {
+            interval: Duration::from_secs(self.poll_interval_secs),
+            accounts: AccountOptions {
+                manual_dirs: self.manual_dirs.clone(),
+                labels: self.labels.clone(),
+                hidden: self.hidden.iter().cloned().collect(),
+            },
+        }
+    }
+}
+
+pub struct SettingsStore {
+    path: Option<PathBuf>,
+    current: Mutex<Settings>,
+}
+
+impl SettingsStore {
+    /// Load from `dir/settings.json`; missing or unreadable files give defaults.
+    pub fn load(dir: Option<PathBuf>) -> Self {
+        let path = dir.map(|d| d.join(FILE));
+        let settings = path.as_deref().map(read).unwrap_or_default();
+        Self {
+            path,
+            current: Mutex::new(settings),
+        }
+    }
+
+    pub fn get(&self) -> Settings {
+        self.current.lock().unwrap().clone()
+    }
+
+    /// Replace and save; returns the previous settings.
+    fn replace(&self, new: Settings) -> Settings {
+        let old = std::mem::replace(&mut *self.current.lock().unwrap(), new.clone());
+        if let Some(path) = &self.path
+            && let Err(e) = write(path, &new)
+        {
+            log::warn!("failed to save settings to {}: {e}", path.display());
+        }
+        old
+    }
+}
+
+fn read(path: &Path) -> Settings {
+    match std::fs::read_to_string(path) {
+        Ok(text) => serde_json::from_str::<Settings>(&text)
+            .map(Settings::sanitized)
+            .unwrap_or_else(|e| {
+                log::warn!("ignoring invalid settings file {}: {e}", path.display());
+                Settings::default()
+            }),
+        Err(_) => Settings::default(),
+    }
+}
+
+/// Write via a temp file + rename so a crash can't leave a half-written file.
+fn write(path: &Path, settings: &Settings) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, serde_json::to_vec_pretty(settings)?)?;
+    std::fs::rename(&tmp, path)
+}
+
+/// Change settings: sanitise, save, apply what changed, notify windows.
+pub fn update(app: &AppHandle, change: impl FnOnce(&mut Settings)) -> Settings {
+    let store = app.state::<SettingsStore>();
+    let mut new = store.get();
+    change(&mut new);
+    let new = new.sanitized();
+    let old = store.replace(new.clone());
+    apply_changes(app, &old, &new);
+    if let Err(e) = app.emit(EVENT, &new) {
+        log::warn!("failed to emit {EVENT}: {e}");
+    }
+    new
+}
+
+/// Push what changed into the running app. (At startup the poller is built
+/// from the loaded settings and always-on-top is applied directly.)
+fn apply_changes(app: &AppHandle, old: &Settings, new: &Settings) {
+    if old.always_on_top != new.always_on_top {
+        crate::widget::apply_always_on_top(app, new.always_on_top);
+    }
+    let config = new.poll_config();
+    if old.poll_config() != config {
+        app.state::<Arc<Poller>>().set_config(config);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_or_invalid_file_gives_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(read(&dir.path().join(FILE)), Settings::default());
+        std::fs::write(dir.path().join(FILE), "not json").unwrap();
+        assert_eq!(read(&dir.path().join(FILE)), Settings::default());
+    }
+
+    #[test]
+    fn partial_file_fills_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE);
+        std::fs::write(&path, r#"{"alwaysOnTop": true, "unknown": 1}"#).unwrap();
+        let s = read(&path);
+        assert!(s.always_on_top);
+        assert_eq!(s.poll_interval_secs, 60);
+    }
+
+    #[test]
+    fn round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("nested").join(FILE);
+        let s = Settings {
+            manual_dirs: vec!["/a".into()],
+            labels: HashMap::from([("/a".into(), "Work".into())]),
+            hidden: vec!["/b".into()],
+            poll_interval_secs: 120,
+            always_on_top: true,
+        };
+        write(&path, &s).unwrap();
+        assert_eq!(read(&path), s);
+    }
+
+    #[test]
+    fn sanitize() {
+        let s = Settings {
+            manual_dirs: vec!["/a".into(), "".into(), "/a".into(), "/b".into()],
+            labels: HashMap::from([("/a".into(), "  Work ".into()), ("/b".into(), "  ".into())]),
+            hidden: vec!["/x".into(), "/x".into()],
+            poll_interval_secs: 1,
+            always_on_top: false,
+        }
+        .sanitized();
+        assert_eq!(s.manual_dirs, [PathBuf::from("/a"), PathBuf::from("/b")]);
+        assert_eq!(s.labels, HashMap::from([("/a".into(), "Work".into())]));
+        assert_eq!(s.hidden, ["/x"]);
+        assert_eq!(s.poll_interval_secs, MIN_INTERVAL_SECS);
+
+        let s = Settings {
+            poll_interval_secs: 1_000_000,
+            ..Settings::default()
+        }
+        .sanitized();
+        assert_eq!(s.poll_interval_secs, MAX_INTERVAL_SECS);
+    }
+}
