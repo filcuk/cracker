@@ -1,0 +1,115 @@
+<script lang="ts">
+  // Mini-mode view of one account: its session usage as a ring with the % in
+  // the middle, or the reset time once the session is used up.
+  import type { AccountUsage } from "$lib/api";
+  import {
+    describeProjection,
+    formatPercent,
+    formatResetTime,
+    level,
+    projection,
+    SESSION_MS,
+    time,
+  } from "$lib/format";
+
+  interface Props {
+    account: AccountUsage;
+    now: Date;
+  }
+  let { account, now }: Props = $props();
+
+  const SIZE = 34;
+  const STROKE = 3.5;
+  const R = (SIZE - STROKE) / 2;
+  const C = 2 * Math.PI * R;
+
+  const session = $derived(account.usage?.session ?? null);
+  const pct = $derived(session ? Math.min(100, Math.max(0, session.percent)) : null);
+  const trend = $derived(projection(session, SESSION_MS, now));
+  const spent = $derived(pct !== null && pct >= 100);
+
+  const text = $derived.by(() => {
+    if (pct === null) return account.usage === null && account.status === "loading" ? "…" : "n/a";
+    if (spent && session?.resetsAt) return time(new Date(session.resetsAt));
+    return formatPercent(pct);
+  });
+
+  const title = $derived(
+    [
+      account.label,
+      pct === null
+        ? ""
+        : `Session ${formatPercent(pct)} · ${formatResetTime(session?.resetsAt ?? null, now)}`,
+      describeProjection(trend, now),
+      account.message ?? "",
+    ]
+      .filter(Boolean)
+      .join("\n"),
+  );
+
+  const dash = (p: number) => `${(C * p) / 100} ${C}`;
+</script>
+
+<div
+  class="ring"
+  class:dim={account.status === "stale" || account.status === "error"}
+  {title}
+  role="progressbar"
+  aria-label="{account.label} session"
+  aria-valuemin="0"
+  aria-valuemax="100"
+  aria-valuenow={pct ?? undefined}
+>
+  <svg width={SIZE} height={SIZE} viewBox="0 0 {SIZE} {SIZE}" aria-hidden="true">
+    <g transform="rotate(-90 {SIZE / 2} {SIZE / 2})" fill="none" stroke-width={STROKE}>
+      <circle class="track" cx={SIZE / 2} cy={SIZE / 2} r={R} />
+      {#if trend}
+        <circle class="trend {level(trend.percent)}" cx={SIZE / 2} cy={SIZE / 2} r={R} stroke-dasharray={dash(trend.percent)} />
+      {/if}
+      {#if pct !== null && pct > 0}
+        <circle class="arc {level(pct)}" cx={SIZE / 2} cy={SIZE / 2} r={R} stroke-dasharray={dash(pct)} />
+      {/if}
+    </g>
+  </svg>
+  <span class="text" class:small={spent}>{text}</span>
+</div>
+
+<style>
+  .ring {
+    position: relative;
+    width: 34px;
+    height: 34px;
+    flex: none;
+  }
+  .dim {
+    opacity: 0.5;
+  }
+  .text {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .text.small {
+    font-size: 8.5px;
+    font-weight: 500;
+  }
+  .track {
+    stroke: var(--track);
+  }
+  .arc,
+  .trend {
+    stroke-linecap: round;
+    transition: stroke-dasharray 0.4s ease;
+  }
+  .trend {
+    opacity: 0.3;
+  }
+  .normal { stroke: var(--ok); }
+  .warning { stroke: var(--warn); }
+  .critical { stroke: var(--crit); }
+</style>

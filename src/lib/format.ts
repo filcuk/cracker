@@ -24,7 +24,9 @@ function sameDay(a: Date, b: Date) {
   );
 }
 
-const time = (d: Date) => d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+/** Local "14:30". */
+export const time = (d: Date) =>
+  d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 
 /** Session reset: "resets 14:30", or "resets 8 Dec 14:30" when not today. */
 export function formatResetTime(iso: string | null, now: Date): string {

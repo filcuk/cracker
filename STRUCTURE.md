@@ -8,7 +8,7 @@ src/                     Frontend (SvelteKit in SPA mode, Svelte 5 + TS)
     +page.svelte         Widget window (route `/`)
     settings/+page.svelte Settings window (route `/settings`)
   lib/                   Shared UI code
-    components/          AccountCard, UsageBar
+    components/          AccountCard, UsageBar, SessionRing (mini mode)
     format.ts            Percent / reset-time formatting, bar colour levels
     api.ts               Typed wrappers for Tauri commands and events
 static/                  Static assets served as-is
@@ -20,7 +20,7 @@ src-tauri/               Rust backend (Tauri 2)
     credentials.rs       Read token + expiry from .credentials.json
     usage.rs             Usage endpoint client + lenient types
     poller.rs            Polling loop, backoff, state, events
-    widget.rs            Widget window state: always on top, show/hide/toggle
+    widget.rs            Widget window state: always on top, mini mode, show/hide/toggle
     tray.rs              Tray icon, per-account usage menu, click handling
     settings.rs          Persisted settings (JSON) + applying changes
     settings_ui.rs       Settings window + its commands (folder picker, autostart)

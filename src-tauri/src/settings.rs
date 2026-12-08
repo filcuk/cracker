@@ -29,6 +29,8 @@ pub struct Settings {
     pub hidden: Vec<String>,
     pub poll_interval_secs: u64,
     pub always_on_top: bool,
+    /// Compact one-line widget showing session rings only.
+    pub mini_mode: bool,
 }
 
 impl Default for Settings {
@@ -39,6 +41,7 @@ impl Default for Settings {
             hidden: Vec::new(),
             poll_interval_secs: 60,
             always_on_top: false,
+            mini_mode: false,
         }
     }
 }
@@ -151,10 +154,13 @@ pub fn update(app: &AppHandle, change: impl FnOnce(&mut Settings)) -> Settings {
 }
 
 /// Push what changed into the running app. (At startup the poller is built
-/// from the loaded settings and always-on-top is applied directly.)
+/// from the loaded settings; always-on-top and mini mode are applied directly.)
 fn apply_changes(app: &AppHandle, old: &Settings, new: &Settings) {
     if old.always_on_top != new.always_on_top {
         crate::widget::apply_always_on_top(app, new.always_on_top);
+    }
+    if old.mini_mode != new.mini_mode {
+        crate::widget::apply_mini_mode(app, new.mini_mode);
     }
     let config = new.poll_config();
     if old.poll_config() != config {
@@ -194,6 +200,7 @@ mod tests {
             hidden: vec!["/b".into()],
             poll_interval_secs: 120,
             always_on_top: true,
+            mini_mode: true,
         };
         write(&path, &s).unwrap();
         assert_eq!(read(&path), s);
@@ -207,6 +214,7 @@ mod tests {
             hidden: vec!["/x".into(), "/x".into()],
             poll_interval_secs: 1,
             always_on_top: false,
+            mini_mode: false,
         }
         .sanitized();
         assert_eq!(s.manual_dirs, [PathBuf::from("/a"), PathBuf::from("/b")]);

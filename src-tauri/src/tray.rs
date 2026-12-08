@@ -17,6 +17,7 @@ const TRAY_ID: &str = "main";
 const ID_REFRESH: &str = "refresh";
 const ID_TOGGLE: &str = "toggle-widget";
 const ID_ON_TOP: &str = "always-on-top";
+const ID_MINI: &str = "mini-mode";
 const ID_SETTINGS: &str = "settings";
 const ID_QUIT: &str = "quit";
 
@@ -34,6 +35,7 @@ struct MenuModel {
     tooltip: String,
     widget_visible: bool,
     on_top: bool,
+    mini: bool,
 }
 
 pub fn init(app: &AppHandle) -> tauri::Result<()> {
@@ -99,6 +101,10 @@ fn on_menu(app: &AppHandle, id: &str) {
             let on = !app.state::<WidgetState>().always_on_top();
             widget::set_always_on_top(app, on);
         }
+        ID_MINI => {
+            let on = !app.state::<WidgetState>().mini_mode();
+            widget::set_mini_mode(app, on);
+        }
         ID_SETTINGS => crate::settings_ui::open(app),
         ID_QUIT => app.exit(0),
         _ => {}
@@ -113,6 +119,7 @@ fn current_model(app: &AppHandle) -> MenuModel {
         tooltip: tooltip(&snapshot),
         widget_visible: widget::is_visible(app),
         on_top: app.state::<WidgetState>().always_on_top(),
+        mini: app.state::<WidgetState>().mini_mode(),
     }
 }
 
@@ -155,6 +162,14 @@ fn build_menu(app: &AppHandle, model: &MenuModel) -> tauri::Result<Menu<Wry>> {
         "Always on top",
         true,
         model.on_top,
+        None::<&str>,
+    )?));
+    items.push(Box::new(CheckMenuItem::with_id(
+        app,
+        ID_MINI,
+        "Mini mode",
+        true,
+        model.mini,
         None::<&str>,
     )?));
     items.push(Box::new(MenuItem::with_id(

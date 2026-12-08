@@ -44,6 +44,12 @@ export const setAlwaysOnTop = (on: boolean) => invoke<void>("set_always_on_top",
 export const onAlwaysOnTopChanged = (cb: (on: boolean) => void): Promise<UnlistenFn> =>
   listen<boolean>("always-on-top-changed", (e) => cb(e.payload));
 
+export const getMiniMode = () => invoke<boolean>("get_mini_mode");
+export const setMiniMode = (on: boolean) => invoke<void>("set_mini_mode", { on });
+
+export const onMiniModeChanged = (cb: (on: boolean) => void): Promise<UnlistenFn> =>
+  listen<boolean>("mini-mode-changed", (e) => cb(e.payload));
+
 // Settings (see src-tauri/src/settings.rs and settings_ui.rs)
 
 export interface Settings {
@@ -53,6 +59,8 @@ export interface Settings {
   hidden: string[];
   pollIntervalSecs: number;
   alwaysOnTop: boolean;
+  /** Compact one-line widget showing session rings only. */
+  miniMode: boolean;
 }
 
 export interface AccountInfo {

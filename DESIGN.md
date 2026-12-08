@@ -30,8 +30,8 @@ The refresh token is single-use: refreshing it ourselves would log Claude Code o
   - Written by Rust only, through a temp file plus rename so a crash can't leave a half-written file.
   - A missing or invalid file means defaults; unknown fields are ignored.
   - We use a plain file rather than `tauri-plugin-store`: the frontend never touches it directly, so the plugin adds nothing.
-- **All changes go through `settings::update`**: it cleans up the values, saves, applies only what changed (always on top, poll config) and emits `settings-changed`. The widget's **On top** button and the tray item use it too, so they persist.
-- Saved: manual folders, label overrides, hidden accounts (by folder path), poll interval (30s–1h) and always on top.
+- **All changes go through `settings::update`**: it cleans up the values, saves, applies only what changed (always on top, mini mode, poll config) and emits `settings-changed`. The widget's **On top** button and the tray item use it too, so they persist.
+- Saved: manual folders, label overrides, hidden accounts (by folder path), poll interval (30s–1h), always on top and mini mode.
 - **Start at login** isn't stored. It's read from and written to the OS by `tauri-plugin-autostart` (Linux `~/.config/autostart`, Windows registry), and it registers whichever binary is running.
 - Widget **position** is saved by `tauri-plugin-window-state` (position only; its size follows the content). It's saved when the widget is hidden and on exit.
 - The settings window opens on demand (`settings_ui::open`). Commands that create windows are `async`, because creating a window from a sync command can deadlock on Windows.
@@ -56,7 +56,7 @@ The refresh token is single-use: refreshing it ourselves would log Claude Code o
 - **Widget window:** frameless, transparent, hidden from the taskbar, draggable from anywhere except its buttons, and its height fits its content. Closing it hides it; the app quits only from the tray.
   - The window is `resizable: true` on purpose: on Linux, a non-resizable window has its size locked, which stops the content-fit resize from working.
   - On Linux, `main.rs` sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` (unless you've set it yourself), because WebKitGTK's DMA-BUF renderer draws transparent windows wrongly.
-- Window position and *always on top* persist across restarts. On Wayland, placement may be ignored by the compositor; that's accepted.
+- Window position, *always on top* and *mini mode* persist across restarts. On Wayland, placement may be ignored by the compositor; that's accepted.
 
 ## UI
 
@@ -65,6 +65,7 @@ The refresh token is single-use: refreshing it ourselves would log Claude Code o
   - **Week:** bar + % + time left (`3d 4h left`, then `5h left` / `40m left`).
 - **Stale** accounts keep their last figures with dimmed bars. Accounts with no data yet show only their status message.
 - Times refresh every 30s without waiting for a poll.
+- **Mini mode:** one line with a ring per account showing session usage only (plus its burn trend), % in the middle, or the reset time once the session is at 100%. The account label is in the tooltip only. The window fits both width and height to its content. Toggled like *always on top* (widget button, tray, settings) and tracked in `WidgetState`.
 - Bar colour thresholds: normal < 70% ≤ warning < 90% ≤ critical.
 - **Burn trend:** a translucent layer under each bar shows the usage projected at reset at the current average rate.
   - The API gives only the reset time, so window lengths are fixed: 5h (session) and 7d (week). Elapsed share = `1 − (resetsAt − now) / length`; projection = `percent / elapsed`, capped at 100%.

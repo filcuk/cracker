@@ -7,9 +7,11 @@ use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
 pub const WINDOW: &str = "main";
 pub const ON_TOP_EVENT: &str = "always-on-top-changed";
+pub const MINI_EVENT: &str = "mini-mode-changed";
 
 pub struct WidgetState {
     always_on_top: AtomicBool,
+    mini_mode: AtomicBool,
     /// Tracked ourselves: the platform reports the old value for a moment
     /// after show/hide, which made the tray label lag behind.
     visible: AtomicBool,
@@ -19,6 +21,7 @@ impl Default for WidgetState {
     fn default() -> Self {
         Self {
             always_on_top: AtomicBool::new(false),
+            mini_mode: AtomicBool::new(false),
             visible: AtomicBool::new(true), // the window starts visible
         }
     }
@@ -27,6 +30,10 @@ impl Default for WidgetState {
 impl WidgetState {
     pub fn always_on_top(&self) -> bool {
         self.always_on_top.load(Ordering::Relaxed)
+    }
+
+    pub fn mini_mode(&self) -> bool {
+        self.mini_mode.load(Ordering::Relaxed)
     }
 }
 
@@ -47,6 +54,22 @@ pub fn apply_always_on_top(app: &AppHandle, on: bool) {
         .store(on, Ordering::Relaxed);
     if let Err(e) = app.emit(ON_TOP_EVENT, on) {
         log::warn!("failed to emit {ON_TOP_EVENT}: {e}");
+    }
+    crate::tray::refresh(app);
+}
+
+/// User toggle (widget button, tray, settings): persisted via settings.
+pub fn set_mini_mode(app: &AppHandle, on: bool) {
+    crate::settings::update(app, |s| s.mini_mode = on);
+}
+
+/// Remember mini mode and tell all windows; the widget re-lays itself out.
+pub fn apply_mini_mode(app: &AppHandle, on: bool) {
+    app.state::<WidgetState>()
+        .mini_mode
+        .store(on, Ordering::Relaxed);
+    if let Err(e) = app.emit(MINI_EVENT, on) {
+        log::warn!("failed to emit {MINI_EVENT}: {e}");
     }
     crate::tray::refresh(app);
 }

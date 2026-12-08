@@ -186,6 +186,14 @@
       <label class="check">
         <input
           type="checkbox"
+          checked={view.settings.miniMode}
+          onchange={(e) => save((s) => (s.miniMode = e.currentTarget.checked))}
+        />
+        Mini mode (one line of session rings)
+      </label>
+      <label class="check">
+        <input
+          type="checkbox"
           checked={view.autostart}
           onchange={(e) => toggleAutostart(e.currentTarget.checked)}
         />

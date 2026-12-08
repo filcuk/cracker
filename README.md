@@ -45,15 +45,15 @@ Open from the widget's ⚙ button or the tray menu. Changes apply immediately.
 
 - **Accounts:** rename (the label defaults to the account email), show or hide, add folders (type a path or *Browse…*), remove added folders.
 - **Refresh every:** 30 seconds to 30 minutes (default 1 minute).
-- **Keep the widget on top** and **Start at login**.
+- **Keep the widget on top**, **Mini mode** and **Start at login**.
 
 Settings live in `~/.config/net.filcuk.cracker/` (Linux) or `%APPDATA%\net.filcuk.cracker\` (Windows). Delete `settings.json` to reset them.
 
 ## Usage
 
-- **Widget:** drag it anywhere; its position is remembered. The faint bar behind each usage bar is the burn trend: where usage will be at reset if you keep the current pace (full = you'll run out early; hover for when). **On top** keeps it above other windows. ⚙ opens Settings. Closing it hides it to the tray.
+- **Widget:** drag it anywhere; its position is remembered. The faint bar behind each usage bar is the burn trend: where usage will be at reset if you keep the current pace (full = you'll run out early; hover for when). **On top** keeps it above other windows. **Mini** shrinks it to one line of session rings (hover a ring for the account; a used-up session shows its reset time); ⤢ restores the full view. ⚙ opens Settings. Closing it hides it to the tray.
 - **Tray icon:**
-  - **Right click:** shows each account's usage, plus *Refresh now*, *Show/Hide widget*, *Always on top*, *Settings…* and *Quit*.
+  - **Right click:** shows each account's usage, plus *Refresh now*, *Show/Hide widget*, *Always on top*, *Mini mode*, *Settings…* and *Quit*.
   - **Left click:** shows or hides the widget (Windows). On Linux, use *Show/Hide widget* in the menu.
 
 ## Troubleshooting

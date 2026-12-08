@@ -37,6 +37,16 @@ fn set_always_on_top(app: AppHandle, on: bool) {
     widget::set_always_on_top(&app, on);
 }
 
+#[tauri::command]
+fn get_mini_mode(state: State<'_, WidgetState>) -> bool {
+    state.mini_mode()
+}
+
+#[tauri::command]
+fn set_mini_mode(app: AppHandle, on: bool) {
+    widget::set_mini_mode(&app, on);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -71,6 +81,7 @@ pub fn run() {
             app.manage(poller.clone());
             tray::init(app.handle())?;
             widget::apply_always_on_top(app.handle(), initial.always_on_top);
+            widget::apply_mini_mode(app.handle(), initial.mini_mode);
             tauri::async_runtime::spawn(poller::run(poller, app.handle().clone()));
             Ok(())
         })
@@ -88,6 +99,8 @@ pub fn run() {
             refresh_now,
             get_always_on_top,
             set_always_on_top,
+            get_mini_mode,
+            set_mini_mode,
             settings_ui::open_settings,
             settings_ui::get_settings_view,
             settings_ui::save_settings,
