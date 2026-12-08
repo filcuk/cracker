@@ -18,8 +18,10 @@
     /** Length of the limit window, for the burn-trend projection. */
     durationMs: number;
     now: Date;
+    /** Draw the bar above the label row instead of below it. */
+    barAbove?: boolean;
   }
-  let { label, window, detail, durationMs, now }: Props = $props();
+  let { label, window, detail, durationMs, now, barAbove = false }: Props = $props();
 
   const pct = $derived(window ? window.percent : null);
   const trend = $derived(projection(window, durationMs, now));
@@ -33,7 +35,7 @@
   );
 </script>
 
-<div class="usage" {title}>
+<div class="usage" class:bar-above={barAbove} {title}>
   <div class="row">
     <span class="label">{label}</span>
     <span class="detail" class:out={runsOut}>{runsOut ?? detail}</span>
@@ -62,12 +64,19 @@
 </div>
 
 <style>
+  .usage {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .usage.bar-above {
+    flex-direction: column-reverse;
+  }
   .row {
     display: flex;
     align-items: baseline;
     gap: 6px;
     font-size: 12px;
-    margin-bottom: 3px;
   }
   .label {
     color: var(--muted);

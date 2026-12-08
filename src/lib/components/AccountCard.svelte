@@ -41,6 +41,7 @@
       detail={formatTimeLeft(week?.resetsAt ?? null, now)}
       durationMs={WEEK_MS}
       {now}
+      barAbove
     />
   {:else if account.status === "loading"}
     <p class="note">Loading…</p>
