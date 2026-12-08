@@ -20,8 +20,9 @@ use crate::usage::{self, FetchError, Usage};
 
 pub const EVENT: &str = "usage-updated";
 pub const DEFAULT_INTERVAL: Duration = Duration::from_secs(60);
-/// Session counts are local files, so they refresh much faster than usage.
-const SESSIONS_INTERVAL: Duration = Duration::from_secs(5);
+/// Background tick: session counts are local files, so they refresh much
+/// faster than usage; the same tick catches polls that came due during sleep.
+const TICK: Duration = Duration::from_secs(5);
 /// Shortest wait between poll passes, so a due time in the past can't spin.
 const MIN_WAIT: Duration = Duration::from_secs(1);
 const MAX_BACKOFF: Duration = Duration::from_secs(15 * 60);
@@ -89,6 +90,11 @@ pub struct Poller {
     wake: Notify,
     /// The pending wake-up is a manual refresh (fetch even if not due).
     manual: AtomicBool,
+    /// Wall-clock time of the next scheduled poll pass (`None` while one
+    /// runs). The tick checks it because timers pause while the computer is
+    /// suspended (Linux), so a poll due during sleep would otherwise wait out
+    /// the rest of its timer after resume.
+    next_due: Mutex<Option<DateTime<Utc>>>,
     /// Where last figures and backoff are saved (`None`: not saved).
     cache_dir: Option<PathBuf>,
 }
@@ -100,6 +106,7 @@ impl Poller {
             config: Mutex::new(config),
             wake: Notify::new(),
             manual: AtomicBool::new(false),
+            next_due: Mutex::new(None),
             cache_dir,
         })
     }
@@ -141,23 +148,24 @@ impl Backoff {
     }
 }
 
-/// How long to sleep until the next account is due (between `MIN_WAIT` and
-/// `interval`; accounts never fetched don't shorten it).
-fn next_wait<'a>(
+/// When the next poll pass should run: when the first account is due, at
+/// most one interval away (accounts never fetched don't bring it closer).
+fn next_due<'a>(
     backoffs: impl IntoIterator<Item = &'a Backoff>,
     interval: Duration,
     now: DateTime<Utc>,
-) -> Duration {
+) -> DateTime<Utc> {
+    let latest = now + TimeDelta::from_std(interval).unwrap_or_default();
     backoffs
         .into_iter()
         .filter_map(|b| b.due(interval))
         .min()
-        .map_or(interval, |at| {
-            (at - now)
-                .to_std()
-                .unwrap_or_default()
-                .clamp(MIN_WAIT, interval)
-        })
+        .map_or(latest, |at| at.min(latest))
+}
+
+/// Timer length until `due` (at least `MIN_WAIT`, so an overdue time can't spin).
+fn wait_until(due: DateTime<Utc>, now: DateTime<Utc>) -> Duration {
+    (due - now).to_std().unwrap_or_default().max(MIN_WAIT)
 }
 
 /// Exponential backoff from the poll interval, capped, never below Retry-After.
@@ -170,7 +178,7 @@ pub async fn run(poller: Arc<Poller>, app: AppHandle) {
     if let Some(path) = crate::demo::path_from_env() {
         return run_demo(poller, app, path).await;
     }
-    tauri::async_runtime::spawn(watch_sessions(poller.clone(), app.clone()));
+    tauri::async_runtime::spawn(tick(poller.clone(), app.clone()));
     let client = usage::client();
     let cache_path = poller.cache_dir.as_ref().map(|d| d.join(cache::FILE));
     let mut saved = cache_path.as_deref().map(cache::load).unwrap_or_default();
@@ -179,6 +187,7 @@ pub async fn run(poller: Arc<Poller>, app: AppHandle) {
     // Not forced: accounts restored as fresh or rate limited wait their turn.
     let mut forced = false;
     loop {
+        *poller.next_due.lock().unwrap() = None;
         let config = poller.config.lock().unwrap().clone();
         let snapshot = poll_once(&poller, &client, &config, &mut backoffs, forced).await;
         publish(&app, &snapshot);
@@ -190,9 +199,11 @@ pub async fn run(poller: Arc<Poller>, app: AppHandle) {
             }
         }
         crate::tray::refresh(&app);
-        let wait = next_wait(backoffs.values(), config.interval, Utc::now());
+        let now = Utc::now();
+        let due = next_due(backoffs.values(), config.interval, now);
+        *poller.next_due.lock().unwrap() = Some(due);
         forced = tokio::select! {
-            _ = tokio::time::sleep(wait) => false,
+            _ = tokio::time::sleep(wait_until(due, now)) => false,
             _ = poller.wake.notified() => poller.manual.swap(false, Ordering::Relaxed),
         };
     }
@@ -212,11 +223,23 @@ fn has_sessions(snapshot: &Snapshot) -> bool {
     snapshot.accounts.iter().any(|a| a.sessions.active > 0)
 }
 
-/// Re-counts each account's live sessions every few seconds between polls
-/// and emits an update only when a count changed.
-async fn watch_sessions(poller: Arc<Poller>, app: AppHandle) {
+/// Every `TICK`: wakes the poll loop if its next pass is due by the wall
+/// clock (see `Poller::next_due`), re-counts each account's live sessions and
+/// emits an update only when a count changed.
+async fn tick(poller: Arc<Poller>, app: AppHandle) {
     loop {
-        tokio::time::sleep(SESSIONS_INTERVAL).await;
+        tokio::time::sleep(TICK).await;
+        let due = {
+            let mut next = poller.next_due.lock().unwrap();
+            let due = next.is_some_and(|t| t <= Utc::now());
+            if due {
+                *next = None; // wake once; the pass sets the next time
+            }
+            due
+        };
+        if due {
+            poller.wake.notify_one();
+        }
         // Read the files outside the lock.
         let counts: HashMap<String, SessionCounts> = poller
             .snapshot()
@@ -569,20 +592,32 @@ mod tests {
     }
 
     #[test]
-    fn next_wait_sleeps_until_first_due() {
+    fn next_due_is_first_account_due() {
         let now = Utc::now();
-        let at = |secs: i64| Backoff {
-            fetched_at: Some(now - MIN_DELTA + TimeDelta::seconds(secs)),
+        let secs = TimeDelta::seconds;
+        let at = |s: i64| Backoff {
+            fetched_at: Some(now - secs(60) + secs(s)),
             ..Backoff::default()
         };
-        const MIN_DELTA: TimeDelta = TimeDelta::seconds(60);
-        // Due in 10s and 40s: wake at the first.
-        let wait = next_wait(&[at(40), at(10)], MIN, now);
-        assert_eq!(wait, Duration::from_secs(10));
-        // Overdue: short wait, not a spin.
-        assert_eq!(next_wait(&[at(-30)], MIN, now), MIN_WAIT);
-        // Nothing fetched yet: the normal interval.
-        assert_eq!(next_wait(&[Backoff::default()], MIN, now), MIN);
+        // Due in 10s and 40s: the first.
+        assert_eq!(next_due(&[at(40), at(10)], MIN, now), now + secs(10));
+        // Nothing fetched yet, or backoff beyond an interval: one interval.
+        assert_eq!(next_due(&[Backoff::default()], MIN, now), now + secs(60));
+        let limited = Backoff {
+            retry_at: Some(now + secs(600)),
+            ..Backoff::default()
+        };
+        assert_eq!(next_due(&[limited], MIN, now), now + secs(60));
+    }
+
+    #[test]
+    fn wait_until_never_spins() {
+        let now = Utc::now();
+        assert_eq!(
+            wait_until(now + TimeDelta::seconds(10), now),
+            Duration::from_secs(10)
+        );
+        assert_eq!(wait_until(now - TimeDelta::seconds(30), now), MIN_WAIT);
     }
 
     #[test]
