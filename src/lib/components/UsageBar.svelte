@@ -1,6 +1,14 @@
 <script lang="ts">
   import type { LimitWindow } from "$lib/api";
-  import { describeProjection, formatFull, formatPercent, level, projection } from "$lib/format";
+  import {
+    describeProjection,
+    elapsedShare,
+    formatFull,
+    formatPercent,
+    formatWhen,
+    level,
+    projection,
+  } from "$lib/format";
 
   interface Props {
     label: string;
@@ -15,6 +23,9 @@
 
   const pct = $derived(window ? window.percent : null);
   const trend = $derived(projection(window, durationMs, now));
+  const pace = $derived(elapsedShare(window, durationMs, now));
+  // When on pace to run out early, say when instead of the reset time.
+  const runsOut = $derived(trend?.runsOutAt ? `out ~${formatWhen(trend.runsOutAt, now)}` : null);
   const title = $derived(
     [window?.resetsAt ? `Resets ${formatFull(window.resetsAt)}` : "", describeProjection(trend, now)]
       .filter(Boolean)
@@ -26,7 +37,7 @@
   <div class="row">
     <span class="label">{label}</span>
     <span class="value">{pct === null ? "n/a" : formatPercent(pct)}</span>
-    <span class="detail">{detail}</span>
+    <span class="detail" class:out={runsOut}>{runsOut ?? detail}</span>
   </div>
   <div
     class="track"
@@ -42,6 +53,10 @@
     {/if}
     {#if pct !== null}
       <div class="fill {level(pct)}" style:width="{pct}%"></div>
+    {/if}
+    {#if pace !== null && pct !== null}
+      <!-- Even-pace tick: fill past it means burning faster than the window allows. -->
+      <div class="pace" style:left="{pace * 100}%"></div>
     {/if}
   </div>
 </div>
@@ -84,6 +99,19 @@
   }
   .trend {
     opacity: 0.3;
+  }
+  .pace {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    transform: translateX(-50%);
+    background: var(--text);
+    opacity: 0.7;
+    transition: left 0.4s ease;
+  }
+  .detail.out {
+    color: var(--warn);
   }
   .normal { background: var(--ok); }
   .warning { background: var(--warn); }

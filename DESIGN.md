@@ -69,5 +69,8 @@ The refresh token is single-use: refreshing it ourselves would log Claude Code o
 - Bar colour thresholds: normal < 70% ≤ warning < 90% ≤ critical.
 - **Burn trend:** a translucent layer under each bar shows the usage projected at reset at the current average rate.
   - The API gives only the reset time, so window lengths are fixed: 5h (session) and 7d (week). Elapsed share = `1 − (resetsAt − now) / length`; projection = `percent / elapsed`, capped at 100%.
-  - Hidden for the first 10% of a window (too noisy) and at 0% usage. Coloured by the projected level; the tooltip says when usage would run out, if before the reset.
+  - Hidden for the first 10% of a window (too noisy) and at 0% usage. Coloured by the projected level.
+  - Because the projection is capped at 100%, it can't show *how far* ahead of pace you are. Two extras cover that:
+    - An **even-pace tick** at the elapsed share of the window. Fill past it = burning faster than the window allows; the gap shows by how much. Always shown when the reset time is known.
+    - When the projection runs out before the reset, the row's detail text becomes `out ~HH:MM` (warning colour) instead of the reset time / time left; the reset time stays in the tooltip.
 - Icons and images: supplied by the maintainer only. Never generate or borrow artwork; Tauri's default icon is used until a real one is provided.

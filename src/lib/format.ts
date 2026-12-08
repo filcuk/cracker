@@ -64,17 +64,27 @@ export interface Projection {
   runsOutAt: Date | null;
 }
 
+/** Share of the window that has passed (0–1): the even-pace point. */
+export function elapsedShare(
+  window: LimitWindow | null,
+  durationMs: number,
+  now: Date,
+): number | null {
+  if (!window?.resetsAt) return null;
+  const start = new Date(window.resetsAt).getTime() - durationMs;
+  return Math.min(1, Math.max(0, (now.getTime() - start) / durationMs));
+}
+
 /** Linear projection of a window's usage to its reset (see DESIGN.md). */
 export function projection(
   window: LimitWindow | null,
   durationMs: number,
   now: Date,
 ): Projection | null {
-  if (!window?.resetsAt || window.percent <= 0) return null;
-  const resetsAt = new Date(window.resetsAt).getTime();
-  const start = resetsAt - durationMs;
-  const elapsed = Math.min(1, Math.max(0, (now.getTime() - start) / durationMs));
+  const elapsed = elapsedShare(window, durationMs, now);
+  if (!window?.resetsAt || window.percent <= 0 || elapsed === null) return null;
   if (elapsed < MIN_ELAPSED) return null;
+  const start = new Date(window.resetsAt).getTime() - durationMs;
   const projected = window.percent / elapsed;
   const runsOutAt =
     projected > 100 && window.percent < 100
