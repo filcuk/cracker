@@ -1,6 +1,7 @@
 //! Widget window state and visibility, shared by the frontend and the tray.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::Duration;
 
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_window_state::{AppHandleExt, StateFlags};
@@ -8,6 +9,8 @@ use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 pub const WINDOW: &str = "main";
 pub const ON_TOP_EVENT: &str = "always-on-top-changed";
 pub const MINI_EVENT: &str = "mini-mode-changed";
+/// Quiet time after the last move before the position is saved.
+const SAVE_DELAY: Duration = Duration::from_millis(500);
 
 pub struct WidgetState {
     always_on_top: AtomicBool,
@@ -15,6 +18,8 @@ pub struct WidgetState {
     /// Tracked ourselves: the platform reports the old value for a moment
     /// after show/hide, which made the tray label lag behind.
     visible: AtomicBool,
+    /// Bumped on every move; a pending save only runs if it's still current.
+    moves: AtomicU64,
 }
 
 impl Default for WidgetState {
@@ -23,6 +28,7 @@ impl Default for WidgetState {
             always_on_top: AtomicBool::new(false),
             mini_mode: AtomicBool::new(false),
             visible: AtomicBool::new(true), // the window starts visible
+            moves: AtomicU64::new(0),
         }
     }
 }
@@ -74,6 +80,30 @@ pub fn apply_mini_mode(app: &AppHandle, on: bool) {
     crate::tray::refresh(app);
 }
 
+/// The widget moved: save its position once it has been still for
+/// `SAVE_DELAY`, so it survives a kill (dev restarts, logout) as well as a
+/// clean exit, without writing the file on every step of a drag.
+pub fn on_moved(app: &AppHandle) {
+    let id = app
+        .state::<WidgetState>()
+        .moves
+        .fetch_add(1, Ordering::Relaxed)
+        + 1;
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(SAVE_DELAY).await;
+        if app.state::<WidgetState>().moves.load(Ordering::Relaxed) == id {
+            save_position(&app);
+        }
+    });
+}
+
+fn save_position(app: &AppHandle) {
+    if let Err(e) = app.save_window_state(StateFlags::POSITION) {
+        log::warn!("failed to save widget position: {e}");
+    }
+}
+
 pub fn is_visible(app: &AppHandle) -> bool {
     app.state::<WidgetState>().visible.load(Ordering::Relaxed)
 }
@@ -108,10 +138,8 @@ pub fn hide(app: &AppHandle) {
         log::warn!("failed to hide widget: {e}");
     }
     set_visible(app, false);
-    // Save the position now rather than only on exit (logout may kill us).
-    if let Err(e) = app.save_window_state(StateFlags::POSITION) {
-        log::warn!("failed to save widget position: {e}");
-    }
+    // Save now too, in case a move save is still pending.
+    save_position(app);
     crate::tray::refresh(app);
 }
 

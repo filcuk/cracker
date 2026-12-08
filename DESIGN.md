@@ -34,7 +34,7 @@ The refresh token is single-use: refreshing it ourselves would log Claude Code o
 - **All changes go through `settings::update`**: it cleans up the values, saves, applies only what changed (always on top, mini mode, poll config) and emits `settings-changed`. The widget's **pin** button and the tray item use it too, so they persist.
 - Saved: manual folders, label overrides, hidden accounts (by folder path), poll interval (30s–1h), always on top, mini mode and background transparency.
 - **Start at login** isn't stored. It's read from and written to the OS by `tauri-plugin-autostart` (Linux `~/.config/autostart`, Windows registry), and it registers whichever binary is running.
-- Widget **position** is saved by `tauri-plugin-window-state` (position only; its size follows the content). It's saved when the widget is hidden and on exit.
+- Widget **position** is saved by `tauri-plugin-window-state` (position only; its size follows the content). It's saved 0.5s after the widget stops moving (so a killed process, e.g. a dev restart or logout, keeps it), when the widget is hidden, and on exit.
 - The settings window opens on demand (`settings_ui::open`). Commands that create windows are `async`, because creating a window from a sync command can deadlock on Windows.
 
 ## Security

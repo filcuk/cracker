@@ -86,13 +86,18 @@ pub fn run() {
             tauri::async_runtime::spawn(poller::run(poller, app.handle().clone()));
             Ok(())
         })
-        // Closing the widget hides it; the app keeps running in the tray.
         .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event
-                && window.label() == widget::WINDOW
-            {
-                api.prevent_close();
-                widget::hide(window.app_handle());
+            if window.label() != widget::WINDOW {
+                return;
+            }
+            match event {
+                // Closing the widget hides it; the app keeps running in the tray.
+                WindowEvent::CloseRequested { api, .. } => {
+                    api.prevent_close();
+                    widget::hide(window.app_handle());
+                }
+                WindowEvent::Moved(_) => widget::on_moved(window.app_handle()),
+                _ => {}
             }
         })
         .invoke_handler(tauri::generate_handler![
