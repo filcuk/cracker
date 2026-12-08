@@ -40,6 +40,8 @@ Open a new shell afterwards so the toolchains are on `PATH`.
 | `cargo test --manifest-path src-tauri/Cargo.toml` | Rust unit tests |
 | `cargo clippy --manifest-path src-tauri/Cargo.toml` | Rust lints |
 | `cargo fmt --manifest-path src-tauri/Cargo.toml` | Format Rust |
+| `cargo clean --manifest-path src-tauri/Cargo.toml` | Delete all Rust build output (`src-tauri/target/`) |
+| `cargo clean --manifest-path src-tauri/Cargo.toml --profile dev` | Delete debug build output only; keeps release builds |
 
 ## Testing with multiple accounts
 
@@ -53,6 +55,7 @@ The new folder is detected automatically. Compare the widget's figures with `/us
 
 - `target/debug/cracker` loads its UI from the dev server (`localhost:1420`). Run it through `npm run tauri dev`, or build with `npm run tauri build -- --debug --no-bundle` to embed the frontend.
 - *Start at login* registers the binary that's currently running. If you enable it from a dev build, turn it off again (or delete `~/.config/autostart/cracker.desktop`).
+- `src-tauri/target/` grows with every build (tens of GB over time). If the disk fills up, linking fails with `ld terminated with signal 7 [Bus error]`; free space with one of the `cargo clean` commands above. The next build starts from scratch.
 - Settings and the saved widget position are in `~/.config/net.filcuk.cracker/`. Delete them to start fresh.
 
 ## Builds and CI
