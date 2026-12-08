@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Created with Inkscape (http://www.inkscape.org/) -->
+<svg width="64" height="64" version="1.1" viewBox="0 0 16.933 16.933" xmlns="http://www.w3.org/2000/svg">
+ <g>
+  <g fill="none" stroke="#ff9200" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.1431">
+   <path d="m1.8521 13.758 2.6458-6.6146 2.6458 1.3229"/>
+   <path d="m9.7896 8.4667 2.6458 1.3229 2.6458-6.6146"/>
+  </g>
+  <path d="m4.8818 5.3737 0.55302-3.4951 2.6025 2.3563 3.5437-1.4243 0.65518 3.5065 2.6254 0.598-1.4533 1.8675 1.0209 1.8881-1.7496 0.30796-0.30483 3.5634-2.5297-0.99757-0.86864 1.6138-1.8757-2.0821-2.8844-0.040007-0.10868-2.3613-1.9823-1.506 1.6748-1.3492-1.4501-2.227z" fill="#fd5" stroke="#000" stroke-width=".26458px"/>
+  <g fill="none" stroke="#000" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.0583">
+   <path d="m1.8521 13.758 2.6458-6.6146 2.6458 1.3229"/>
+   <path d="m9.7896 8.4667 2.6458 1.3229 2.6458-6.6146"/>
+  </g>
+  <g fill="none" stroke="#000" stroke-linecap="round" stroke-linejoin="round">
+   <path d="m7.3494 6.3148-0.61227-1.2432" stroke-width=".66146"/>
+   <path d="m10.007 11.933-0.61226-1.2432" stroke-width=".66146"/>
+   <path d="m10.072 6.604 1.0402-0.78313" stroke-width=".66146"/>
+   <path d="m5.8208 11.112 1.0402-0.78313" stroke-width=".66146"/>
+  </g>
+ </g>
+</svg>

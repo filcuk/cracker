@@ -94,6 +94,21 @@ File format (every field optional; times in minutes relative to launch, so the b
 - `src-tauri/target/` grows with every build (tens of GB over time). If the disk fills up, linking fails with `ld terminated with signal 7 [Bus error]`; free space with one of the `cargo clean` commands above. The next build starts from scratch.
 - Settings and the saved widget position are in `~/.config/net.filcuk.cracker/`. Delete them to start fresh.
 
+## App icon
+
+The icon artwork is in `assets/` (see STRUCTURE.md). To change it:
+
+1. Edit `assets/icon-design.svg` in Inkscape (the editable source; keep it in the repo).
+2. Export it over `assets/icon.svg` as a plain SVG (*Save As → Optimized SVG* or *Plain SVG*). The widget header uses this file directly.
+3. Regenerate the app and tray icons from it, then delete the mobile icons (the app is desktop only):
+
+   ```bash
+   npm run tauri icon assets/icon.svg
+   rm -rf src-tauri/icons/android src-tauri/icons/ios src-tauri/icons/64x64.png
+   ```
+
+4. Restart `npm run tauri dev`: the tray picks up the new icon only after a rebuild.
+
 ## Builds and CI
 
 Build Windows installers on Windows and Linux packages on Linux. Cross-compiling isn't supported in practice.
