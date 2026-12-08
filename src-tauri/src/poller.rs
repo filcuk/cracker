@@ -144,9 +144,7 @@ pub async fn run(poller: Arc<Poller>, app: AppHandle) {
     loop {
         let config = poller.config.lock().unwrap().clone();
         let snapshot = poll_once(&poller, &client, &config, &mut backoffs, forced).await;
-        if let Err(e) = app.emit(EVENT, &snapshot) {
-            log::warn!("failed to emit {EVENT}: {e}");
-        }
+        publish(&app, &snapshot);
         if let Some(path) = &cache_path {
             let cache = to_cache(&snapshot, &backoffs);
             if cache != saved {
@@ -160,6 +158,22 @@ pub async fn run(poller: Arc<Poller>, app: AppHandle) {
             _ = poller.wake.notified() => true,
         };
     }
+}
+
+/// Sends a new snapshot to all windows and lets auto-minimise react to it.
+fn publish(app: &AppHandle, snapshot: &Snapshot) {
+    if let Err(e) = app.emit(EVENT, snapshot) {
+        log::warn!("failed to emit {EVENT}: {e}");
+    }
+    crate::widget::on_sessions(app, has_sessions(snapshot));
+}
+
+/// Whether any shown account has a running Claude Code session.
+pub fn has_sessions(snapshot: &Snapshot) -> bool {
+    snapshot
+        .accounts
+        .iter()
+        .any(|a| a.sessions.active + a.sessions.idle > 0)
 }
 
 /// Re-counts each account's live sessions every few seconds between polls
@@ -178,10 +192,8 @@ async fn watch_sessions(poller: Arc<Poller>, app: AppHandle) {
             let mut snapshot = poller.snapshot.lock().unwrap();
             apply_session_counts(&mut snapshot, &counts).then(|| snapshot.clone())
         };
-        if let Some(snapshot) = updated
-            && let Err(e) = app.emit(EVENT, &snapshot)
-        {
-            log::warn!("failed to emit {EVENT}: {e}");
+        if let Some(snapshot) = updated {
+            publish(&app, &snapshot);
         }
     }
 }
@@ -210,9 +222,7 @@ async fn run_demo(poller: Arc<Poller>, app: AppHandle, path: PathBuf) {
     loop {
         let snapshot = crate::demo::snapshot(&path, Utc::now());
         *poller.snapshot.lock().unwrap() = snapshot.clone();
-        if let Err(e) = app.emit(EVENT, &snapshot) {
-            log::warn!("failed to emit {EVENT}: {e}");
-        }
+        publish(&app, &snapshot);
         crate::tray::refresh(&app);
         poller.wake.notified().await;
     }

@@ -17,10 +17,12 @@
     openSettings,
     refreshNow,
     setAlwaysOnTop,
+    setAutoMini,
     setMiniMode,
+    type Settings,
     type Snapshot,
   } from "$lib/api";
-  import { Minimize2, Pin, PinOff } from "@lucide/svelte";
+  import { Minimize2, Pin, PinOff, WandSparkles } from "@lucide/svelte";
   import AccountCard from "$lib/components/AccountCard.svelte";
   import SessionRing from "$lib/components/SessionRing.svelte";
 
@@ -30,6 +32,7 @@
   let onTop = $state(false);
   let mini = $state(false);
   let transparent = $state(true);
+  let autoMini = $state(false);
   let now = $state(new Date());
   let refreshing = $state(false);
   let root: HTMLElement;
@@ -38,7 +41,7 @@
     getSnapshot().then((s) => (snapshot = s));
     getAlwaysOnTop().then((v) => (onTop = v));
     getMiniMode().then((v) => (mini = v));
-    getSettings().then((s) => (transparent = s.transparent));
+    getSettings().then(applySettings);
     const unlisten = [
       onUsageUpdated((s) => {
         snapshot = s;
@@ -46,7 +49,7 @@
       }),
       onAlwaysOnTopChanged((v) => (onTop = v)),
       onMiniModeChanged((v) => (mini = v)),
-      onSettingsChanged((s) => (transparent = s.transparent)),
+      onSettingsChanged(applySettings),
     ];
 
     const tick = setInterval(() => (now = new Date()), 30_000);
@@ -66,6 +69,11 @@
       unlisten.forEach((p) => p.then((f) => f()));
     };
   });
+
+  function applySettings(s: Settings) {
+    transparent = s.transparent;
+    autoMini = s.autoMini;
+  }
 
   function drag(e: MouseEvent) {
     if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
@@ -106,6 +114,18 @@
         onclick={() => setAlwaysOnTop(!onTop)}
       >
         {#if onTop}<PinOff size={14} />{:else}<Pin size={14} />{/if}
+      </button>
+      <button
+        class="icon"
+        class:active={autoMini}
+        title={autoMini
+          ? "Auto-minimise is on: mini when no Claude Code sessions run, full view when one starts"
+          : "Auto-minimise: mini when no Claude Code sessions run, full view when one starts"}
+        aria-label="Auto-minimise"
+        aria-pressed={autoMini}
+        onclick={() => setAutoMini(!autoMini)}
+      >
+        <WandSparkles size={14} />
       </button>
       <button
         class="icon"

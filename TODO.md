@@ -19,6 +19,7 @@ Open work and things that still need checking. See [AGENTS.md](AGENTS.md#todo) f
   - [ ] *Keep on top* and *Start at login* checkboxes
 - [ ] **Demo mode:** run `npm run demo` and check both accounts show (first ahead of pace with `out ~HH:MM`, second slightly behind), the session counts, and that *Refresh now* reloads the file. Also check on Windows (`scripts/demo.mjs` uses `shell: true` for `npm`).
 - [ ] **Not-live styling:** check the faded bars/rings and `as of HH:MM` note look right for a `cached` account (restart within one interval) and a rate-limited one, in full and mini mode.
+- [ ] **Auto-minimise:** click the wand in the widget header and check it lights up and switches to mini at once with no sessions (full with one running); then start/stop a Claude Code session and check the widget restores/minimises within ~5s, that a manual toggle in between holds, and that the setting survives a restart.
 - [ ] **Session counts on Windows:** check Claude Code writes `<dir>/sessions/<pid>.json` there and that `sessions::is_alive` (Win32 `OpenProcess`) counts running sessions and skips closed ones. Not compiled locally; `windows-sys` is a Windows-only dependency.
 - [ ] **Other Linux desktops:** only tested on Cinnamon (X11). Check GNOME (needs the AppIndicator extension), KDE and a Wayland session.
 - [ ] **Release workflow:** push a test tag and check the draft release has the `.msi`, `-setup.exe`, `.deb`, `.rpm` and `.AppImage`.

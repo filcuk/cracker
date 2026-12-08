@@ -31,6 +31,9 @@ pub struct Settings {
     pub always_on_top: bool,
     /// Compact one-line widget showing session rings only.
     pub mini_mode: bool,
+    /// Switch to mini mode when the last Claude Code session ends and back
+    /// to the full view when one starts.
+    pub auto_mini: bool,
     /// Translucent widget background; off = opaque.
     pub transparent: bool,
 }
@@ -44,6 +47,7 @@ impl Default for Settings {
             poll_interval_secs: 60,
             always_on_top: false,
             mini_mode: false,
+            auto_mini: false,
             transparent: true,
         }
     }
@@ -205,6 +209,7 @@ mod tests {
             poll_interval_secs: 120,
             always_on_top: true,
             mini_mode: true,
+            auto_mini: true,
             transparent: false,
         };
         write_json(&path, &s).unwrap();
@@ -220,6 +225,7 @@ mod tests {
             poll_interval_secs: 1,
             always_on_top: false,
             mini_mode: false,
+            auto_mini: false,
             transparent: true,
         }
         .sanitized();

@@ -56,6 +56,8 @@ export const onAlwaysOnTopChanged = (cb: (on: boolean) => void): Promise<Unliste
 export const getMiniMode = () => invoke<boolean>("get_mini_mode");
 export const setMiniMode = (on: boolean) => invoke<void>("set_mini_mode", { on });
 
+export const setAutoMini = (on: boolean) => invoke<void>("set_auto_mini", { on });
+
 export const onMiniModeChanged = (cb: (on: boolean) => void): Promise<UnlistenFn> =>
   listen<boolean>("mini-mode-changed", (e) => cb(e.payload));
 
@@ -70,6 +72,8 @@ export interface Settings {
   alwaysOnTop: boolean;
   /** Compact one-line widget showing session rings only. */
   miniMode: boolean;
+  /** Go mini when no Claude Code sessions run, full view when one starts. */
+  autoMini: boolean;
   /** Translucent widget background (default on). */
   transparent: boolean;
 }

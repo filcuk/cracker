@@ -39,7 +39,7 @@ The refresh token is single-use: refreshing it ourselves would log Claude Code o
   - A missing or invalid file means defaults; unknown fields are ignored.
   - We use a plain file rather than `tauri-plugin-store`: the frontend never touches it directly, so the plugin adds nothing.
 - **All changes go through `settings::update`**: it cleans up the values, saves, applies only what changed (always on top, mini mode, poll config) and emits `settings-changed`. The widget's **pin** button and the tray item use it too, so they persist.
-- Saved: manual folders, label overrides, hidden accounts (by folder path), poll interval (30s–1h), always on top, mini mode and background transparency.
+- Saved: manual folders, label overrides, hidden accounts (by folder path), poll interval (30s–1h), always on top, mini mode, auto-minimise and background transparency.
 - **Start at login** isn't stored. It's read from and written to the OS by `tauri-plugin-autostart` (Linux `~/.config/autostart`, Windows registry), and it registers whichever binary is running.
 - Widget **position** is saved by `tauri-plugin-window-state` (position only; its size follows the content). It's saved 0.5s after the widget stops moving (so a killed process, e.g. a dev restart or logout, keeps it), when the widget is hidden, and on exit.
 - The settings window opens on demand (`settings_ui::open`). Commands that create windows are `async`, because creating a window from a sync command can deadlock on Windows.
@@ -76,6 +76,7 @@ The refresh token is single-use: refreshing it ourselves would log Claude Code o
 - Times refresh every 30s without waiting for a poll.
 - **Transparency** (Settings only, default on): when off, the widget's background is opaque. The window itself stays transparent, so the rounded corners still work. The widget reads it via `get_settings` and follows `settings-changed`.
 - **Mini mode:** one line with a ring per account showing session usage only (plus its burn trend), % in the middle, or the reset time once the session is at 100%. The account label is in the tooltip only. The window fits both width and height to its content. Toggled like *always on top* (widget button, tray, settings) and tracked in `WidgetState`.
+- **Auto-minimise** (widget wand button, `autoMini` setting): every published snapshot reports whether any shown account has a running session (busy or idle) to `widget::on_sessions`. Only changes act: the last session ending switches to mini, one starting switches to full, so a manual toggle holds until the next change. Turning it on applies the current state right away. Lives in Rust so it works while the widget is hidden.
 - Bar colour thresholds: normal < 70% ≤ warning < 90% ≤ critical.
 - **Burn trend:** a translucent layer under each bar shows the usage projected at reset at the current average rate.
   - The API gives only the reset time, so window lengths are fixed: 5h (session) and 7d (week). Elapsed share = `1 − (resetsAt − now) / length`; projection = `percent / elapsed`, capped at 100%.

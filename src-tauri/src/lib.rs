@@ -50,6 +50,11 @@ fn set_mini_mode(app: AppHandle, on: bool) {
     widget::set_mini_mode(&app, on);
 }
 
+#[tauri::command]
+fn set_auto_mini(app: AppHandle, on: bool) {
+    widget::set_auto_mini(&app, on);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -109,6 +114,7 @@ pub fn run() {
             set_always_on_top,
             get_mini_mode,
             set_mini_mode,
+            set_auto_mini,
             settings_ui::open_settings,
             settings_ui::get_settings,
             settings_ui::get_settings_view,

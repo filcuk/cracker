@@ -1,5 +1,6 @@
 //! Widget window state and visibility, shared by the frontend and the tray.
 
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -20,6 +21,9 @@ pub struct WidgetState {
     visible: AtomicBool,
     /// Bumped on every move; a pending save only runs if it's still current.
     moves: AtomicU64,
+    /// Whether any Claude Code session was running at the last snapshot
+    /// (`None` before the first one), for auto-minimise.
+    sessions: Mutex<Option<bool>>,
 }
 
 impl Default for WidgetState {
@@ -29,6 +33,7 @@ impl Default for WidgetState {
             mini_mode: AtomicBool::new(false),
             visible: AtomicBool::new(true), // the window starts visible
             moves: AtomicU64::new(0),
+            sessions: Mutex::new(None),
         }
     }
 }
@@ -78,6 +83,42 @@ pub fn apply_mini_mode(app: &AppHandle, on: bool) {
         log::warn!("failed to emit {MINI_EVENT}: {e}");
     }
     crate::tray::refresh(app);
+}
+
+/// User toggle for auto-minimise (widget button): persisted via settings.
+/// Turning it on applies it right away if sessions have been counted.
+pub fn set_auto_mini(app: &AppHandle, on: bool) {
+    let busy = *app.state::<WidgetState>().sessions.lock().unwrap();
+    crate::settings::update(app, |s| {
+        s.auto_mini = on;
+        if on && let Some(busy) = busy {
+            s.mini_mode = !busy;
+        }
+    });
+}
+
+/// A new snapshot: with auto-minimise on, go mini when the last session ends
+/// and back to the full view when one starts.
+pub fn on_sessions(app: &AppHandle, busy: bool) {
+    let prev = app
+        .state::<WidgetState>()
+        .sessions
+        .lock()
+        .unwrap()
+        .replace(busy);
+    let Some(mini) = auto_mini_target(prev, busy) else {
+        return;
+    };
+    let settings = app.state::<crate::settings::SettingsStore>().get();
+    if settings.auto_mini && settings.mini_mode != mini {
+        set_mini_mode(app, mini);
+    }
+}
+
+/// Mini mode to switch to when session presence goes from `prev` to `busy`.
+/// Only changes count, so a manual toggle holds until the next one.
+fn auto_mini_target(prev: Option<bool>, busy: bool) -> Option<bool> {
+    (prev != Some(busy)).then_some(!busy)
 }
 
 /// The widget moved: save its position once it has been still for
@@ -148,5 +189,23 @@ pub fn toggle(app: &AppHandle) {
         hide(app)
     } else {
         show(app)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auto_mini_reacts_to_changes_only() {
+        // First snapshot sets the mode either way.
+        assert_eq!(auto_mini_target(None, false), Some(true));
+        assert_eq!(auto_mini_target(None, true), Some(false));
+        // Sessions start / last one ends.
+        assert_eq!(auto_mini_target(Some(false), true), Some(false));
+        assert_eq!(auto_mini_target(Some(true), false), Some(true));
+        // No change: leave a manual toggle alone.
+        assert_eq!(auto_mini_target(Some(true), true), None);
+        assert_eq!(auto_mini_target(Some(false), false), None);
     }
 }
