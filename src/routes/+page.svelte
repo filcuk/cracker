@@ -215,6 +215,10 @@
     transition:
       opacity 80ms linear,
       transform 80ms linear;
+    /* Keep the compositing layer permanently: otherwise it's dropped when the
+       transition ends and small text re-rasterises with different
+       anti-aliasing, which looks like a flicker. */
+    will-change: opacity, transform;
   }
   main.switching {
     opacity: 0;

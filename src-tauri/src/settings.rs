@@ -178,6 +178,8 @@ fn apply_changes(app: &AppHandle, old: &Settings, new: &Settings) {
         crate::widget::apply_always_on_top(app, new.always_on_top);
     }
     if old.mini_mode != new.mini_mode {
+        // Any mode change, by hand or automatic, overrides a pending auto-minimise.
+        crate::widget::cancel_pending(app);
         crate::widget::apply_mini_mode(app, new.mini_mode);
     }
     if old.history_retention_days != new.history_retention_days {
