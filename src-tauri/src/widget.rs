@@ -4,10 +4,10 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, Size};
 use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
-use crate::settings::AutoMode;
+use crate::settings::{AutoMode, SettingsStore};
 
 pub const WINDOW: &str = "main";
 pub const ON_TOP_EVENT: &str = "always-on-top-changed";
@@ -16,6 +16,8 @@ pub const MINI_EVENT: &str = "mini-mode-changed";
 /// pauses or resumes; `null` when it ends.
 pub const AUTO_MINI_PENDING_EVENT: &str = "auto-mini-pending";
 /// Quiet time after the last move before the position is saved.
+/// What the window-state plugin saves and restores for the widget.
+pub const SAVED_STATE: StateFlags = StateFlags::POSITION.union(StateFlags::SIZE);
 const SAVE_DELAY: Duration = Duration::from_millis(500);
 
 pub struct WidgetState {
@@ -37,6 +39,9 @@ pub struct WidgetState {
     hovered: AtomicBool,
     /// The pending auto-minimise, running or paused.
     countdown: Mutex<Option<Countdown>>,
+    /// Content size (logical px) at the last fit, for keeping the anchor
+    /// point in place on the next one.
+    content: Mutex<Option<(f64, f64)>>,
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
@@ -99,6 +104,7 @@ impl Default for WidgetState {
             auto_mini_gen: AtomicU64::new(0),
             hovered: AtomicBool::new(false),
             countdown: Mutex::new(None),
+            content: Mutex::new(None),
         }
     }
 }
@@ -303,9 +309,102 @@ pub fn on_moved(app: &AppHandle) {
 }
 
 fn save_position(app: &AppHandle) {
-    if let Err(e) = app.save_window_state(StateFlags::POSITION) {
+    if let Err(e) = app.save_window_state(SAVED_STATE) {
         log::warn!("failed to save widget position: {e}");
     }
+}
+
+/// A fit request from the widget, in logical px: the window size, and the
+/// size of the content it shows. The window can be taller than the content
+/// (room for the auto-minimise menu); the anchor follows the content, so the
+/// menu hangs below it instead of shifting the widget.
+#[derive(Clone, Copy, Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Fit {
+    width: f64,
+    height: f64,
+    content_width: f64,
+    content_height: f64,
+}
+
+/// Resize the widget to its content and pin it there (min = max, so the user
+/// can't resize it; the window stays `resizable`, see DESIGN.md). Then move
+/// it so the anchor from Settings stays put. Wayland ignores the move, so
+/// there the widget keeps its top-left corner.
+pub fn fit(app: &AppHandle, fit: Fit) -> tauri::Result<()> {
+    let Some(win) = app.get_webview_window(WINDOW) else {
+        return Ok(());
+    };
+    let scale = win.scale_factor()?;
+    let next = (fit.content_width, fit.content_height);
+    let prev = app
+        .state::<WidgetState>()
+        .content
+        .lock()
+        .unwrap()
+        .replace(next);
+    // First fit since launch: the window still has the size it was saved with.
+    let prev = match prev {
+        Some(p) => p,
+        None => {
+            let s = win.inner_size()?.to_logical::<f64>(scale);
+            (s.width, s.height)
+        }
+    };
+
+    let size = LogicalSize::new(fit.width.ceil(), fit.height.ceil());
+    win.set_min_size(None::<Size>)?;
+    win.set_max_size(None::<Size>)?;
+    win.set_size(size)?;
+    win.set_min_size(Some(size))?;
+    win.set_max_size(Some(size))?;
+
+    let anchor = app.state::<SettingsStore>().get().widget_anchor;
+    let area = win.current_monitor()?.map(|m| {
+        let a = m.work_area();
+        (a.position.x, a.position.y, a.size.width, a.size.height)
+    });
+    let pos = win.outer_position()?;
+    let scaled = |(w, h): (f64, f64)| (w * scale, h * scale);
+    if let Some((x, y)) = anchored(
+        (pos.x, pos.y),
+        scaled(prev),
+        scaled(next),
+        anchor.factors(),
+        area,
+    ) {
+        win.set_position(PhysicalPosition::new(x, y))?;
+    }
+    Ok(())
+}
+
+/// New top-left for a window at `pos` whose content goes from `prev` to
+/// `next` (physical px), so the point at `factors` (0 to 1 across the
+/// content) stays put. Kept inside the monitor's work `area` (x, y, w, h)
+/// as far as the content fits. `None` when it doesn't need to move.
+fn anchored(
+    pos: (i32, i32),
+    prev: (f64, f64),
+    next: (f64, f64),
+    factors: (f64, f64),
+    area: Option<(i32, i32, u32, u32)>,
+) -> Option<(i32, i32)> {
+    let shift = |p: i32, prev: f64, next: f64, f: f64| p + ((prev - next) * f).round() as i32;
+    let mut x = shift(pos.0, prev.0, next.0, factors.0);
+    let mut y = shift(pos.1, prev.1, next.1, factors.1);
+    if (x, y) == pos {
+        return None;
+    }
+    if let Some((ax, ay, aw, ah)) = area {
+        // The far edge first, so content larger than the area keeps its
+        // top-left corner on screen.
+        let clamp = |v: i32, start: i32, len: u32, size: f64| {
+            v.min(start + len as i32 - size.ceil() as i32).max(start)
+        };
+        x = clamp(x, ax, aw, next.0);
+        y = clamp(y, ay, ah, next.1);
+    }
+    Some((x, y))
 }
 
 pub fn is_visible(app: &AppHandle) -> bool {
@@ -360,6 +459,62 @@ pub fn toggle(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn anchored_keeps_the_anchor_point() {
+        let area = Some((0, 0, 1920, 1080));
+        // Top-left: never moves.
+        assert_eq!(
+            anchored((100, 100), (300.0, 200.0), (120.0, 40.0), (0.0, 0.0), area),
+            None
+        );
+        // Bottom-right: shrinking moves right and down by the difference.
+        assert_eq!(
+            anchored((100, 100), (300.0, 200.0), (120.0, 40.0), (1.0, 1.0), area),
+            Some((280, 260))
+        );
+        // Centre: half the difference; growing moves back.
+        assert_eq!(
+            anchored((280, 260), (120.0, 40.0), (300.0, 200.0), (0.5, 0.5), area),
+            Some((190, 180))
+        );
+        // Unchanged size: no move.
+        assert_eq!(
+            anchored((5, 5), (300.0, 200.0), (300.0, 200.0), (1.0, 1.0), area),
+            None
+        );
+    }
+
+    #[test]
+    fn anchored_stays_on_screen() {
+        let area = Some((0, 0, 1920, 1080));
+        // Growing up from the top edge stops at the top.
+        assert_eq!(
+            anchored((10, 20), (300.0, 40.0), (300.0, 200.0), (0.0, 1.0), area),
+            Some((10, 0))
+        );
+        // Growing left past the left edge stops at the edge.
+        assert_eq!(
+            anchored((50, 900), (120.0, 40.0), (300.0, 40.0), (1.0, 0.0), area),
+            Some((0, 900))
+        );
+        // Taller than the area: the top stays on screen. Second monitor offset.
+        assert_eq!(
+            anchored(
+                (2000, 100),
+                (300.0, 40.0),
+                (300.0, 1200.0),
+                (0.0, 1.0),
+                Some((1920, 0, 1920, 1080))
+            ),
+            Some((2000, 0))
+        );
+        // No monitor info: unclamped.
+        assert_eq!(
+            anchored((10, 20), (300.0, 40.0), (300.0, 200.0), (0.0, 1.0), None),
+            Some((10, -140))
+        );
+    }
 
     #[test]
     fn auto_mini_reacts_to_changes_only() {

@@ -56,6 +56,9 @@ pub struct Settings {
     pub track_sessions: bool,
     /// Translucent widget background; off = opaque.
     pub transparent: bool,
+    /// The point of the widget that stays put when its size changes.
+    #[serde(deserialize_with = "anchor_lenient")]
+    pub widget_anchor: Anchor,
     /// Alerts: channels, events and thresholds (`notify.rs`).
     pub notifications: NotifySettings,
 }
@@ -76,6 +79,7 @@ impl Default for Settings {
             track_usage: true,
             track_sessions: true,
             transparent: true,
+            widget_anchor: Anchor::TopLeft,
             notifications: NotifySettings::default(),
         }
     }
@@ -92,6 +96,45 @@ pub enum AutoMode {
     Collapse,
     /// Collapse idle accounts, and go mini when no session is working.
     Mini,
+}
+
+/// The point of the widget that stays put when it resizes to its content
+/// (full/mini switch, cards collapsing, accounts coming and going).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Anchor {
+    #[default]
+    TopLeft,
+    Top,
+    TopRight,
+    Left,
+    Center,
+    Right,
+    BottomLeft,
+    Bottom,
+    BottomRight,
+}
+
+impl Anchor {
+    /// Horizontal and vertical position of the anchor in the widget, 0 to 1.
+    pub fn factors(self) -> (f64, f64) {
+        match self {
+            Anchor::TopLeft => (0.0, 0.0),
+            Anchor::Top => (0.5, 0.0),
+            Anchor::TopRight => (1.0, 0.0),
+            Anchor::Left => (0.0, 0.5),
+            Anchor::Center => (0.5, 0.5),
+            Anchor::Right => (1.0, 0.5),
+            Anchor::BottomLeft => (0.0, 1.0),
+            Anchor::Bottom => (0.5, 1.0),
+            Anchor::BottomRight => (1.0, 1.0),
+        }
+    }
+}
+
+/// Unknown anchor names fall back to the default rather than failing the file.
+fn anchor_lenient<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Anchor, D::Error> {
+    Ok(serde_json::from_value(serde_json::Value::deserialize(d)?).unwrap_or_default())
 }
 
 /// Accepts the level name or the old `autoMini` bool; anything else is `Off`.
@@ -295,6 +338,7 @@ mod tests {
             track_usage: false,
             track_sessions: false,
             transparent: false,
+            widget_anchor: Anchor::BottomRight,
             notifications: NotifySettings {
                 session_reset_percent: 95,
                 ..NotifySettings::default()
@@ -320,6 +364,7 @@ mod tests {
             track_usage: true,
             track_sessions: true,
             transparent: true,
+            widget_anchor: Anchor::TopLeft,
             notifications: NotifySettings::default(),
         }
         .sanitized();
@@ -363,6 +408,23 @@ mod tests {
         }
         .sanitized();
         assert_eq!(s.history_retention_days, MAX_HISTORY_RETENTION_DAYS);
+    }
+
+    #[test]
+    fn unknown_anchor_falls_back_to_top_left() {
+        let parse = |json: &str| serde_json::from_str::<Settings>(json).unwrap();
+        assert_eq!(
+            parse(r#"{"widgetAnchor": "bottom-right"}"#).widget_anchor,
+            Anchor::BottomRight
+        );
+        assert_eq!(
+            parse(r#"{"widgetAnchor": "nowhere"}"#).widget_anchor,
+            Anchor::TopLeft
+        );
+        assert_eq!(
+            parse(r#"{"widgetAnchor": 3}"#).widget_anchor,
+            Anchor::TopLeft
+        );
     }
 
     #[test]

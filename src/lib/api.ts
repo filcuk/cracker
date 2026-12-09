@@ -84,10 +84,30 @@ export const onAutoMiniPending = (
 /** The pointer entered or left the widget (pauses the auto-minimise countdown). */
 export const setHovered = (on: boolean) => invoke<void>("set_hovered", { on });
 
+/** Resize the widget window (logical px) and keep its anchor point in place;
+ *  the content may be smaller than the window (see `widget::fit`). */
+export const fitWidget = (fit: {
+  width: number;
+  height: number;
+  contentWidth: number;
+  contentHeight: number;
+}) => invoke<void>("fit_widget", { fit });
+
 export const onMiniModeChanged = (cb: (on: boolean) => void): Promise<UnlistenFn> =>
   listen<boolean>("mini-mode-changed", (e) => cb(e.payload));
 
 // Settings (see src-tauri/src/settings.rs and settings_ui.rs)
+
+export type Anchor =
+  | "top-left"
+  | "top"
+  | "top-right"
+  | "left"
+  | "center"
+  | "right"
+  | "bottom-left"
+  | "bottom"
+  | "bottom-right";
 
 export interface Settings {
   manualDirs: string[];
@@ -114,6 +134,8 @@ export interface Settings {
   trackSessions: boolean;
   /** Translucent widget background (default on). */
   transparent: boolean;
+  /** The point of the widget that stays put when it resizes (default top-left). */
+  widgetAnchor: Anchor;
   /** Alerts (see src-tauri/src/notify.rs). */
   notifications: NotifySettings;
 }

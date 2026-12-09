@@ -6,8 +6,8 @@
   import { SvelteSet } from "svelte/reactivity";
   import { getVersion } from "@tauri-apps/api/app";
   import { getCurrentWindow } from "@tauri-apps/api/window";
-  import { LogicalSize } from "@tauri-apps/api/dpi";
   import {
+    fitWidget,
     getAlwaysOnTop,
     getMiniMode,
     getSettings,
@@ -122,13 +122,11 @@
     const clock = setInterval(() => (now = new Date()), 30_000);
 
     // Fit the window to the content (fixed width normally, both in mini mode).
-    // Layout (border-box) size, unaffected by any transform.
-    const fit = new ResizeObserver(([entry]) => {
-      const box = entry.borderBoxSize[0];
-      const [width, height] = [box.inlineSize, box.blockSize];
-      if (width > 0 && height > 0) fitWindow(width, height).catch(() => {});
-    });
+    // Both boxes: the anchor follows `main`, which can change while the
+    // frame doesn't (menu open).
+    const fit = new ResizeObserver(() => fitWindow().catch(() => {}));
     fit.observe(frame);
+    fit.observe(root);
 
     return () => {
       clearInterval(clock);
@@ -147,17 +145,21 @@
 
   /** Switch full/mini: fade the view out, swap it (the window resizes while
    *  it's invisible), fade the new one in. Skipped for reduced motion. */
-  /** Resize the window to its content, then pin min = max = that size so the
-   *  user can't resize it (the window stays `resizable`; see DESIGN.md). */
-  function fitWindow(width: number, height: number) {
-    const w = Math.ceil(width);
-    const h = Math.ceil(height);
-    // Chained, so overlapping fits can't interleave and pin a stale size.
-    const run = fitQueue.then(async () => {
-      await appWindow.setSizeConstraints(null);
-      await appWindow.setSize(new LogicalSize(w, h));
-      await appWindow.setSizeConstraints({ minWidth: w, minHeight: h, maxWidth: w, maxHeight: h });
-    });
+  /** Resize the window to the frame and keep the anchor from Settings in
+   *  place (Rust pins the size so the user can't resize it; see DESIGN.md). */
+  function fitWindow() {
+    const box = frame.getBoundingClientRect();
+    const content = root.getBoundingClientRect();
+    if (!box.width || !box.height) return Promise.resolve();
+    // Chained, so overlapping fits run in order.
+    const run = fitQueue.then(() =>
+      fitWidget({
+        width: box.width,
+        height: box.height,
+        contentWidth: content.width,
+        contentHeight: content.height,
+      }),
+    );
     fitQueue = run.catch(() => {});
     return run;
   }
@@ -181,8 +183,7 @@
       // Resize the window to the new view and wait for it before fading in,
       // so the window doesn't repaint mid-fade.
       await tick();
-      const { width, height } = frame.getBoundingClientRect();
-      await fitWindow(width, height).catch(() => {});
+      await fitWindow().catch(() => {});
       // The window shrank or grew under the pointer, which may not send
       // mouseenter/mouseleave.
       hover(root.matches(":hover"));

@@ -46,7 +46,7 @@ Open from the widget's ⚙ button or the tray menu. Changes apply immediately.
 
 - **Accounts:** rename (the label defaults to the account email), show or hide, add folders (type a path or *Browse…*), remove added folders.
 - **Refresh every:** 30 seconds to 30 minutes (default 1 minute).
-- **Keep the widget on top**, **Mini mode**, **Auto-minimise** (off, collapse idle accounts, or collapse and minimise), **Minimise after** and **Collapse idle accounts after** (immediately to 5 minutes each; a collapse delay not shorter than the minimise delay just isn't seen, as the widget goes mini first), **Transparent widget background** (on by default; turn off for a solid background) and **Start at login**.
+- **Keep the widget on top**, **Mini mode**, **Auto-minimise** (off, collapse idle accounts, or collapse and minimise), **Minimise after** and **Collapse idle accounts after** (immediately to 5 minutes each; a collapse delay not shorter than the minimise delay just isn't seen, as the widget goes mini first), **Anchor widget to** (the point that stays put when the widget changes size, e.g. *Bottom right* to keep it docked in that corner when it minimises or an account collapses; top left by default; not on Wayland), **Transparent widget background** (on by default; turn off for a solid background) and **Start at login**.
 - **Keep usage history for:** days of usage history to keep (default 90; 0 keeps it forever). Every refresh is logged locally to `history.sqlite3` in `~/.local/share/net.filcuk.cracker/` (Linux) or `%APPDATA%\net.filcuk.cracker\` (Windows), ready for future charts. Delete the file to clear it.
 - **Track usage:** record the usage figures from each refresh (default on).
 - **Track sessions:** record Claude Code session activity and token use per message, read from its local transcripts (`projects/*.jsonl` in each account folder; counts only, never message content). Default on.
@@ -71,7 +71,7 @@ Settings live in `~/.config/net.filcuk.cracker/` (Linux) or `%APPDATA%\net.filcu
 | Account missing | Add its config folder in Settings. The folder must contain `.credentials.json`. |
 | Widget background missing or text smeared (Linux) | cracker sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` by default. If you've set it to `0` yourself, unset it. |
 | Notification not arriving | Use *Send test* in Settings; it shows the server's error. No desktop popups on Linux: a notification service (usually part of the desktop) must be running. Check the event's channel is ticked. Errors are also in the app log. No sound on Linux: WebKitGTK needs a GStreamer mp3 decoder (e.g. `gstreamer1.0-plugins-good`). |
-| Widget won't stay on top or keep its position (Linux, Wayland) | Wayland limits window placement. Try an X11 session. |
+| Widget won't stay on top, keep its position or follow its anchor (Linux, Wayland) | Wayland limits window placement. Try an X11 session. |
 
 ## Credits
 

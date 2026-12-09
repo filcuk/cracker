@@ -11,6 +11,7 @@
     setAutostart,
     testNotification,
     type AccountInfo,
+    type Anchor,
     type AutoMode,
     type Channel,
     type NotifySettings,
@@ -29,6 +30,18 @@
     { secs: 300, label: "5 minutes" },
     { secs: 600, label: "10 minutes" },
     { secs: 1800, label: "30 minutes" },
+  ];
+
+  const ANCHORS: { value: Anchor; label: string }[] = [
+    { value: "top-left", label: "Top left" },
+    { value: "top", label: "Top centre" },
+    { value: "top-right", label: "Top right" },
+    { value: "left", label: "Middle left" },
+    { value: "center", label: "Centre" },
+    { value: "right", label: "Middle right" },
+    { value: "bottom-left", label: "Bottom left" },
+    { value: "bottom", label: "Bottom centre" },
+    { value: "bottom-right", label: "Bottom right" },
   ];
 
   const AUTO_MINI_DELAYS = [
@@ -344,6 +357,24 @@
           {#if !AUTO_MINI_DELAYS.some((o) => o.secs === view?.settings.collapseIdleDelaySecs)}
             <option value={view.settings.collapseIdleDelaySecs}>{view.settings.collapseIdleDelaySecs} seconds</option>
           {/if}
+        </select>
+      </label>
+      <label
+        class="field"
+        title="The point of the widget that stays put when it changes size, e.g. when minimising or collapsing an account. Not on Wayland."
+      >
+        <span>Anchor widget to</span>
+        <select
+          class="select"
+          value={view.settings.widgetAnchor}
+          onchange={(e) => {
+            const v = e.currentTarget.value as Anchor;
+            save((s) => (s.widgetAnchor = v));
+          }}
+        >
+          {#each ANCHORS as opt (opt.value)}
+            <option value={opt.value}>{opt.label}</option>
+          {/each}
         </select>
       </label>
       <label class="check">

@@ -17,7 +17,6 @@ use std::sync::Arc;
 
 use tauri::{AppHandle, Manager, State, WindowEvent};
 use tauri_plugin_autostart::MacosLauncher;
-use tauri_plugin_window_state::StateFlags;
 
 use poller::{Poller, Snapshot};
 use settings::SettingsStore;
@@ -54,6 +53,11 @@ fn set_mini_mode(app: AppHandle, on: bool) {
 }
 
 #[tauri::command]
+fn fit_widget(app: AppHandle, fit: widget::Fit) -> Result<(), String> {
+    widget::fit(&app, fit).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn set_hovered(app: AppHandle, on: bool) {
     widget::set_hovered(&app, on);
 }
@@ -75,10 +79,12 @@ pub fn run() {
                 .level(log::LevelFilter::Info)
                 .build(),
         )
-        // Remember the widget's position only; its size follows its content.
+        // Remember the widget's position, and its size so the first fit
+        // after a launch keeps the anchor point (`widget::fit`). The size
+        // itself always follows the content.
         .plugin(
             tauri_plugin_window_state::Builder::new()
-                .with_state_flags(StateFlags::POSITION)
+                .with_state_flags(widget::SAVED_STATE)
                 .with_denylist(&[settings_ui::WINDOW])
                 .build(),
         )
@@ -133,6 +139,7 @@ pub fn run() {
             set_mini_mode,
             set_auto_mode,
             set_hovered,
+            fit_widget,
             settings_ui::open_settings,
             settings_ui::get_settings,
             settings_ui::get_settings_view,
