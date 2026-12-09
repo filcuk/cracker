@@ -10,9 +10,30 @@ import { sveltekit } from "@sveltejs/kit/vite";
 import process from "node:process";
 const host = process.env.TAURI_DEV_HOST;
 
+/**
+ * Dev only: tell the webview never to cache responses. SvelteKit's dev pages
+ * had no Cache-Control, so WebKitGTK could reuse a stale page (e.g. after a
+ * SvelteKit upgrade) pointing at modules that no longer exist, or a stale
+ * component. Production builds are bundled into the app and unaffected.
+ * @returns {import("vite").Plugin}
+ */
+function noStoreInDev() {
+  return {
+    name: "cracker:no-store-in-dev",
+    apply: "serve",
+    configureServer(server) {
+      server.middlewares.use((_req, res, next) => {
+        res.setHeader("Cache-Control", "no-store");
+        next();
+      });
+    },
+  };
+}
+
 // https://vite.dev/config/
 export default defineConfig(() => ({
   plugins: [
+    noStoreInDev(),
     sveltekit({
       preprocess: vitePreprocess(),
       // Inject each component's CSS from its JS instead of serving it as a separate
