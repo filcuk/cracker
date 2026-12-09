@@ -209,7 +209,8 @@
       <p class="empty">No Claude accounts found. Log in with Claude Code first.</p>
     {:else}
       {#each snapshot.accounts as account (account.id)}
-        <AccountCard {account} {now} />
+        <!-- With auto-minimise on, idle accounts collapse to one line. -->
+        <AccountCard {account} {now} compact={autoMini && account.sessions.active === 0} />
       {/each}
     {/if}
   {/if}

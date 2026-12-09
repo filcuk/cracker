@@ -1,13 +1,24 @@
 <script lang="ts">
   import type { AccountUsage } from "$lib/api";
-  import { asOf, asOfExact, formatResetTime, formatTimeLeft, SESSION_MS, WEEK_MS } from "$lib/format";
+  import {
+    asOf,
+    asOfExact,
+    formatPercent,
+    formatResetTime,
+    formatTimeLeft,
+    SESSION_MS,
+    WEEK_MS,
+  } from "$lib/format";
+  import RollingText from "./RollingText.svelte";
   import UsageBar from "./UsageBar.svelte";
 
   interface Props {
     account: AccountUsage;
     now: Date;
+    /** Just the name and session % (no session counts, bars or note; the note moves to the tooltip). */
+    compact?: boolean;
   }
-  let { account, now }: Props = $props();
+  let { account, now, compact = false }: Props = $props();
 
   const session = $derived(account.usage?.session ?? null);
   const week = $derived(account.usage?.week ?? null);
@@ -16,21 +27,35 @@
   const note = $derived([account.message, age].filter(Boolean).join(" · "));
 </script>
 
-<section class="card" class:dim={age !== null} class:busy={account.sessions.active > 0}>
+<section
+  class="card"
+  class:dim={age !== null}
+  class:busy={account.sessions.active > 0}
+  class:compact
+  title={compact && note ? [note, age && asOfExact(account)].filter(Boolean).join("\n") : undefined}
+>
   <header>
     <span class="name">
       <span class="label" title={account.dir}>{account.label}</span>
       {#if account.plan}<span class="plan">· {account.plan}</span>{/if}
     </span>
-    <span
-      class="sessions"
-      class:busy={account.sessions.active > 0}
-      title="Claude Code sessions on this computer: {account.sessions.active} working, {account.sessions.idle} idle"
-      >sessions {account.sessions.active} / {account.sessions.idle}</span
-    >
+    {#if compact}
+      <span class="value" title={formatResetTime(session?.resetsAt ?? null, now)}
+        ><RollingText text={session ? formatPercent(session.percent) : "n/a"} /></span
+      >
+    {:else}
+      <span
+        class="sessions"
+        class:busy={account.sessions.active > 0}
+        title="Claude Code sessions on this computer: {account.sessions.active} working, {account.sessions.idle} idle"
+        >sessions {account.sessions.active} / {account.sessions.idle}</span
+      >
+    {/if}
   </header>
 
-  {#if hasData}
+  {#if compact}
+    <!-- Header line only. -->
+  {:else if hasData}
     <div class="bars">
       <UsageBar
         label="Session"
@@ -52,7 +77,7 @@
     <p class="note">Loading…</p>
   {/if}
 
-  {#if note}
+  {#if note && !compact}
     <p class="note {account.status}" title={age ? asOfExact(account) : undefined}>{note}</p>
   {/if}
 </section>
@@ -81,6 +106,7 @@
   }
   header {
     display: flex;
+    align-items: baseline;
     gap: 8px;
     font-size: 11px;
     color: var(--muted);
@@ -103,6 +129,18 @@
   }
   .sessions {
     font-variant-numeric: tabular-nums;
+  }
+  .card.compact {
+    padding-block: 8px;
+  }
+  /* Session % on a compact card, lined up with the full rows' %. */
+  header .value {
+    min-width: 4ch;
+    text-align: right;
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
   }
   .sessions.busy {
     color: var(--ok);
