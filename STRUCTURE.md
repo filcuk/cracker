@@ -22,6 +22,7 @@ vite.config.js           Vite + SvelteKit config (adapter, CSS injection, Tauri 
 assets/                  Maintainer-supplied artwork
   icon-design.svg        Inkscape source of the app icon; edit this, not used by the app
   icon.svg               Plain SVG export: source for src-tauri/icons/
+  screenshot.png         Widget screenshot shown in README.md
 src-tauri/               Rust backend (Tauri 2)
   src/
     main.rs              Binary entry; calls lib::run

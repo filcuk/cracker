@@ -2,13 +2,15 @@
 
 A small desktop widget and tray app that shows your **Claude plan usage** for one or more accounts:
 
+![The Cracker widget with two accounts](assets/screenshot.png)
+
 - **Session**: the current 5-hour period, as a bar and %, with the time it resets.
 - **Week**: the 7-day limit, as a bar and %, with the time left until it resets (e.g. `3d 4h left`).
 - **Sessions**: how many Claude Code sessions are running on this computer for the account, as `sessions <working> / <idle>` next to its name.
 
 Runs on **Linux** and **Windows**.
 
-> Status: early development. See [DEVELOPMENT.md](DEVELOPMENT.md) to build from source.
+> Status: first release (v0.1.0). Please report problems in [Issues](https://github.com/filcuk/cracker/issues). See [DEVELOPMENT.md](DEVELOPMENT.md) to build from source.
 
 ## Install
 
