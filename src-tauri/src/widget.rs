@@ -5,7 +5,6 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, Size};
-use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
 use crate::settings::{AutoMode, SettingsStore};
 
@@ -16,8 +15,10 @@ pub const MINI_EVENT: &str = "mini-mode-changed";
 /// pauses or resumes; `null` when it ends.
 pub const AUTO_MINI_PENDING_EVENT: &str = "auto-mini-pending";
 /// Quiet time after the last move before the position is saved.
-/// What the window-state plugin saves and restores for the widget.
-pub const SAVED_STATE: StateFlags = StateFlags::POSITION.union(StateFlags::SIZE);
+/// Saved widget placement (`<app config dir>/widget.json`).
+const PLACEMENT_FILE: &str = "widget.json";
+/// Longest wait for a resize to land before moving anyway (`fit`).
+const RESIZE_WAIT: Duration = Duration::from_millis(250);
 const SAVE_DELAY: Duration = Duration::from_millis(500);
 
 pub struct WidgetState {
@@ -312,10 +313,100 @@ pub fn on_moved(app: &AppHandle) {
     });
 }
 
-fn save_position(app: &AppHandle) {
-    if let Err(e) = app.save_window_state(SAVED_STATE) {
-        log::warn!("failed to save widget position: {e}");
+/// Where the widget was: its own top-left (physical px, `inner_position`;
+/// see [`fit`] for why not the outer one, which `tauri-plugin-window-state`
+/// saved, so the widget crept up 32px per restart on Cinnamon) and its
+/// content size (logical px), so the first fit after a launch keeps the anchor.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+struct Placement {
+    x: i32,
+    y: i32,
+    width: f64,
+    height: f64,
+}
+
+fn placement_path(app: &AppHandle) -> Option<std::path::PathBuf> {
+    app.path()
+        .app_config_dir()
+        .ok()
+        .map(|d| d.join(PLACEMENT_FILE))
+}
+
+pub fn save_position(app: &AppHandle) {
+    let (Some(win), Some(path)) = (app.get_webview_window(WINDOW), placement_path(app)) else {
+        return;
+    };
+    let result = (|| -> tauri::Result<Placement> {
+        let pos = win.inner_position()?;
+        let content = *app.state::<WidgetState>().content.lock().unwrap();
+        let (width, height) = match content {
+            Some(c) => c,
+            None => {
+                let s = win.inner_size()?.to_logical::<f64>(win.scale_factor()?);
+                (s.width, s.height)
+            }
+        };
+        Ok(Placement {
+            x: pos.x,
+            y: pos.y,
+            width,
+            height,
+        })
+    })();
+    match result {
+        Ok(p) => {
+            if let Err(e) = crate::settings::write_json(&path, &p) {
+                log::warn!("failed to save widget position: {e}");
+            }
+        }
+        Err(e) => log::warn!("failed to read widget position: {e}"),
     }
+}
+
+/// Put the widget where it was saved, if that's still on a monitor (else
+/// the platform's placement stands). Call at startup, before the first fit.
+pub fn restore_position(app: &AppHandle) {
+    let (Some(win), Some(path)) = (app.get_webview_window(WINDOW), placement_path(app)) else {
+        return;
+    };
+    let Some(p) = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|t| serde_json::from_str::<Placement>(&t).ok())
+    else {
+        return;
+    };
+    let monitors: Vec<_> = win
+        .available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .map(|m| {
+            let (pos, size) = (m.position(), m.size());
+            (pos.x, pos.y, size.width, size.height)
+        })
+        .collect();
+    if !on_a_monitor((p.x, p.y), &monitors) {
+        return;
+    }
+    let before = win.inner_position().map(|p| (p.x, p.y));
+    if let Err(e) = win.set_position(PhysicalPosition::new(p.x, p.y)) {
+        log::warn!("failed to restore widget position: {e}");
+        return;
+    }
+    let state = app.state::<WidgetState>();
+    *state.content.lock().unwrap() = Some((p.width, p.height));
+    // Until the move is reported, the first fit still reads the old spot.
+    let mut trail = state.trail.lock().unwrap();
+    if let Ok(before) = before {
+        trail.current(before);
+    }
+    trail.push((p.x, p.y));
+}
+
+/// Whether the top-left point is on one of the monitors (x, y, w, h).
+fn on_a_monitor(pos: (i32, i32), monitors: &[(i32, i32, u32, u32)]) -> bool {
+    monitors.iter().any(|&(x, y, w, h)| {
+        (x..x + w as i32).contains(&pos.0) && (y..y + h as i32).contains(&pos.1)
+    })
 }
 
 /// A fit request from the widget, in logical px: the window size, and the
@@ -335,25 +426,43 @@ pub struct Fit {
 /// can't resize it; the window stays `resizable`, see DESIGN.md). Then move
 /// it so the anchor from Settings stays put. Wayland ignores the move, so
 /// there the widget keeps its top-left corner.
-pub fn fit(app: &AppHandle, fit: Fit) -> tauri::Result<()> {
+///
+/// Positions are the window's own (`inner_position`): on Linux the outer one
+/// comes from the window manager's frame extents, which on Cinnamon are 32px
+/// off from where `set_position` puts a frameless window.
+pub async fn fit(app: &AppHandle, fit: Fit) -> tauri::Result<()> {
     let Some(win) = app.get_webview_window(WINDOW) else {
         return Ok(());
     };
     let scale = win.scale_factor()?;
+    let state = app.state::<WidgetState>();
     let next = (fit.content_width, fit.content_height);
-    let prev = app
-        .state::<WidgetState>()
-        .content
-        .lock()
-        .unwrap()
-        .replace(next);
     // First fit since launch: the window still has the size it was saved with.
-    let prev = match prev {
+    let prev = match state.content.lock().unwrap().replace(next) {
         Some(p) => p,
         None => {
             let s = win.inner_size()?.to_logical::<f64>(scale);
             (s.width, s.height)
         }
+    };
+
+    // Where to move, worked out before resizing: the window manager may
+    // shift the window while it resizes (to keep it on screen).
+    let anchor = app.state::<SettingsStore>().get().widget_anchor;
+    let area = win.current_monitor()?.map(|m| {
+        let a = m.work_area();
+        (a.position.x, a.position.y, a.size.width, a.size.height)
+    });
+    let reported = win.inner_position()?;
+    let target = {
+        let mut trail = state.trail.lock().unwrap();
+        let pos = trail.current((reported.x, reported.y));
+        let scaled = |(w, h): (f64, f64)| (w * scale, h * scale);
+        let target = anchored(pos, scaled(prev), scaled(next), anchor.factors(), area);
+        if let Some(p) = target {
+            trail.push(p);
+        }
+        target
     };
 
     let size = LogicalSize::new(fit.width.ceil(), fit.height.ceil());
@@ -363,18 +472,15 @@ pub fn fit(app: &AppHandle, fit: Fit) -> tauri::Result<()> {
     win.set_min_size(Some(size))?;
     win.set_max_size(Some(size))?;
 
-    let anchor = app.state::<SettingsStore>().get().widget_anchor;
-    let area = win.current_monitor()?.map(|m| {
-        let a = m.work_area();
-        (a.position.x, a.position.y, a.size.width, a.size.height)
-    });
-    let reported = win.outer_position()?;
-    let state = app.state::<WidgetState>();
-    let mut trail = state.trail.lock().unwrap();
-    let pos = trail.current((reported.x, reported.y));
-    let scaled = |(w, h): (f64, f64)| (w * scale, h * scale);
-    if let Some((x, y)) = anchored(pos, scaled(prev), scaled(next), anchor.factors(), area) {
-        trail.push((x, y));
+    if let Some((x, y)) = target {
+        // Move once the new size has landed: a move sent first is checked
+        // against the old size, and the window manager pulls a shrinking
+        // widget back from the screen edge.
+        let want = size.to_physical::<u32>(scale);
+        let deadline = Instant::now() + RESIZE_WAIT;
+        while win.inner_size()? != want && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
         win.set_position(PhysicalPosition::new(x, y))?;
     }
     Ok(())
@@ -501,6 +607,16 @@ pub fn toggle(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn placement_must_be_on_a_monitor() {
+        let monitors = [(0, 0, 1920, 1080), (1920, 0, 2560, 1440)];
+        assert!(on_a_monitor((100, 100), &monitors));
+        assert!(on_a_monitor((3000, 1200), &monitors));
+        assert!(!on_a_monitor((100, 1200), &monitors));
+        assert!(!on_a_monitor((-5, 10), &monitors));
+        assert!(!on_a_monitor((0, 0), &[]));
+    }
 
     #[test]
     fn trail_bridges_a_lagging_position() {

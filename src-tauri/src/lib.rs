@@ -53,8 +53,8 @@ fn set_mini_mode(app: AppHandle, on: bool) {
 }
 
 #[tauri::command]
-fn fit_widget(app: AppHandle, fit: widget::Fit) -> Result<(), String> {
-    widget::fit(&app, fit).map_err(|e| e.to_string())
+async fn fit_widget(app: AppHandle, fit: widget::Fit) -> Result<(), String> {
+    widget::fit(&app, fit).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -79,15 +79,6 @@ pub fn run() {
                 .level(log::LevelFilter::Info)
                 .build(),
         )
-        // Remember the widget's position, and its size so the first fit
-        // after a launch keeps the anchor point (`widget::fit`). The size
-        // itself always follows the content.
-        .plugin(
-            tauri_plugin_window_state::Builder::new()
-                .with_state_flags(widget::SAVED_STATE)
-                .with_denylist(&[settings_ui::WINDOW])
-                .build(),
-        )
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
             None,
@@ -99,6 +90,7 @@ pub fn run() {
             let store = SettingsStore::load(app.path().app_config_dir().ok());
             let initial = store.get();
             app.manage(store);
+            widget::restore_position(app.handle());
 
             let history = history::History::open(
                 app.path().app_data_dir().ok(),
@@ -151,6 +143,12 @@ pub fn run() {
             notify::read_custom_sound,
             settings_ui::pick_sound_file,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            // In case a move save is still pending.
+            if let tauri::RunEvent::ExitRequested { .. } = event {
+                widget::save_position(app);
+            }
+        });
 }

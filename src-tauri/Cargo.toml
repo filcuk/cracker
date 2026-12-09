@@ -27,7 +27,6 @@ log = "0.4.35"
 tauri-plugin-log = "2.10.2"
 tauri-plugin-single-instance = "2.5.5"
 tauri-plugin-autostart = "2.7.0"
-tauri-plugin-window-state = "2.5.1"
 tauri-plugin-dialog = "2.9.0"
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 tauri-plugin-notification = "2.8.1"
