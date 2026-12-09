@@ -72,7 +72,7 @@ The refresh token is single-use: refreshing it ourselves would log Claude Code o
   - Widget visibility and *always on top* are tracked in `WidgetState`, not queried from the window, because the platform reports stale values right after show/hide.
 - **Single instance:** launching the app again shows the existing widget instead of starting a second copy.
 - **Widget window:** frameless, transparent, hidden from the taskbar, draggable from anywhere except its buttons (the drag starts after the mouse moves 4px with the button held, so plain clicks still reach clickable cards), and its height fits its content. Closing it hides it; the app quits only from the tray.
-  - The window is `resizable: true` on purpose: on Linux, a non-resizable window has its size locked, which stops the content-fit resize from working.
+  - The window is `resizable: true` on purpose: on Linux, a non-resizable window has its size locked, which stops the content-fit resize from working. Instead, after each content fit the widget sets its min and max size to the new size, so it can't be resized by the user.
   - On Linux, `main.rs` sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` (unless you've set it yourself), because WebKitGTK's DMA-BUF renderer draws transparent windows wrongly.
 - Window position, *always on top* and *mini mode* persist across restarts. On Wayland, placement may be ignored by the compositor; that's accepted.
 

@@ -100,7 +100,7 @@
     const fit = new ResizeObserver(([entry]) => {
       const box = entry.borderBoxSize[0];
       const [width, height] = [box.inlineSize, box.blockSize];
-      if (width > 0 && height > 0) fitWindow(width, height);
+      if (width > 0 && height > 0) fitWindow(width, height).catch(() => {});
     });
     fit.observe(root);
 
@@ -120,9 +120,21 @@
 
   /** Switch full/mini: fade the view out, swap it (the window resizes while
    *  it's invisible), fade the new one in. Skipped for reduced motion. */
+  /** Resize the window to its content, then pin min = max = that size so the
+   *  user can't resize it (the window stays `resizable`; see DESIGN.md). */
   function fitWindow(width: number, height: number) {
-    return appWindow.setSize(new LogicalSize(Math.ceil(width), Math.ceil(height)));
+    const w = Math.ceil(width);
+    const h = Math.ceil(height);
+    // Chained, so overlapping fits can't interleave and pin a stale size.
+    const run = fitQueue.then(async () => {
+      await appWindow.setSizeConstraints(null);
+      await appWindow.setSize(new LogicalSize(w, h));
+      await appWindow.setSizeConstraints({ minWidth: w, minHeight: h, maxWidth: w, maxHeight: h });
+    });
+    fitQueue = run.catch(() => {});
+    return run;
   }
+  let fitQueue: Promise<void> = Promise.resolve();
 
   /** Bumped per switch, so an older switch's async steps don't finish a newer one. */
   let switchId = 0;
