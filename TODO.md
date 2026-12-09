@@ -21,7 +21,7 @@ Open work and things that still need checking. See [AGENTS.md](AGENTS.md#todo) f
 - [ ] **Not-live styling:** check the faded bars/rings and age note (`5 minutes ago`, exact time on hover) look right for a `cached` account (restart within one interval) and a rate-limited one, in full and mini mode.
 - [x] **Fetch timing across restarts:** checked from `history.sqlite3` and the log on Linux: across many dev restarts and an interval change (120s → 60s), no account was fetched sooner than the interval (smallest per-account gap = 60s at a 60s interval).
   - [ ] still to check: *Refresh now* fetches straight away, even while rate limited
-- [ ] **Poll after resume:** with a 2-minute interval, suspend the computer for longer than that and wake it; check the log shows a fetch within ~5s of resume (and on Windows: sleep/hibernate). If the network isn't back yet the fetch fails and waits one interval; consider a short first retry if that's common.
+- [ ] **Poll after resume:** with a 2-minute interval, suspend the computer for longer than that and wake it; check the log shows a fetch within ~5s of resume (and on Windows: sleep/hibernate). If the network isn't back yet, check the log shows `network error …; retrying in 15s` and a successful fetch on the retry. Easy test: turn networking off, wait for a fetch to fail, turn it back on.
 - [ ] **Next-fetch ring:** check the ring around ↻ fills up to each automatic fetch and restarts after it; after a restart it starts part-filled; *Refresh now* restarts it; it doesn't jump when session counts change; with an account rate limited it spans the longer wait.
 - [ ] **Full/mini switch animation:** toggle mini mode from the widget, tray and auto-minimise; check the quick fade looks smooth, the window resize isn't visible, the widget doesn't change size or jump position, and rapid toggling ends in the right mode. Check the ring % no longer flickers when the switch ends. Check on Windows too.
 - [x] **Usage history (Linux):** `history.sqlite3` has exactly one row per successful fetch (109 rows = 109 fetch lines in the log since it was added), 2 accounts, schema version 1; pruning and retention 0 are covered by unit tests.
@@ -40,4 +40,4 @@ Open work and things that still need checking. See [AGENTS.md](AGENTS.md#todo) f
 ## To do
 
 - [x] **SvelteKit advisories:** upgraded to SvelteKit 3.5.2 / adapter-static 4.0.1 (`npx sv migrate sveltekit-3`); `npm audit` now reports 0 vulnerabilities; `npm run check`, `npm run build` and the dev server (`/`, `/settings`) work.
-- [ ] **SvelteKit 3 in the app:** run `npm run tauri dev` and click through both windows once (styles, settings save, mini switch) to confirm nothing regressed; CI builds it on Windows.
+- [x] **SvelteKit 3 in the app:** run `npm run tauri dev` and click through both windows once (styles, settings save, mini switch) to confirm nothing regressed; CI builds it on Windows.

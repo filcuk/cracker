@@ -26,6 +26,10 @@ pub const DEFAULT_INTERVAL: Duration = Duration::from_secs(60);
 const TICK: Duration = Duration::from_secs(5);
 /// Shortest wait between poll passes, so a due time in the past can't spin.
 const MIN_WAIT: Duration = Duration::from_secs(1);
+/// Network errors (e.g. just after waking from sleep, before the network is
+/// back) retry this soon, `QUICK_RETRIES` times, before the normal backoff.
+const QUICK_RETRY: Duration = Duration::from_secs(15);
+const QUICK_RETRIES: u32 = 2;
 const MAX_BACKOFF: Duration = Duration::from_secs(15 * 60);
 const RETRY_SLACK: TimeDelta = TimeDelta::seconds(2);
 
@@ -155,8 +159,15 @@ struct Backoff {
 }
 
 impl Backoff {
-    /// When the next automatic fetch may happen; `None`: now.
+    /// When the next automatic fetch may happen; `None`: now. After a failed
+    /// fetch the backoff decides (it can be shorter than the interval, see
+    /// [`retry_delay`]); otherwise one interval after the last fetch.
     fn due(&self, interval: Duration) -> Option<DateTime<Utc>> {
+        if self.failures > 0
+            && let Some(at) = self.retry_at
+        {
+            return Some(at);
+        }
         let interval = TimeDelta::from_std(interval).unwrap_or_default();
         self.fetched_at.map(|t| t + interval).max(self.retry_at)
     }
@@ -196,6 +207,18 @@ fn next_fetch<'a>(
 /// Timer length until `due` (at least `MIN_WAIT`, so an overdue time can't spin).
 fn wait_until(due: DateTime<Utc>, now: DateTime<Utc>) -> Duration {
     (due - now).to_std().unwrap_or_default().max(MIN_WAIT)
+}
+
+/// Wait after the `failures`-th failed fetch in a row. Network errors first
+/// retry quickly (the network may just not be back after a resume); other
+/// errors, and network errors after that, back off from the interval.
+fn retry_delay(error: &FetchError, interval: Duration, failures: u32) -> Duration {
+    match error {
+        FetchError::RateLimited(retry_after) => backoff_delay(interval, failures, *retry_after),
+        FetchError::Network(_) if failures <= QUICK_RETRIES => QUICK_RETRY.min(interval),
+        FetchError::Network(_) => backoff_delay(interval, failures - QUICK_RETRIES, None),
+        _ => backoff_delay(interval, failures, None),
+    }
 }
 
 /// Exponential backoff from the poll interval, capped, never below Retry-After.
@@ -515,11 +538,7 @@ async fn poll_account(
         }
         Err(e) => {
             backoff.failures += 1;
-            let retry_after = match e {
-                FetchError::RateLimited(ra) => ra,
-                _ => None,
-            };
-            let delay = backoff_delay(interval, backoff.failures, retry_after);
+            let delay = retry_delay(&e, interval, backoff.failures);
             backoff.retry_at = Some(Utc::now() + TimeDelta::from_std(delay).unwrap_or_default());
             backoff.rate_limited = matches!(e, FetchError::RateLimited(_));
             log::warn!("{}: {e}; retrying in {}s", account.label, delay.as_secs());
@@ -627,6 +646,34 @@ mod tests {
         };
         let (_, backoffs) = restore(&cache, Utc::now());
         assert_eq!(backoffs["a"].fetched_at, c.updated_at);
+    }
+
+    #[test]
+    fn network_errors_retry_quickly_then_back_off() {
+        let net = FetchError::Network("offline".into());
+        assert_eq!(retry_delay(&net, MIN, 1), QUICK_RETRY);
+        assert_eq!(retry_delay(&net, MIN, 2), QUICK_RETRY);
+        assert_eq!(retry_delay(&net, MIN, 3), MIN);
+        assert_eq!(retry_delay(&net, MIN, 4), 2 * MIN);
+        // Never later than a normal poll would be.
+        let short = Duration::from_secs(10);
+        assert_eq!(retry_delay(&net, short, 1), short);
+        // Other errors back off from the interval straight away.
+        assert_eq!(retry_delay(&FetchError::Http(500), MIN, 1), MIN);
+        let ra = Duration::from_secs(600);
+        assert_eq!(retry_delay(&FetchError::RateLimited(Some(ra)), MIN, 1), ra);
+    }
+
+    #[test]
+    fn quick_retry_is_due_before_the_interval() {
+        let now = Utc::now();
+        let b = Backoff {
+            fetched_at: Some(now),
+            failures: 1,
+            retry_at: Some(now + TimeDelta::seconds(15)),
+            rate_limited: false,
+        };
+        assert_eq!(b.due(MIN), Some(now + TimeDelta::seconds(15)));
     }
 
     #[test]
