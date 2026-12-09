@@ -19,6 +19,8 @@ pub const AUTO_MINI_PENDING_EVENT: &str = "auto-mini-pending";
 const PLACEMENT_FILE: &str = "widget.json";
 /// Longest wait for a resize to land before moving anyway (`fit`).
 const RESIZE_WAIT: Duration = Duration::from_millis(250);
+/// Pause after a move before showing the widget again (`fit`).
+const REPAINT_WAIT: Duration = Duration::from_millis(50);
 const SAVE_DELAY: Duration = Duration::from_millis(500);
 
 pub struct WidgetState {
@@ -465,6 +467,12 @@ pub async fn fit(app: &AppHandle, fit: Fit) -> tauri::Result<()> {
         target
     };
 
+    // A move shows: the window manager draws the old content at the new size
+    // and place until the webview repaints, and the page's fade-out doesn't
+    // get painted in time to cover it. Hide the whole window meanwhile.
+    if target.is_some() {
+        set_opacity(&win, 0.0).await;
+    }
     let size = LogicalSize::new(fit.width.ceil(), fit.height.ceil());
     win.set_min_size(None::<Size>)?;
     win.set_max_size(None::<Size>)?;
@@ -482,9 +490,38 @@ pub async fn fit(app: &AppHandle, fit: Fit) -> tauri::Result<()> {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
         win.set_position(PhysicalPosition::new(x, y))?;
+        let deadline = Instant::now() + RESIZE_WAIT;
+        while win.inner_position()? != PhysicalPosition::new(x, y) && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        // A few frames for the webview to paint at the new size.
+        tokio::time::sleep(REPAINT_WAIT).await;
+        set_opacity(&win, 1.0).await;
     }
     Ok(())
 }
+
+/// Window opacity, applied by the compositor (X11 `_NET_WM_WINDOW_OPACITY`;
+/// no effect without one, or on Wayland). Returns once it's been set.
+#[cfg(target_os = "linux")]
+async fn set_opacity(win: &tauri::WebviewWindow, value: f64) {
+    use gtk::prelude::WidgetExt;
+    let (done, applied) = tokio::sync::oneshot::channel();
+    let w = win.clone();
+    let queued = win.run_on_main_thread(move || {
+        if let Ok(g) = w.gtk_window() {
+            g.set_opacity(value);
+        }
+        let _ = done.send(());
+    });
+    if queued.is_ok() {
+        let _ = applied.await;
+    }
+}
+
+/// Not needed elsewhere yet (see TODO.md).
+#[cfg(not(target_os = "linux"))]
+async fn set_opacity(_win: &tauri::WebviewWindow, _value: f64) {}
 
 /// Where the widget really is, when the reported position may lag behind.
 /// On Linux the position is a cache updated when the window manager confirms

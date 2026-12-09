@@ -31,6 +31,10 @@ tauri-plugin-dialog = "2.9.0"
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 tauri-plugin-notification = "2.8.1"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# Same version as Tauri's; for the widget's window opacity (`widget::fit`).
+gtk = "0.19"
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading"] }
 
