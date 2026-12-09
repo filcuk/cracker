@@ -16,6 +16,7 @@ Open work and things that still need checking. See [AGENTS.md](AGENTS.md#todo) f
   - [ ] add a folder by typed path (with `~`) and by *Browse…*; adding a duplicate is rejected
   - [ ] remove an added folder (its label and hidden flag go too)
   - [ ] change the refresh interval
+  - [ ] *Track usage* / *Track sessions* checkboxes save and survive a restart; with *Track usage* off, refreshes add no rows to `history.sqlite3`
   - [ ] *Keep on top* and *Start at login* checkboxes
 - [ ] **Demo mode:** run `npm run demo` and check both accounts show (first ahead of pace with `out ~HH:MM`, second slightly behind), the session counts, and that *Refresh now* reloads the file. Also check on Windows (`scripts/demo.mjs` uses `shell: true` for `npm`).
 - [ ] **Not-live styling:** check the faded bars/rings and age note (`5 minutes ago`, exact time on hover) look right for a `cached` account (restart within one interval) and a rate-limited one, in full and mini mode.

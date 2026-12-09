@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use chrono::{DateTime, TimeDelta, Utc};
 use rusqlite::{Connection, params};
@@ -37,6 +37,10 @@ pub struct History {
     conn: Mutex<Option<Connection>>,
     /// Days to keep; 0 = forever.
     retention_days: AtomicU32,
+    /// Record figures from the usage endpoint (Settings: *Track usage*).
+    track_usage: AtomicBool,
+    /// Record local Claude Code session data (Settings: *Track sessions*).
+    track_sessions: AtomicBool,
 }
 
 impl History {
@@ -52,13 +56,19 @@ impl History {
         let history = Self {
             conn: Mutex::new(conn),
             retention_days: AtomicU32::new(retention_days),
+            track_usage: AtomicBool::new(true),
+            track_sessions: AtomicBool::new(true),
         };
         history.prune(Utc::now());
         history
     }
 
-    /// Appends one fetch and drops rows past the retention period.
+    /// Appends one fetch and drops rows past the retention period. Does
+    /// nothing while usage tracking is off.
     pub fn record(&self, account: &str, fetched_at: DateTime<Utc>, usage: &Usage) {
+        if !self.track_usage.load(Ordering::Relaxed) {
+            return;
+        }
         let (sp, sr) = columns(usage.session.as_ref());
         let (wp, wr) = columns(usage.week.as_ref());
         self.with_conn("record usage history", |c| {
@@ -77,6 +87,13 @@ impl History {
     pub fn set_retention(&self, days: u32) {
         self.retention_days.store(days, Ordering::Relaxed);
         self.prune(Utc::now());
+    }
+
+    /// Which groups to record, from settings; applied right away. Turning one
+    /// off keeps what was already recorded (retention still prunes it).
+    pub fn set_tracking(&self, usage: bool, sessions: bool) {
+        self.track_usage.store(usage, Ordering::Relaxed);
+        self.track_sessions.store(sessions, Ordering::Relaxed);
     }
 
     fn prune(&self, now: DateTime<Utc>) {
@@ -181,6 +198,19 @@ mod tests {
         h.record("/a", now, &usage(3.0));
         let kept: Vec<_> = rows(dir.path()).into_iter().map(|r| r.2).collect();
         assert_eq!(kept, [Some(2.0), Some(3.0)]);
+    }
+
+    #[test]
+    fn usage_tracking_off_records_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let h = History::open(Some(dir.path().into()), 90);
+        h.set_tracking(false, true);
+        h.record("/a", Utc::now(), &usage(1.0));
+        assert!(rows(dir.path()).is_empty());
+
+        h.set_tracking(true, false);
+        h.record("/a", Utc::now(), &usage(2.0));
+        assert_eq!(rows(dir.path()).len(), 1);
     }
 
     #[test]

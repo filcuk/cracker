@@ -48,6 +48,10 @@ pub struct Settings {
     pub collapse_idle_delay_secs: Option<u64>,
     /// Days of usage history to keep (`history.rs`); 0 = forever.
     pub history_retention_days: u32,
+    /// Record usage endpoint figures, fetch results and plan changes.
+    pub track_usage: bool,
+    /// Record local Claude Code data: transcript token use, session activity.
+    pub track_sessions: bool,
     /// Translucent widget background; off = opaque.
     pub transparent: bool,
 }
@@ -65,6 +69,8 @@ impl Default for Settings {
             auto_mini_delay_secs: 10,
             collapse_idle_delay_secs: Some(0),
             history_retention_days: 90,
+            track_usage: true,
+            track_sessions: true,
             transparent: true,
         }
     }
@@ -210,6 +216,10 @@ fn apply_changes(app: &AppHandle, old: &Settings, new: &Settings) {
         app.state::<crate::history::History>()
             .set_retention(new.history_retention_days);
     }
+    if (old.track_usage, old.track_sessions) != (new.track_usage, new.track_sessions) {
+        app.state::<crate::history::History>()
+            .set_tracking(new.track_usage, new.track_sessions);
+    }
     if old.auto_mini != new.auto_mini {
         crate::widget::cancel_pending(app);
     }
@@ -243,6 +253,10 @@ mod tests {
         assert_eq!(s.auto_mini_delay_secs, 10);
         assert_eq!(s.history_retention_days, 90);
         assert_eq!(s.collapse_idle_delay_secs, Some(0));
+        assert!(
+            s.track_usage && s.track_sessions,
+            "tracking is on by default"
+        );
     }
 
     #[test]
@@ -260,6 +274,8 @@ mod tests {
             auto_mini_delay_secs: 30,
             collapse_idle_delay_secs: None,
             history_retention_days: 0,
+            track_usage: false,
+            track_sessions: false,
             transparent: false,
         };
         write_json(&path, &s).unwrap();
@@ -279,6 +295,8 @@ mod tests {
             auto_mini_delay_secs: 10,
             collapse_idle_delay_secs: Some(0),
             history_retention_days: 90,
+            track_usage: true,
+            track_sessions: true,
             transparent: true,
         }
         .sanitized();

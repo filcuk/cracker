@@ -294,7 +294,25 @@
         />
         <span>days</span>
       </label>
-      <p class="hint">Each refresh is logged locally for future charts. 0 keeps it forever.</p>
+      <p class="hint">Stored locally for future charts. 0 keeps it forever.</p>
+      <label class="check">
+        <input
+          type="checkbox"
+          checked={view.settings.trackUsage}
+          onchange={(e) => save((s) => (s.trackUsage = e.currentTarget.checked))}
+        />
+        Track usage
+      </label>
+      <p class="hint">Limits from each refresh, fetch results and plan changes.</p>
+      <label class="check">
+        <input
+          type="checkbox"
+          checked={view.settings.trackSessions}
+          onchange={(e) => save((s) => (s.trackSessions = e.currentTarget.checked))}
+        />
+        Track sessions
+      </label>
+      <p class="hint">Token use from Claude Code transcripts and session activity.</p>
     </section>
 
     {#if error}<p class="error">{error}</p>{/if}
