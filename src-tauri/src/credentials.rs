@@ -15,6 +15,9 @@ pub struct Credentials {
     pub expires_at: Option<DateTime<Utc>>,
     /// Display name of the plan, e.g. "Pro" or "Max 5x" (see [`plan_label`]).
     pub plan: Option<String>,
+    /// Raw `subscriptionType` and `rateLimitTier` (blank = `None`), for the history.
+    pub subscription_type: Option<String>,
+    pub rate_limit_tier: Option<String>,
 }
 
 impl Credentials {
@@ -30,6 +33,8 @@ impl fmt::Debug for Credentials {
             .field("access_token", &"<redacted>")
             .field("expires_at", &self.expires_at)
             .field("plan", &self.plan)
+            .field("subscription_type", &self.subscription_type)
+            .field("rate_limit_tier", &self.rate_limit_tier)
             .finish()
     }
 }
@@ -80,11 +85,20 @@ pub fn parse(text: &str) -> Result<Credentials, CredentialsError> {
         .and_then(Value::as_i64)
         .and_then(|ms| Utc.timestamp_millis_opt(ms).single());
     let str_field = |key| oauth.get(key).and_then(Value::as_str);
-    let plan = plan_label(str_field("subscriptionType"), str_field("rateLimitTier"));
+    let subscription_type = str_field("subscriptionType");
+    let rate_limit_tier = str_field("rateLimitTier");
+    let plan = plan_label(subscription_type, rate_limit_tier);
+    let raw = |v: Option<&str>| {
+        v.map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(str::to_owned)
+    };
     Ok(Credentials {
         access_token,
         expires_at,
         plan,
+        subscription_type: raw(subscription_type),
+        rate_limit_tier: raw(rate_limit_tier),
     })
 }
 
@@ -160,6 +174,13 @@ mod tests {
             Some("Ultra".into())
         );
         assert_eq!(plan(r#"{"claudeAiOauth":{"accessToken":"t"}}"#), None);
+
+        let c = parse(
+            r#"{"claudeAiOauth":{"accessToken":"t","subscriptionType":"max","rateLimitTier":" "}}"#,
+        )
+        .unwrap();
+        assert_eq!(c.subscription_type.as_deref(), Some("max"));
+        assert_eq!(c.rate_limit_tier, None);
         assert_eq!(
             plan(r#"{"claudeAiOauth":{"accessToken":"t","subscriptionType":" "}}"#),
             None

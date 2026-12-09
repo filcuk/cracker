@@ -4,15 +4,16 @@
 //! tokens. If the database can't be opened, history is skipped (logged) and
 //! the app works as normal. See DESIGN.md ("Usage history").
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::time::Duration;
 
 use chrono::{DateTime, TimeDelta, Utc};
 use rusqlite::{Connection, OptionalExtension, params};
 
-use crate::usage::{Usage, Window};
+use crate::usage::{FetchError, Usage, Window};
 
 pub const FILE: &str = "history.sqlite3";
 /// Stored in `PRAGMA user_version`; bump with a migration when the schema changes.
@@ -35,6 +36,8 @@ const SAME_WINDOW_MS: i64 = 60_000;
 /// - `usage`: session and weekly figures, one row per successful fetch.
 /// - `usage_windows`: other limit windows in the same fetch, one row each.
 /// - `window_peaks`: the highest % a window reached, written once it has reset.
+/// - `fetches`: the outcome of every request to the usage endpoint.
+/// - `plans`: the account's plan, written when it changes.
 const SCHEMA: &str = "
     CREATE TABLE IF NOT EXISTS usage (
         account           TEXT    NOT NULL,
@@ -67,14 +70,95 @@ const SCHEMA: &str = "
     );
     CREATE INDEX IF NOT EXISTS window_peaks_account_time ON window_peaks (account, resets_at);
     CREATE INDEX IF NOT EXISTS window_peaks_time ON window_peaks (resets_at);
+
+    CREATE TABLE IF NOT EXISTS fetches (
+        account          TEXT    NOT NULL,
+        at               INTEGER NOT NULL,
+        outcome          TEXT    NOT NULL,
+        http_status      INTEGER,
+        retry_after_secs INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS fetches_account_time ON fetches (account, at);
+    CREATE INDEX IF NOT EXISTS fetches_time ON fetches (at);
+
+    CREATE TABLE IF NOT EXISTS plans (
+        account           TEXT    NOT NULL,
+        at                INTEGER NOT NULL,
+        subscription_type TEXT,
+        rate_limit_tier   TEXT
+    );
+    CREATE INDEX IF NOT EXISTS plans_account_time ON plans (account, at);
+    CREATE INDEX IF NOT EXISTS plans_time ON plans (at);
 ";
 
-/// Tables and the time column retention prunes them by.
-const PRUNED: [(&str, &str); 3] = [
-    ("usage", "fetched_at"),
-    ("usage_windows", "fetched_at"),
-    ("window_peaks", "resets_at"),
+/// Tables, the time column retention prunes them by, and rows to keep anyway.
+const PRUNED: [(&str, &str, &str); 5] = [
+    ("usage", "fetched_at", ""),
+    ("usage_windows", "fetched_at", ""),
+    ("window_peaks", "resets_at", ""),
+    ("fetches", "at", ""),
+    // Each account's latest plan stays: it's still the current one.
+    (
+        "plans",
+        "at",
+        "AND rowid NOT IN (SELECT MAX(rowid) FROM plans GROUP BY account)",
+    ),
 ];
+
+/// How a request to the usage endpoint went (`fetches.outcome`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FetchOutcome {
+    Ok,
+    /// 429, with the server's Retry-After if given.
+    RateLimited(Option<Duration>),
+    /// 401/403: token rejected.
+    Unauthorized,
+    /// Other HTTP error status.
+    Http(u16),
+    /// Didn't reach the server (DNS, connection, timeout).
+    Network,
+    /// Unreadable response body.
+    Parse,
+    /// Not sent: the token's `expiresAt` has passed.
+    Expired,
+}
+
+impl FetchOutcome {
+    pub fn of(result: &Result<Usage, FetchError>) -> Self {
+        match result {
+            Ok(_) => Self::Ok,
+            Err(FetchError::RateLimited(retry)) => Self::RateLimited(*retry),
+            Err(FetchError::Unauthorized) => Self::Unauthorized,
+            Err(FetchError::Http(code)) => Self::Http(*code),
+            Err(FetchError::Network(_)) => Self::Network,
+            Err(FetchError::Parse) => Self::Parse,
+        }
+    }
+
+    /// `(outcome, http_status, retry_after_secs)` columns.
+    fn columns(self) -> (&'static str, Option<u16>, Option<i64>) {
+        match self {
+            Self::Ok => ("ok", None, None),
+            Self::RateLimited(retry) => (
+                "rate_limited",
+                Some(429),
+                retry.map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX)),
+            ),
+            Self::Unauthorized => ("unauthorized", None, None),
+            Self::Http(code) => ("http", Some(code), None),
+            Self::Network => ("network", None, None),
+            Self::Parse => ("parse", None, None),
+            Self::Expired => ("expired", None, None),
+        }
+    }
+}
+
+/// Raw plan fields from the credentials (`plans` row).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Plan {
+    pub subscription_type: Option<String>,
+    pub rate_limit_tier: Option<String>,
+}
 
 /// The window currently being watched for one account and kind.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -93,6 +177,11 @@ pub struct History {
     track_sessions: AtomicBool,
     /// Per `(account, kind)`; seeded from the database on first use.
     windows: Mutex<HashMap<(String, String), OpenWindow>>,
+    /// Accounts whose last recorded outcome was `Expired`, so an expired
+    /// login is written once rather than every pass.
+    expired: Mutex<HashSet<String>>,
+    /// Last recorded plan per account; seeded from the database on first use.
+    plans: Mutex<HashMap<String, Plan>>,
 }
 
 impl History {
@@ -111,6 +200,8 @@ impl History {
             track_usage: AtomicBool::new(true),
             track_sessions: AtomicBool::new(true),
             windows: Mutex::new(HashMap::new()),
+            expired: Mutex::new(HashSet::new()),
+            plans: Mutex::new(HashMap::new()),
         };
         history.prune(Utc::now());
         history
@@ -202,6 +293,67 @@ impl History {
         Ok(())
     }
 
+    /// Appends the outcome of one request (or of a skipped one, `Expired`:
+    /// only when the previous outcome wasn't). Usage tracking only.
+    pub fn record_fetch(&self, account: &str, at: DateTime<Utc>, outcome: FetchOutcome) {
+        if !self.track_usage.load(Ordering::Relaxed) {
+            return;
+        }
+        let mut expired = self.expired.lock().unwrap();
+        let repeat = if outcome == FetchOutcome::Expired {
+            !expired.insert(account.to_owned())
+        } else {
+            expired.remove(account);
+            false
+        };
+        if repeat {
+            return;
+        }
+        let (name, status, retry) = outcome.columns();
+        self.with_conn("record fetch outcome", |c| {
+            c.execute(
+                "INSERT INTO fetches (account, at, outcome, http_status, retry_after_secs)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![account, at.timestamp_millis(), name, status, retry],
+            )
+            .map(drop)
+        });
+    }
+
+    /// Appends the account's plan if it differs from the last one recorded
+    /// (also across restarts). Usage tracking only.
+    pub fn record_plan(&self, account: &str, at: DateTime<Utc>, plan: &Plan) {
+        if !self.track_usage.load(Ordering::Relaxed) {
+            return;
+        }
+        let mut plans = self.plans.lock().unwrap();
+        if plans.get(account) == Some(plan) {
+            return;
+        }
+        self.with_conn("record plan", |c| {
+            if !plans.contains_key(account)
+                && let Some(last) = last_plan(c, account)?
+            {
+                plans.insert(account.to_owned(), last);
+                if plans.get(account) == Some(plan) {
+                    return Ok(());
+                }
+            }
+            c.execute(
+                "INSERT INTO plans (account, at, subscription_type, rate_limit_tier)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![
+                    account,
+                    at.timestamp_millis(),
+                    plan.subscription_type,
+                    plan.rate_limit_tier
+                ],
+            )?;
+            plans.insert(account.to_owned(), plan.clone());
+            Ok(())
+        });
+    }
+
     /// New retention from settings; applied right away.
     pub fn set_retention(&self, days: u32) {
         self.retention_days.store(days, Ordering::Relaxed);
@@ -224,9 +376,9 @@ impl History {
             return;
         };
         self.with_conn("prune usage history", |c| {
-            for (table, column) in PRUNED {
+            for (table, column, keep) in PRUNED {
                 c.execute(
-                    &format!("DELETE FROM {table} WHERE {column} < ?1"),
+                    &format!("DELETE FROM {table} WHERE {column} < ?1 {keep}"),
                     params![cutoff.timestamp_millis()],
                 )?;
             }
@@ -286,6 +438,21 @@ fn last_window(c: &Connection, account: &str, kind: &str) -> rusqlite::Result<Op
         resets_at: last,
         peak,
     }))
+}
+
+fn last_plan(c: &Connection, account: &str) -> rusqlite::Result<Option<Plan>> {
+    c.query_row(
+        "SELECT subscription_type, rate_limit_tier FROM plans
+         WHERE account = ?1 ORDER BY at DESC, rowid DESC LIMIT 1",
+        params![account],
+        |r| {
+            Ok(Plan {
+                subscription_type: r.get(0)?,
+                rate_limit_tier: r.get(1)?,
+            })
+        },
+    )
+    .optional()
 }
 
 fn open_db(path: &std::path::Path) -> Result<Connection, Box<dyn std::error::Error>> {
@@ -513,6 +680,117 @@ mod tests {
             )
             .unwrap();
         assert_eq!(tables, 2);
+    }
+
+    fn fetches(dir: &std::path::Path) -> Vec<(String, Option<u16>, Option<i64>)> {
+        let conn = Connection::open(dir.join(FILE)).unwrap();
+        let mut stmt = conn
+            .prepare("SELECT outcome, http_status, retry_after_secs FROM fetches ORDER BY rowid")
+            .unwrap();
+        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    }
+
+    fn plans(dir: &std::path::Path) -> Vec<(String, Option<String>, Option<String>)> {
+        let conn = Connection::open(dir.join(FILE)).unwrap();
+        let mut stmt = conn
+            .prepare("SELECT account, subscription_type, rate_limit_tier FROM plans ORDER BY rowid")
+            .unwrap();
+        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    }
+
+    fn plan(sub: &str, tier: Option<&str>) -> Plan {
+        Plan {
+            subscription_type: Some(sub.into()),
+            rate_limit_tier: tier.map(Into::into),
+        }
+    }
+
+    #[test]
+    fn maps_fetch_results_to_outcomes() {
+        let of = |e| FetchOutcome::of(&Err(e)).columns();
+        let ra = Duration::from_secs(30);
+        assert_eq!(FetchOutcome::of(&Ok(Usage::default())).columns().0, "ok");
+        assert_eq!(
+            of(FetchError::RateLimited(Some(ra))),
+            ("rate_limited", Some(429), Some(30))
+        );
+        assert_eq!(of(FetchError::RateLimited(None)).2, None);
+        assert_eq!(of(FetchError::Unauthorized).0, "unauthorized");
+        assert_eq!(of(FetchError::Http(503)), ("http", Some(503), None));
+        assert_eq!(of(FetchError::Network("x".into())).0, "network");
+        assert_eq!(of(FetchError::Parse).0, "parse");
+    }
+
+    #[test]
+    fn records_fetches_and_an_expired_login_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let h = History::open(Some(dir.path().into()), 90);
+        let now = Utc::now();
+        h.record_fetch("/a", now, FetchOutcome::Ok);
+        h.record_fetch("/a", now, FetchOutcome::Expired);
+        h.record_fetch("/a", now, FetchOutcome::Expired);
+        h.record_fetch("/b", now, FetchOutcome::Expired);
+        h.record_fetch("/a", now, FetchOutcome::Http(500));
+        h.record_fetch("/a", now, FetchOutcome::Expired);
+        let names: Vec<_> = fetches(dir.path()).into_iter().map(|f| f.0).collect();
+        assert_eq!(names, ["ok", "expired", "expired", "http", "expired"]);
+
+        h.set_tracking(false, true);
+        h.record_fetch("/a", now, FetchOutcome::Ok);
+        assert_eq!(fetches(dir.path()).len(), 5);
+    }
+
+    #[test]
+    fn records_plan_changes_only_across_reopen() {
+        let dir = tempfile::tempdir().unwrap();
+        let now = Utc::now();
+        let h = History::open(Some(dir.path().into()), 90);
+        h.record_plan("/a", now, &plan("pro", None));
+        h.record_plan("/a", now, &plan("pro", None));
+        h.record_plan("/b", now, &plan("pro", None));
+        drop(h);
+
+        let h = History::open(Some(dir.path().into()), 90);
+        h.record_plan("/a", now, &plan("pro", None));
+        h.record_plan("/a", now, &plan("max", Some("default_claude_max_5x")));
+        h.record_plan("/a", now, &plan("max", Some("default_claude_max_5x")));
+        assert_eq!(
+            plans(dir.path()),
+            [
+                ("/a".into(), Some("pro".into()), None),
+                ("/b".into(), Some("pro".into()), None),
+                (
+                    "/a".into(),
+                    Some("max".into()),
+                    Some("default_claude_max_5x".into())
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn pruning_keeps_each_accounts_latest_plan() {
+        let dir = tempfile::tempdir().unwrap();
+        let now = Utc::now();
+        let old = now - TimeDelta::days(400);
+        let h = History::open(Some(dir.path().into()), 0);
+        h.record_plan("/a", old, &plan("pro", None));
+        h.record_plan("/a", old, &plan("max", None));
+        h.record_plan("/b", old, &plan("pro", None));
+        h.set_retention(90);
+        assert_eq!(
+            plans(dir.path()),
+            [
+                ("/a".into(), Some("max".into()), None),
+                ("/b".into(), Some("pro".into()), None),
+            ]
+        );
     }
 
     #[test]

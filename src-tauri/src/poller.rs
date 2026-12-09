@@ -15,7 +15,7 @@ use tokio::sync::Notify;
 use crate::accounts::{self, Account, AccountOptions, Source};
 use crate::cache::{self, Cache, CachedAccount};
 use crate::credentials::{self, CredentialsError};
-use crate::history::History;
+use crate::history::{FetchOutcome, History, Plan};
 use crate::sessions::{self, SessionCounts};
 use crate::usage::{self, FetchError, Usage};
 
@@ -245,8 +245,9 @@ pub async fn run(poller: Arc<Poller>, app: AppHandle) {
         *poller.next_due.lock().unwrap() = None;
         let config = poller.config.lock().unwrap().clone();
         let started = Utc::now();
-        let mut snapshot = poll_once(&poller, &client, &config, &mut backoffs, forced).await;
-        record_history(&app.state::<History>(), &snapshot, started);
+        let (mut snapshot, passes) =
+            poll_once(&poller, &client, &config, &mut backoffs, forced).await;
+        record_history(&app.state::<History>(), &snapshot, started, &passes);
         snapshot.next_fetch = next_fetch(backoffs.values(), config.interval);
         poller.snapshot.lock().unwrap().next_fetch = snapshot.next_fetch.clone();
         publish(&app, &snapshot);
@@ -268,8 +269,32 @@ pub async fn run(poller: Arc<Poller>, app: AppHandle) {
     }
 }
 
-/// Appends the figures fetched in this pass (since `started`) to the history.
-fn record_history(history: &History, snapshot: &Snapshot, started: DateTime<Utc>) {
+/// What one poll pass learned about an account, for the history.
+#[derive(Debug, Default)]
+struct AccountPass {
+    id: String,
+    /// Outcome of the request made (or skipped as expired) in this pass.
+    fetch: Option<(DateTime<Utc>, FetchOutcome)>,
+    /// Plan from the credentials, read every pass.
+    plan: Option<Plan>,
+}
+
+/// Appends the figures fetched in this pass (since `started`), the outcome
+/// of each request and any plan change to the history.
+fn record_history(
+    history: &History,
+    snapshot: &Snapshot,
+    started: DateTime<Utc>,
+    passes: &[AccountPass],
+) {
+    for p in passes {
+        if let Some((at, outcome)) = p.fetch {
+            history.record_fetch(&p.id, at, outcome);
+        }
+        if let Some(plan) = &p.plan {
+            history.record_plan(&p.id, started, plan);
+        }
+    }
     for a in &snapshot.accounts {
         if a.status == Status::Ok
             && let (Some(at), Some(usage)) = (a.updated_at, &a.usage)
@@ -424,10 +449,10 @@ async fn poll_once(
     config: &PollConfig,
     backoffs: &mut HashMap<String, Backoff>,
     forced: bool,
-) -> Snapshot {
+) -> (Snapshot, Vec<AccountPass>) {
     let Some(home) = dirs::home_dir() else {
         log::error!("no home directory; can't find Claude config folders");
-        return Snapshot::default();
+        return (Snapshot::default(), Vec::new());
     };
     let env_dir = std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from);
     let accounts: Vec<Account> = accounts::resolve(&home, env_dir.as_deref(), &config.accounts)
@@ -443,10 +468,27 @@ async fn poll_once(
         .collect();
 
     let mut out = Vec::with_capacity(accounts.len());
+    let mut passes = Vec::with_capacity(accounts.len());
     for account in &accounts {
         let prev = previous.remove(&account.id);
         let backoff = backoffs.entry(account.id.clone()).or_default();
-        out.push(poll_account(account, prev, backoff, client, config.interval, forced).await);
+        let mut pass = AccountPass {
+            id: account.id.clone(),
+            ..AccountPass::default()
+        };
+        out.push(
+            poll_account(
+                account,
+                prev,
+                backoff,
+                client,
+                config.interval,
+                forced,
+                &mut pass,
+            )
+            .await,
+        );
+        passes.push(pass);
     }
     backoffs.retain(|id, _| accounts.iter().any(|a| &a.id == id));
 
@@ -456,7 +498,7 @@ async fn poll_once(
         next_fetch: None,
     };
     *poller.snapshot.lock().unwrap() = snapshot.clone();
-    snapshot
+    (snapshot, passes)
 }
 
 async fn poll_account(
@@ -466,6 +508,7 @@ async fn poll_account(
     client: &reqwest::Client,
     interval: Duration,
     forced: bool,
+    pass: &mut AccountPass,
 ) -> AccountUsage {
     let mut entry = prev.unwrap_or_else(|| AccountUsage {
         id: account.id.clone(),
@@ -487,6 +530,10 @@ async fn poll_account(
     // account isn't due for a fetch. The token is only used if it is.
     let creds = credentials::read(&account.dir);
     entry.plan = creds.as_ref().ok().and_then(|c| c.plan.clone());
+    pass.plan = creds.as_ref().ok().map(|c| Plan {
+        subscription_type: c.subscription_type.clone(),
+        rate_limit_tier: c.rate_limit_tier.clone(),
+    });
 
     // Slack: the poll timer can fire a moment before the due time.
     if !forced
@@ -512,6 +559,7 @@ async fn poll_account(
         }
     };
     if creds.is_expired(Utc::now()) {
+        pass.fetch = Some((Utc::now(), FetchOutcome::Expired));
         entry.status = Status::Stale;
         entry.message = Some("Login expired; open Claude Code to refresh".into());
         return entry;
@@ -519,6 +567,7 @@ async fn poll_account(
 
     let result = usage::fetch(client, &creds.access_token).await;
     backoff.fetched_at = Some(Utc::now());
+    pass.fetch = backoff.fetched_at.map(|at| (at, FetchOutcome::of(&result)));
     match result {
         Ok(u) => {
             log::info!(
