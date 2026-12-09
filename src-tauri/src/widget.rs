@@ -34,14 +34,11 @@ pub struct WidgetState {
     /// Whether any Claude Code session was working at the last snapshot
     /// (`None` before the first one), for auto-minimise.
     sessions: Mutex<Option<bool>>,
-    /// Bumped on every session change and pause; a delayed minimise only
-    /// runs if it's still current.
-    auto_mini_gen: AtomicU64,
     /// The pointer is over the widget (reported by the frontend); pauses the
     /// auto-minimise countdown.
     hovered: AtomicBool,
     /// The pending auto-minimise, running or paused.
-    countdown: Mutex<Option<Countdown>>,
+    countdown: Mutex<CountdownSlot>,
     /// Content size (logical px) at the last fit, for keeping the anchor
     /// point in place on the next one.
     content: Mutex<Option<(f64, f64)>>,
@@ -99,6 +96,58 @@ impl Countdown {
     }
 }
 
+/// The pending auto-minimise and its timer generation, behind one lock so
+/// starting, pausing, cancelling and the timer firing can't interleave.
+#[derive(Debug, Default)]
+struct CountdownSlot {
+    /// Bumped whenever the running timer is stopped (cancel, pause, a new
+    /// countdown); a timer only acts if its generation is still current.
+    generation: u64,
+    current: Option<Countdown>,
+}
+
+impl CountdownSlot {
+    /// Replace any countdown with a new, paused one.
+    fn start(&mut self, delay: Duration) -> Option<Pending> {
+        self.generation += 1;
+        let c = Countdown::new(delay);
+        self.current = Some(c);
+        c.pending()
+    }
+
+    fn cancel(&mut self) {
+        self.generation += 1;
+        self.current = None;
+    }
+
+    /// Run the countdown from `now`: the timer's generation and how long to
+    /// wait, and what to show. `None` if there's nothing to run.
+    fn resume(&mut self, now: Instant) -> Option<(u64, Duration, Option<Pending>)> {
+        let c = self.current.as_mut()?;
+        self.generation += 1; // any older timer stops
+        c.resume(now);
+        Some((self.generation, c.left, c.pending()))
+    }
+
+    /// Stop the timer, keeping the time left; what to show.
+    fn pause(&mut self, now: Instant) -> Option<Option<Pending>> {
+        let c = self.current.as_mut()?;
+        self.generation += 1;
+        c.pause(now);
+        Some(c.pending())
+    }
+
+    /// The timer of generation `id` ran out: true (and the countdown is
+    /// done) if it's still the current one.
+    fn fire(&mut self, id: u64) -> bool {
+        if self.generation != id || self.current.is_none() {
+            return false;
+        }
+        self.current = None;
+        true
+    }
+}
+
 impl Default for WidgetState {
     fn default() -> Self {
         Self {
@@ -107,9 +156,8 @@ impl Default for WidgetState {
             visible: AtomicBool::new(true), // the window starts visible
             moves: AtomicU64::new(0),
             sessions: Mutex::new(None),
-            auto_mini_gen: AtomicU64::new(0),
             hovered: AtomicBool::new(false),
-            countdown: Mutex::new(None),
+            countdown: Mutex::new(CountdownSlot::default()),
             content: Mutex::new(None),
             trail: Mutex::new(Trail::default()),
         }
@@ -164,19 +212,16 @@ pub fn apply_mini_mode(app: &AppHandle, on: bool) {
 }
 
 /// User choice of auto-minimise level (widget wand and its menu): persisted
-/// via settings. Choosing [`AutoMode::Mini`] applies it right away if
-/// sessions have been counted; either way any countdown is cancelled.
+/// via settings, which apply [`AutoMode::Mini`] right away and cancel any
+/// countdown (`settings::update`).
 pub fn set_auto_mode(app: &AppHandle, mode: AutoMode) {
-    cancel_pending(app);
-    let busy = *app.state::<WidgetState>().sessions.lock().unwrap();
-    crate::settings::update(app, |s| {
-        s.auto_mode = mode;
-        if mode == AutoMode::Mini
-            && let Some(busy) = busy
-        {
-            s.mini_mode = !busy;
-        }
-    });
+    crate::settings::update(app, |s| s.auto_mode = mode);
+}
+
+/// Whether any session was working at the last snapshot (`None` before the
+/// first one).
+pub fn sessions_busy(app: &AppHandle) -> Option<bool> {
+    *app.state::<WidgetState>().sessions.lock().unwrap()
 }
 
 /// A new snapshot: with [`AutoMode::Mini`], go mini when no session is working
@@ -193,7 +238,7 @@ pub fn on_sessions(app: &AppHandle, busy: bool) {
         return;
     };
     cancel_pending(app);
-    let settings = app.state::<crate::settings::SettingsStore>().get();
+    let settings = app.state::<SettingsStore>().get();
     if settings.auto_mode != AutoMode::Mini || settings.mini_mode == mini {
         return;
     }
@@ -205,10 +250,9 @@ pub fn on_sessions(app: &AppHandle, busy: bool) {
         set_mini_mode(app, mini);
         return;
     }
-    let countdown = Countdown::new(delay);
-    *state.countdown.lock().unwrap() = Some(countdown);
+    let pending = state.countdown.lock().unwrap().start(delay);
     if state.hovered.load(Ordering::Relaxed) {
-        emit_pending(app, countdown.pending());
+        emit_pending(app, pending);
     } else {
         run_countdown(app);
     }
@@ -217,27 +261,30 @@ pub fn on_sessions(app: &AppHandle, busy: bool) {
 /// Start or resume the pending countdown; minimise when it runs out.
 fn run_countdown(app: &AppHandle) {
     let state = app.state::<WidgetState>();
-    let id = state.auto_mini_gen.load(Ordering::Relaxed);
-    let (left, pending) = {
-        let mut countdown = state.countdown.lock().unwrap();
-        let Some(c) = countdown.as_mut() else {
+    let started = {
+        let mut slot = state.countdown.lock().unwrap();
+        // Checked under the lock: a hover that arrived meanwhile keeps it paused.
+        if state.hovered.load(Ordering::Relaxed) {
             return;
-        };
-        c.resume(Instant::now());
-        (c.left, c.pending())
+        }
+        slot.resume(Instant::now())
+    };
+    let Some((id, left, pending)) = started else {
+        return;
     };
     emit_pending(app, pending);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(left).await;
         let state = app.state::<WidgetState>();
-        if state.auto_mini_gen.load(Ordering::Relaxed) != id {
+        if !state.countdown.lock().unwrap().fire(id) {
             return;
         }
-        state.countdown.lock().unwrap().take();
         emit_pending(&app, None);
-        let settings = app.state::<crate::settings::SettingsStore>().get();
-        if settings.auto_mode == AutoMode::Mini && !settings.mini_mode {
+        // A session may have started as the timer ran out.
+        let idle = *state.sessions.lock().unwrap() == Some(false);
+        let settings = app.state::<SettingsStore>().get();
+        if idle && settings.auto_mode == AutoMode::Mini && !settings.mini_mode {
             set_mini_mode(&app, true);
         }
     });
@@ -251,17 +298,11 @@ pub fn set_hovered(app: &AppHandle, on: bool) {
         return;
     }
     if on {
-        let pending = {
-            let mut countdown = state.countdown.lock().unwrap();
-            let Some(c) = countdown.as_mut() else {
-                return;
-            };
-            // Stops the running timer; `run_countdown` starts a new one.
-            state.auto_mini_gen.fetch_add(1, Ordering::Relaxed);
-            c.pause(Instant::now());
-            c.pending()
-        };
-        emit_pending(app, pending);
+        // Stops the running timer; `run_countdown` starts a new one.
+        let paused = state.countdown.lock().unwrap().pause(Instant::now());
+        if let Some(pending) = paused {
+            emit_pending(app, pending);
+        }
     } else {
         run_countdown(app);
     }
@@ -269,9 +310,11 @@ pub fn set_hovered(app: &AppHandle, on: bool) {
 
 /// Cancels a pending auto-minimise (if any).
 pub fn cancel_pending(app: &AppHandle) {
-    let state = app.state::<WidgetState>();
-    state.auto_mini_gen.fetch_add(1, Ordering::Relaxed);
-    state.countdown.lock().unwrap().take();
+    app.state::<WidgetState>()
+        .countdown
+        .lock()
+        .unwrap()
+        .cancel();
     emit_pending(app, None);
 }
 
@@ -473,6 +516,21 @@ pub async fn fit(app: &AppHandle, fit: Fit) -> tauri::Result<()> {
     if target.is_some() {
         set_opacity(&win, 0.0).await;
     }
+    let result = resize_and_move(&win, fit, scale, target).await;
+    if target.is_some() {
+        // Even after an error: a widget left at opacity 0 would be invisible.
+        set_opacity(&win, 1.0).await;
+    }
+    result
+}
+
+/// The resize (and move, to `target`) part of [`fit`].
+async fn resize_and_move(
+    win: &tauri::WebviewWindow,
+    fit: Fit,
+    scale: f64,
+    target: Option<(i32, i32)>,
+) -> tauri::Result<()> {
     let size = LogicalSize::new(fit.width.ceil(), fit.height.ceil());
     win.set_min_size(None::<Size>)?;
     win.set_max_size(None::<Size>)?;
@@ -496,7 +554,6 @@ pub async fn fit(app: &AppHandle, fit: Fit) -> tauri::Result<()> {
         }
         // A few frames for the webview to paint at the new size.
         tokio::time::sleep(REPAINT_WAIT).await;
-        set_opacity(&win, 1.0).await;
     }
     Ok(())
 }
@@ -775,5 +832,29 @@ mod tests {
         c.pause(t0 + secs(99));
         assert_eq!(c.left, Duration::ZERO);
         assert_eq!(Countdown::new(Duration::ZERO).pending(), None);
+    }
+
+    #[test]
+    fn countdown_slot_stops_stale_timers() {
+        let t0 = Instant::now();
+        let secs = Duration::from_secs;
+        let mut slot = CountdownSlot::default();
+        assert!(slot.resume(t0).is_none(), "nothing to run");
+        assert!(slot.start(secs(10)).unwrap().paused);
+        let (first, left, _) = slot.resume(t0).unwrap();
+        assert_eq!(left, secs(10));
+        // Hover: the running timer is stale; leaving starts a new one.
+        slot.pause(t0 + secs(4)).unwrap();
+        let (second, left, _) = slot.resume(t0 + secs(9)).unwrap();
+        assert_eq!(left, secs(6));
+        assert!(!slot.fire(first));
+        assert!(slot.fire(second));
+        assert!(!slot.fire(second), "fires once");
+        // Cancelled: the timer does nothing.
+        slot.start(secs(10));
+        let (third, _, _) = slot.resume(t0).unwrap();
+        slot.cancel();
+        assert!(!slot.fire(third));
+        assert!(slot.pause(t0).is_none());
     }
 }

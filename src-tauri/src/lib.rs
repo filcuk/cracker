@@ -138,7 +138,7 @@ pub fn run() {
             settings_ui::save_settings,
             settings_ui::set_autostart,
             settings_ui::pick_folder,
-            settings_ui::expand_path,
+            settings_ui::check_new_folder,
             notify::test_notification,
             notify::read_custom_sound,
             settings_ui::pick_sound_file,

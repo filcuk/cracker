@@ -196,8 +196,11 @@ export interface SettingsView {
 export const openSettings = () => invoke<void>("open_settings");
 export const getSettings = () => invoke<Settings>("get_settings");
 export const getSettingsView = () => invoke<SettingsView>("get_settings_view");
-export const saveSettings = (settings: Settings) =>
-  invoke<SettingsView>("save_settings", { settings });
+/** Save an edit: `settings` is a copy of `base` with the change. Rust applies
+ *  only the fields that differ, so changes made meanwhile (widget, tray,
+ *  auto-minimise) aren't reverted. */
+export const saveSettings = (base: Settings, settings: Settings) =>
+  invoke<SettingsView>("save_settings", { base, settings });
 export const setAutostart = (enabled: boolean) =>
   invoke<SettingsView>("set_autostart", { enabled });
 export const pickFolder = () => invoke<string | null>("pick_folder");
@@ -213,7 +216,9 @@ export const onPlaySound = (cb: (s: SoundSettings) => void): Promise<UnlistenFn>
 /** Sends a test message with the saved settings; rejects with the error text. */
 export const testNotification = (channel: Exclude<Channel, "sound">) =>
   invoke<void>("test_notification", { channel });
-export const expandPath = (path: string) => invoke<string>("expand_path", { path });
+/** A folder to add with `~` expanded; rejects with the reason if it's empty
+ *  or already listed (also under another spelling, e.g. a symlink). */
+export const checkNewFolder = (path: string) => invoke<string>("check_new_folder", { path });
 
 export const onSettingsChanged = (cb: (s: Settings) => void): Promise<UnlistenFn> =>
   listen<Settings>("settings-changed", (e) => cb(e.payload));

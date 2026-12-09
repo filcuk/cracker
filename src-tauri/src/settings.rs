@@ -196,6 +196,9 @@ impl Settings {
 pub struct SettingsStore {
     path: Option<PathBuf>,
     current: Mutex<Settings>,
+    /// Held through a whole [`update`], so concurrent ones (commands, tray,
+    /// auto-minimise) can't lose each other's changes.
+    updating: Mutex<()>,
 }
 
 impl SettingsStore {
@@ -206,6 +209,7 @@ impl SettingsStore {
         Self {
             path,
             current: Mutex::new(settings),
+            updating: Mutex::new(()),
         }
     }
 
@@ -213,28 +217,61 @@ impl SettingsStore {
         self.current.lock().unwrap().clone()
     }
 
-    /// Replace and save; returns the previous settings.
-    fn replace(&self, new: Settings) -> Settings {
-        let old = std::mem::replace(&mut *self.current.lock().unwrap(), new.clone());
+    /// Replace and save.
+    fn replace(&self, new: Settings) {
+        *self.current.lock().unwrap() = new.clone();
         if let Some(path) = &self.path
             && let Err(e) = write_json(path, &new)
         {
             log::warn!("failed to save settings to {}: {e}", path.display());
         }
-        old
     }
 }
 
+/// Missing file: defaults. Invalid file: defaults too, after moving it to
+/// `settings.json.bad`, so the next save doesn't overwrite the user's folders,
+/// labels and notification setup without a trace.
 fn read(path: &Path) -> Settings {
-    match std::fs::read_to_string(path) {
-        Ok(text) => serde_json::from_str::<Settings>(&text)
-            .map(Settings::sanitized)
-            .unwrap_or_else(|e| {
-                log::warn!("ignoring invalid settings file {}: {e}", path.display());
-                Settings::default()
-            }),
-        Err(_) => Settings::default(),
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Settings::default();
+    };
+    match serde_json::from_str::<Settings>(&text) {
+        Ok(s) => s.sanitized(),
+        Err(e) => {
+            let bad = path.with_extension("json.bad");
+            log::warn!(
+                "invalid settings file {} ({e}); moved to {} and using defaults",
+                path.display(),
+                bad.display()
+            );
+            if let Err(e) = std::fs::rename(path, &bad) {
+                log::warn!("failed to move the invalid settings file: {e}");
+            }
+            Settings::default()
+        }
     }
+}
+
+/// The settings the user edited (`edited`, from a copy of `base`) applied to
+/// `current`: only top-level fields that differ between `base` and
+/// `edited` are taken, so changes made meanwhile elsewhere (the widget's
+/// buttons, the tray, auto-minimise) aren't reverted by a stale copy.
+pub fn merge_edits(current: &Settings, base: &Settings, edited: &Settings) -> Settings {
+    let to_map = |s: &Settings| match serde_json::to_value(s) {
+        Ok(serde_json::Value::Object(m)) => m,
+        _ => serde_json::Map::new(),
+    };
+    let (base, edited) = (to_map(base), to_map(edited));
+    let mut merged = to_map(current);
+    for (key, value) in edited {
+        if base.get(&key) != Some(&value) {
+            merged.insert(key, value);
+        }
+    }
+    serde_json::from_value(serde_json::Value::Object(merged)).unwrap_or_else(|e| {
+        log::warn!("failed to merge settings edits: {e}");
+        current.clone()
+    })
 }
 
 /// Write JSON via a temp file + rename so a crash can't leave a half-written file.
@@ -253,13 +290,27 @@ pub(crate) fn write_json<T: Serialize>(path: &Path, value: &T) -> std::io::Resul
 }
 
 /// Change settings: sanitise, save, apply what changed, notify windows.
+/// Updates run one at a time (see `SettingsStore::updating`).
 pub fn update(app: &AppHandle, change: impl FnOnce(&mut Settings)) -> Settings {
     let store = app.state::<SettingsStore>();
-    let mut new = store.get();
-    change(&mut new);
-    let new = new.sanitized();
-    let old = store.replace(new.clone());
-    apply_changes(app, &old, &new);
+    let new = {
+        let _updating = store.updating.lock().unwrap();
+        let old = store.get();
+        let mut new = old.clone();
+        change(&mut new);
+        // Choosing auto-minimise (wand, menu or Settings) applies it right
+        // away, once sessions have been counted.
+        if new.auto_mode == AutoMode::Mini
+            && old.auto_mode != AutoMode::Mini
+            && let Some(busy) = crate::widget::sessions_busy(app)
+        {
+            new.mini_mode = !busy;
+        }
+        let new = new.sanitized();
+        store.replace(new.clone());
+        apply_changes(app, &old, &new);
+        new
+    };
     if let Err(e) = app.emit(EVENT, &new) {
         log::warn!("failed to emit {EVENT}: {e}");
     }
@@ -272,9 +323,12 @@ fn apply_changes(app: &AppHandle, old: &Settings, new: &Settings) {
     if old.always_on_top != new.always_on_top {
         crate::widget::apply_always_on_top(app, new.always_on_top);
     }
-    if old.mini_mode != new.mini_mode {
-        // Any mode change, by hand or automatic, overrides a pending auto-minimise.
+    // Any mode or level change, by hand or automatic, overrides a pending
+    // auto-minimise.
+    if old.mini_mode != new.mini_mode || old.auto_mode != new.auto_mode {
         crate::widget::cancel_pending(app);
+    }
+    if old.mini_mode != new.mini_mode {
         crate::widget::apply_mini_mode(app, new.mini_mode);
     }
     if old.history_retention_days != new.history_retention_days {
@@ -284,9 +338,6 @@ fn apply_changes(app: &AppHandle, old: &Settings, new: &Settings) {
     if (old.track_usage, old.track_sessions) != (new.track_usage, new.track_sessions) {
         app.state::<crate::history::History>()
             .set_tracking(new.track_usage, new.track_sessions);
-    }
-    if old.auto_mode != new.auto_mode {
-        crate::widget::cancel_pending(app);
     }
     let config = new.poll_config();
     if old.poll_config() != config {
@@ -446,5 +497,39 @@ mod tests {
             AutoMode::Collapse
         );
         assert_eq!(parse(r#"{"autoMode": "bogus"}"#).auto_mode, AutoMode::Off);
+    }
+
+    #[test]
+    fn merge_keeps_changes_made_meanwhile() {
+        let base = Settings::default();
+        // The page edits a label; meanwhile the widget switched to mini.
+        let mut edited = base.clone();
+        edited.labels.insert("/a".into(), "Work".into());
+        let current = Settings {
+            mini_mode: true,
+            ..base.clone()
+        };
+        let merged = merge_edits(&current, &base, &edited);
+        assert!(merged.mini_mode, "not reverted");
+        assert_eq!(merged.labels["/a"], "Work");
+        // A field the page did change wins.
+        let edited = Settings {
+            mini_mode: false,
+            always_on_top: true,
+            ..base.clone()
+        };
+        let merged = merge_edits(&current, &base, &edited);
+        assert!(merged.always_on_top && merged.mini_mode);
+    }
+
+    #[test]
+    fn invalid_file_is_kept_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE);
+        std::fs::write(&path, r#"{"pollIntervalSecs": "soon"}"#).unwrap();
+        assert_eq!(read(&path), Settings::default());
+        assert!(!path.exists());
+        let bad = std::fs::read_to_string(dir.path().join("settings.json.bad")).unwrap();
+        assert!(bad.contains("soon"));
     }
 }

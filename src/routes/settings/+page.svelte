@@ -2,7 +2,7 @@
   // Settings window. Every change is saved immediately (no Save button).
   import { onMount } from "svelte";
   import {
-    expandPath,
+    checkNewFolder,
     getSettingsView,
     onSettingsChanged,
     pickFolder,
@@ -134,16 +134,24 @@
     await pickSoundFile();
   }
 
-  async function save(change: (s: Settings) => void) {
-    if (!view) return;
-    const next: Settings = structuredClone($state.snapshot(view.settings));
-    change(next);
-    try {
-      view = await saveSettings(next);
-      error = "";
-    } catch (e) {
-      error = `Couldn't save settings: ${e}`;
-    }
+  /** Saves run one after another, each from the view the previous one
+   *  returned, so quick edits (a label, then a checkbox) don't undo each
+   *  other. Rust only applies what the edit changed (`saveSettings`). */
+  let saving: Promise<void> = Promise.resolve();
+  function save(change: (s: Settings) => void): Promise<void> {
+    saving = saving.then(async () => {
+      if (!view) return;
+      const base: Settings = $state.snapshot(view.settings);
+      const next: Settings = structuredClone(base);
+      change(next);
+      try {
+        view = await saveSettings(base, next);
+        error = "";
+      } catch (e) {
+        error = `Couldn't save settings: ${e}`;
+      }
+    });
+    return saving;
   }
 
   function setLabel(account: AccountInfo, label: string) {
@@ -179,9 +187,11 @@
   async function add() {
     addError = "";
     if (!view || !newPath.trim()) return;
-    const path = await expandPath(newPath);
-    if (view.accounts.some((a) => a.id === path) || view.settings.manualDirs.includes(path)) {
-      addError = "That folder is already listed.";
+    let path: string;
+    try {
+      path = await checkNewFolder(newPath);
+    } catch (e) {
+      addError = String(e);
       return;
     }
     await save((s) => s.manualDirs.push(path));

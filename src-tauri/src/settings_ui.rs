@@ -1,6 +1,6 @@
 //! Settings window and the commands it uses.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
@@ -57,26 +57,28 @@ pub struct SettingsView {
     autostart: bool,
 }
 
+/// Every listed account, hidden ones included.
+fn all_accounts(settings: &Settings) -> Vec<accounts::Account> {
+    let Some(home) = dirs::home_dir() else {
+        return Vec::new();
+    };
+    let env_dir = std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from);
+    accounts::resolve(&home, env_dir.as_deref(), &settings.poll_config().accounts)
+}
+
 fn view(app: &AppHandle) -> SettingsView {
     let settings = app.state::<SettingsStore>().get();
-    let accounts = match dirs::home_dir() {
-        Some(home) => {
-            let env_dir = std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from);
-            let opts = settings.poll_config().accounts;
-            accounts::resolve(&home, env_dir.as_deref(), &opts)
-                .into_iter()
-                .map(|a| AccountInfo {
-                    logged_in: a.dir.join(CREDENTIALS_FILE).is_file(),
-                    id: a.id,
-                    dir: a.dir.to_string_lossy().into_owned(),
-                    source: a.source,
-                    auto_label: a.auto_label,
-                    hidden: a.hidden,
-                })
-                .collect()
-        }
-        None => Vec::new(),
-    };
+    let accounts = all_accounts(&settings)
+        .into_iter()
+        .map(|a| AccountInfo {
+            logged_in: a.dir.join(CREDENTIALS_FILE).is_file(),
+            id: a.id,
+            dir: a.dir.to_string_lossy().into_owned(),
+            source: a.source,
+            auto_label: a.auto_label,
+            hidden: a.hidden,
+        })
+        .collect();
     let autostart = app.autolaunch().is_enabled().unwrap_or(false);
     SettingsView {
         settings,
@@ -103,11 +105,13 @@ pub fn get_settings_view(app: AppHandle) -> SettingsView {
 }
 
 #[tauri::command]
-pub fn save_settings(app: AppHandle, settings: Settings) -> SettingsView {
+/// The Settings page's edit: `settings` is its copy of `base` with the
+/// user's change. Only what it changed is applied (`settings::merge_edits`).
+pub fn save_settings(app: AppHandle, base: Settings, settings: Settings) -> SettingsView {
     settings::update(&app, |s| {
         // Only `pick_sound_file` sets the custom sound (see there).
-        let custom_file = s.notifications.sound.custom_file.take();
-        *s = settings;
+        let custom_file = s.notifications.sound.custom_file.clone();
+        *s = settings::merge_edits(s, &base, &settings);
         s.notifications.sound.custom_file = custom_file;
     });
     view(&app)
@@ -175,16 +179,49 @@ pub async fn pick_sound_file(app: AppHandle) -> Option<String> {
     Some(path)
 }
 
-/// Expand a leading `~` in a user-typed path.
+/// A folder to add, as typed or picked: `~` expanded, trailing separators
+/// dropped. Rejected if it's already listed under another spelling (a
+/// trailing slash, a symlink), which `accounts::resolve` would silently
+/// skip, leaving an entry that can't be seen or removed.
 #[tauri::command]
-pub fn expand_path(path: String) -> String {
+pub fn check_new_folder(app: AppHandle, path: String) -> Result<String, String> {
+    let path = expand_path(&path);
+    if path.is_empty() {
+        return Err("Enter a folder.".into());
+    }
+    let settings = app.state::<SettingsStore>().get();
+    let listed = all_accounts(&settings)
+        .into_iter()
+        .map(|a| a.dir)
+        .chain(settings.manual_dirs.iter().cloned());
+    if listed
+        .map(|d| canonical(&d))
+        .any(|d| d == canonical(Path::new(&path)))
+    {
+        return Err("That folder is already listed.".into());
+    }
+    Ok(path)
+}
+
+fn canonical(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// Expand a leading `~` and drop trailing separators (keeping a root).
+fn expand_path(path: &str) -> String {
     let trimmed = path.trim();
-    match (trimmed.strip_prefix('~'), dirs::home_dir()) {
+    let expanded = match (trimmed.strip_prefix('~'), dirs::home_dir()) {
         (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with(['/', '\\']) => home
             .join(rest.trim_start_matches(['/', '\\']))
             .to_string_lossy()
             .into_owned(),
         _ => trimmed.to_owned(),
+    };
+    let without = expanded.trim_end_matches(['/', '\\']);
+    if without.is_empty() || without.ends_with(':') {
+        expanded // "/" or "C:\\"
+    } else {
+        without.to_owned()
     }
 }
 
@@ -199,5 +236,18 @@ mod tests {
         let widget = &conf["app"]["windows"][0];
         assert_eq!(widget["label"], "main");
         assert_eq!(widget["additionalBrowserArgs"], BROWSER_ARGS);
+    }
+
+    #[test]
+    fn expands_and_trims_paths() {
+        let home = dirs::home_dir().unwrap();
+        assert_eq!(expand_path(" ~ "), home.to_string_lossy());
+        assert_eq!(
+            expand_path("~/.claude-work/"),
+            home.join(".claude-work").to_string_lossy()
+        );
+        assert_eq!(expand_path("/a/b//"), "/a/b");
+        assert_eq!(expand_path("/"), "/");
+        assert_eq!(expand_path("~user/x"), "~user/x");
     }
 }
