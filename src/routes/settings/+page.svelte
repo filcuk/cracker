@@ -818,6 +818,15 @@
     align-items: center;
     gap: 10px;
   }
+  /* A setting that doesn't apply right now (e.g. a delay with auto-minimise
+     off): dim it with its hint, like a disabled button. */
+  .field:has(select:disabled),
+  .field:has(select:disabled) + .hint {
+    opacity: 0.5;
+  }
+  select:disabled {
+    cursor: default;
+  }
   .error {
     margin: 0;
     color: var(--crit);
