@@ -165,7 +165,7 @@ fn build_menu(app: &AppHandle, model: &MenuModel) -> tauri::Result<Menu<Wry>> {
     items.push(Box::new(CheckMenuItem::with_id(
         app,
         ID_ON_TOP,
-        "Always on top",
+        "Keep on top",
         true,
         model.on_top,
         None::<&str>,

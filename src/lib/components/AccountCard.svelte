@@ -10,8 +10,8 @@
     SESSION_MS,
     WEEK_MS,
   } from "#lib/format.ts";
-  import RollingText from "./RollingText.svelte";
-  import UsageBar from "./UsageBar.svelte";
+  import RollingText from "#lib/components/RollingText.svelte";
+  import UsageBar from "#lib/components/UsageBar.svelte";
 
   interface Props {
     account: AccountUsage;

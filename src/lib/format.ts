@@ -1,5 +1,5 @@
 // Display formatting for usage figures. `now` is passed in so views can tick.
-import type { AccountUsage, LimitWindow } from "./api";
+import type { AccountUsage, LimitWindow } from "#lib/api.ts";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -137,7 +137,7 @@ export const asOfExact = (account: AccountUsage) =>
 const relative = new Intl.RelativeTimeFormat("en", { numeric: "always" });
 
 /** "just now", "5 minutes ago", "1 hour ago", "3 days ago" (rounded down). */
-export function timeAgo(d: Date, now: Date): string {
+function timeAgo(d: Date, now: Date): string {
   const mins = Math.floor((now.getTime() - d.getTime()) / MINUTE);
   if (mins < 1) return "just now";
   if (mins < 60) return relative.format(-mins, "minute");

@@ -32,10 +32,14 @@
   import { playSound } from "#lib/sound.ts";
   // Deep imports: the package index pulls every icon into the build.
   import ChevronsDownUp from "@lucide/svelte/icons/chevrons-down-up";
+  import Maximize2 from "@lucide/svelte/icons/maximize-2";
   import Minimize2 from "@lucide/svelte/icons/minimize-2";
   import Pin from "@lucide/svelte/icons/pin";
   import PinOff from "@lucide/svelte/icons/pin-off";
+  import RefreshCw from "@lucide/svelte/icons/refresh-cw";
+  import SettingsIcon from "@lucide/svelte/icons/settings";
   import WandSparkles from "@lucide/svelte/icons/wand-sparkles";
+  import X from "@lucide/svelte/icons/x";
   import { formatCountdown, time } from "#lib/format.ts";
   import CountdownRing from "#lib/components/CountdownRing.svelte";
   import AccountCard from "#lib/components/AccountCard.svelte";
@@ -109,8 +113,10 @@
     getVersion().then((v) => (version = v));
     const unlisten = [
       onUsageUpdated((s) => {
+        // A poll pass sets `polledAt`; session-count updates in between
+        // don't, and mustn't stop the spinner while a fetch still runs.
+        if (s.polledAt !== snapshot?.polledAt) refreshing = false;
         snapshot = s;
-        refreshing = false;
       }),
       onAlwaysOnTopChanged((v) => (onTop = v)),
       onMiniModeChanged((v) => showMode(v)),
@@ -143,8 +149,6 @@
     collapseDelaySecs = s.collapseIdleDelaySecs;
   }
 
-  /** Switch full/mini: fade the view out, swap it (the window resizes while
-   *  it's invisible), fade the new one in. Skipped for reduced motion. */
   /** Resize the window to the frame and keep the anchor from Settings in
    *  place (Rust pins the size so the user can't resize it; see DESIGN.md). */
   function fitWindow() {
@@ -168,6 +172,8 @@
   /** Bumped per switch, so an older switch's async steps don't finish a newer one. */
   let switchId = 0;
 
+  /** Switch full/mini: fade the view out, swap it (the window resizes while
+   *  it's invisible), fade the new one in. Skipped for reduced motion. */
   function showMode(target: boolean, animate = true) {
     clearTimeout(switchTimer);
     const id = ++switchId;
@@ -260,6 +266,15 @@
         }
         wasWorking.set(a.id, working);
       }
+      // Forget accounts that are gone (hidden or removed).
+      const ids = new Set(accounts.map((a) => a.id));
+      for (const id of [...wasWorking.keys()].filter((id) => !ids.has(id))) {
+        wasWorking.delete(id);
+        clearTimeout(settleTimers.get(id));
+        settleTimers.delete(id);
+        settling.delete(id);
+        manual.delete(id);
+      }
     });
   });
   $effect(() => () => settleTimers.forEach(clearTimeout));
@@ -289,8 +304,14 @@
 
   function refresh() {
     refreshing = true;
-    refreshNow();
+    refreshNow().catch(() => (refreshing = false));
   }
+
+  const AUTO_LEVEL: Record<AutoMode, string> = {
+    off: "off",
+    collapse: "collapse accounts",
+    mini: "minimise",
+  };
 </script>
 
 <div class="frame" bind:this={frame}>
@@ -317,17 +338,17 @@
           <SessionRing {account} {now} />
         {/each}
       {/if}
-      <button class="icon" title="Full view" aria-label="Leave mini mode" onclick={() => setMiniMode(false)}
-        >⤢</button
-      >
+      <button class="icon" title="Full view" aria-label="Leave mini mode" onclick={() => setMiniMode(false)}>
+        <Maximize2 size={14} />
+      </button>
     {:else}
       <header>
         <span class="title">Cracker{#if version} <span class="version">v{version}</span>{/if}</span>
         <button
           class="icon"
           class:active={onTop}
-          title={onTop ? "Stop keeping the widget on top" : "Keep the widget above other windows"}
-          aria-label="Always on top"
+          title={onTop ? "Stop keeping on top" : "Keep on top of other windows"}
+          aria-label="Keep on top"
           aria-pressed={onTop}
           onclick={() => setAlwaysOnTop(!onTop)}
         >
@@ -341,7 +362,7 @@
             class="icon"
             class:active={autoMode === "mini"}
             class:partial={autoMode === "collapse"}
-            aria-label="Auto-minimise"
+            aria-label="Auto-minimise ({AUTO_LEVEL[autoMode]})"
             aria-pressed={autoMode === "mini"}
             onclick={() => setAutoMode(autoMode === "mini" ? "off" : "mini")}
           >
@@ -391,13 +412,17 @@
           onmouseenter={() => (refreshHoverAt = Date.now())}
           onclick={refresh}
         >
-          <span class:spin={refreshing}>↻</span>
+          <span class="glyph" class:spin={refreshing}><RefreshCw size={14} /></span>
           {#if fetchRing && !refreshing}
             {#key fetchRing.key}<CountdownRing durationMs={fetchRing.durationMs} elapsedMs={fetchRing.elapsedMs} />{/key}
           {/if}
         </button>
-        <button class="icon" title="Settings" aria-label="Settings" onclick={openSettings}>⚙</button>
-        <button class="icon" title="Close" aria-label="Close" onclick={() => appWindow.close()}>✕</button>
+        <button class="icon" title="Settings" aria-label="Settings" onclick={openSettings}>
+          <SettingsIcon size={14} />
+        </button>
+        <button class="icon" title="Hide to tray" aria-label="Hide to tray" onclick={() => appWindow.close()}>
+          <X size={14} />
+        </button>
       </header>
 
       {#if snapshot === null}
@@ -573,7 +598,7 @@
   }
   .item.active {
     color: var(--ok);
-    background: rgba(79, 163, 247, 0.12);
+    background: color-mix(in srgb, var(--ok) 12%, transparent);
   }
   /* The window fits the frame: while the menu is open, the frame (not
      `main`, so the background doesn't stretch) grows to make room for it
@@ -592,8 +617,10 @@
   .tone.crit {
     color: var(--crit);
   }
+  .glyph {
+    display: inline-flex;
+  }
   .spin {
-    display: inline-block;
     animation: spin 0.8s linear infinite;
   }
   @keyframes spin {

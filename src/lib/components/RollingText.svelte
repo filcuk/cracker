@@ -11,7 +11,8 @@
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   /** 1: rolling up (value rose), -1: down. Non-numbers roll up. */
-  let dir = $state(1);
+  // Read only by `roll`, outside any reactive context: a plain variable.
+  let dir = 1;
   let prev: string | undefined;
   $effect.pre(() => {
     const [a, b] = [parseFloat(prev ?? ""), parseFloat(text)];

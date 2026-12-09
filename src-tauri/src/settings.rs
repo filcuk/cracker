@@ -17,7 +17,7 @@ use crate::poller::{PollConfig, Poller};
 pub const EVENT: &str = "settings-changed";
 const FILE: &str = "settings.json";
 pub const MIN_INTERVAL_SECS: u64 = 30;
-pub const MAX_INTERVAL_SECS: u64 = 3600;
+pub const MAX_INTERVAL_SECS: u64 = 30 * 60;
 /// Longest auto-minimise or collapse delay offered in Settings.
 pub const MAX_AUTO_MINI_DELAY_SECS: u64 = 300;
 /// 100 years; keeps the cutoff date in range.

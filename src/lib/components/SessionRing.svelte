@@ -2,7 +2,7 @@
   // Mini-mode view of one account: its session usage as a ring with the % in
   // the middle, or the time to reset (3h, 26m) once the session is used up.
   import type { AccountUsage } from "#lib/api.ts";
-  import RollingText from "./RollingText.svelte";
+  import RollingText from "#lib/components/RollingText.svelte";
   import {
     asOf,
     asOfExact,

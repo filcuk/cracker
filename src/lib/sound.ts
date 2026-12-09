@@ -33,10 +33,13 @@ export async function playSound(sound: SoundSettings): Promise<void> {
   }
   const audio = new Audio(url);
   audio.volume = Math.min(Math.max(sound.volume, 0), 100) / 100;
-  if (blob) {
-    const revoke = () => URL.revokeObjectURL(url);
-    audio.addEventListener("ended", revoke, { once: true });
-    audio.addEventListener("error", revoke, { once: true });
+  const revoke = () => blob && URL.revokeObjectURL(url);
+  audio.addEventListener("ended", revoke, { once: true });
+  audio.addEventListener("error", revoke, { once: true });
+  try {
+    await audio.play();
+  } catch (e) {
+    revoke(); // play() can reject (autoplay, decoding) without an `error` event
+    throw e;
   }
-  await audio.play();
 }

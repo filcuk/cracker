@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { LimitWindow } from "#lib/api.ts";
-  import RollingText from "./RollingText.svelte";
+  import RollingText from "#lib/components/RollingText.svelte";
   import {
     describeProjection,
     elapsedShare,

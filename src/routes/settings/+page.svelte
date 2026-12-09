@@ -77,6 +77,8 @@
   let newPath = $state("");
   let addError = $state("");
   let error = $state("");
+  /** Volume shown while the slider is dragged (saved on release). */
+  let dragVolume = $state<number | null>(null);
 
   onMount(() => {
     load();
@@ -221,6 +223,7 @@
 {/snippet}
 
 <main>
+  {#if error}<p class="error banner" role="alert">{error}</p>{/if}
   {#if view}
     <section>
       <h2>Widget</h2>
@@ -245,11 +248,13 @@
           }}
         >
           <option value="off">Off</option>
-          <option value="collapse">Collapse idle accounts</option>
-          <option value="mini">Collapse and minimise</option>
+          <option value="collapse">Collapse accounts</option>
+          <option value="mini">Minimise</option>
         </select>
       </label>
-      <p class="hint">What the widget does while no Claude Code session is working.</p>
+      <p class="hint">
+        What the widget does while no Claude Code session is working. <em>Minimise</em> also collapses accounts.
+      </p>
       <label class="field">
         <span>Minimise widget after</span>
         <select
@@ -482,9 +487,13 @@
           max="100"
           step="5"
           value={view.settings.notifications.sound.volume}
-          onchange={(e) => saveNotify((n) => (n.sound.volume = Number(e.currentTarget.value)))}
+          oninput={(e) => (dragVolume = Number(e.currentTarget.value))}
+          onchange={(e) => {
+            const v = Number(e.currentTarget.value);
+            saveNotify((n) => (n.sound.volume = v)).then(() => (dragVolume = null));
+          }}
         />
-        <span class="muted">{view.settings.notifications.sound.volume}%</span>
+        <span class="muted">{dragVolume ?? view.settings.notifications.sound.volume}%</span>
       </label>
       {@render test("sound", false)}
 
@@ -599,14 +608,15 @@
       <p class="hint">Token use from Claude Code transcripts and session activity.</p>
     </section>
 
-    {#if error}<p class="error">{error}</p>{/if}
   {:else}
     <p class="hint">Loading…</p>
   {/if}
 
   {#if release}
     <section class="changelog">
-      <h2>What's new in v{release.version}</h2>
+      <h2>
+        What's new in v{release.version}{#if release.date}<span class="date">{release.date}</span>{/if}
+      </h2>
       <ul>
         {#each release.notes as note, i (i)}<li>{note}</li>{/each}
       </ul>
@@ -620,7 +630,7 @@
   }
   :global(html),
   :global(body) {
-    background: #16171c;
+    background: var(--bg-opaque);
     overflow: auto;
   }
   input[type="checkbox"] {
@@ -726,10 +736,17 @@
     flex: 1;
     min-width: 0;
   }
-  input:focus,
+  /* Text fields and selects show focus with their border; checkboxes and
+     the slider keep a visible ring. */
+  input:not([type="checkbox"], [type="range"]):focus,
   select:focus {
     outline: none;
     border-color: var(--ok);
+  }
+  input[type="checkbox"]:focus-visible,
+  input[type="range"]:focus-visible {
+    outline: 2px solid var(--ok);
+    outline-offset: 2px;
   }
   .select {
     appearance: none;
@@ -745,7 +762,7 @@
     background-color: rgba(255, 255, 255, 0.06);
   }
   select option {
-    background: #16171c;
+    background: var(--bg-opaque);
     color: var(--text);
   }
   button {
@@ -838,5 +855,20 @@
     margin: 0;
     color: var(--crit);
     font-size: 12px;
+  }
+  /* Save errors: kept in view at the top while scrolling. */
+  .banner {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    margin-bottom: 12px;
+    padding: 6px 10px;
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--crit) 15%, var(--bg-opaque));
+  }
+  .date {
+    margin-left: 8px;
+    font-weight: 400;
+    color: var(--muted);
   }
 </style>
