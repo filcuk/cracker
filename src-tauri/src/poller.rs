@@ -332,9 +332,15 @@ pub async fn run(poller: Arc<Poller>, app: AppHandle) {
             publish(&app, &snapshot);
             snapshot
         };
-        let history = app.state::<History>();
-        record_history(&history, &snapshot, started, &passes);
-        record_sessions(&history, &snapshot);
+        // SQLite writes off the async runtime (the transcript scan may hold
+        // the connection for a while).
+        let (recorded, at) = (snapshot.clone(), Utc::now());
+        let handle = app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let history = handle.state::<History>();
+            record_history(&history, &recorded, started, &passes);
+            record_sessions(&history, &recorded, at);
+        });
         scan_transcripts(&app, &snapshot);
         if let Some(path) = &cache_path {
             let cache = to_cache(&snapshot, &backoffs);
@@ -392,10 +398,11 @@ fn record_history(
     }
 }
 
-/// Appends changed session counts to the history. Not called in demo mode.
-fn record_sessions(history: &History, snapshot: &Snapshot) {
+/// Appends changed session counts (as of `at`) to the history. Not called
+/// in demo mode.
+fn record_sessions(history: &History, snapshot: &Snapshot, at: DateTime<Utc>) {
     history.record_sessions(
-        Utc::now(),
+        at,
         snapshot
             .accounts
             .iter()
@@ -465,7 +472,10 @@ async fn tick(poller: Arc<Poller>, app: AppHandle) {
             updated
         };
         if let Some(snapshot) = updated {
-            record_sessions(&app.state::<History>(), &snapshot);
+            let (app, at) = (app.clone(), Utc::now());
+            tauri::async_runtime::spawn_blocking(move || {
+                record_sessions(&app.state::<History>(), &snapshot, at);
+            });
         }
     }
 }

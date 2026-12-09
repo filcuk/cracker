@@ -54,8 +54,15 @@ pub fn scan_all(history: &History, accounts: &[(String, PathBuf)]) {
     if SCANNING.swap(true, Ordering::AcqRel) {
         return;
     }
+    // Cleared on drop, so a panic can't leave scanning off for good.
+    struct Scanning;
+    impl Drop for Scanning {
+        fn drop(&mut self) {
+            SCANNING.store(false, Ordering::Release);
+        }
+    }
+    let _scanning = Scanning;
     scan(history, accounts);
-    SCANNING.store(false, Ordering::Release);
 }
 
 /// One scan of each account, without the overlap guard.
@@ -93,6 +100,9 @@ fn scan_account(history: &History, account: &str, dir: &Path) {
             Err(e) => log::warn!("can't read transcript {}: {e}", path.display()),
         }
     }
+    // Offsets left over belong to files that are gone.
+    let gone: Vec<String> = offsets.into_keys().collect();
+    history.forget_transcripts(&gone);
 }
 
 /// `*.jsonl` files under `root`, up to `MAX_DEPTH` folders deep.

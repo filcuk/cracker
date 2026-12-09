@@ -142,13 +142,20 @@ const PRUNED: [(&str, &str, &str); 7] = [
     ("fetches", "at", ""),
     ("session_counts", "at", ""),
     ("tokens", "at", ""),
-    // Each account's latest plan stays: it's still the current one.
+    // Each account's latest plan stays: it's still the current one (same
+    // order as `last_plan`).
     (
         "plans",
         "at",
-        "AND rowid NOT IN (SELECT MAX(rowid) FROM plans GROUP BY account)",
+        "AND rowid NOT IN (
+            SELECT (SELECT p.rowid FROM plans p WHERE p.account = a.account
+                    ORDER BY p.at DESC, p.rowid DESC LIMIT 1)
+            FROM (SELECT DISTINCT account FROM plans) a)",
     ),
 ];
+/// Pruning after a write runs at most this often (on open and on a
+/// retention change it runs at once).
+const PRUNE_EVERY: TimeDelta = TimeDelta::hours(1);
 
 /// How a request to the usage endpoint went (`fetches.outcome`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -229,6 +236,8 @@ pub struct History {
     plans: Mutex<HashMap<String, Plan>>,
     /// Last recorded session counts per account (this run only).
     sessions: Mutex<HashMap<String, SessionCounts>>,
+    /// When rows were last pruned (see `PRUNE_EVERY`).
+    pruned_at: Mutex<Option<DateTime<Utc>>>,
 }
 
 impl History {
@@ -250,6 +259,7 @@ impl History {
             expired: Mutex::new(HashSet::new()),
             plans: Mutex::new(HashMap::new()),
             sessions: Mutex::new(HashMap::new()),
+            pruned_at: Mutex::new(None),
         };
         history.prune(Utc::now());
         history
@@ -275,8 +285,11 @@ impl History {
         self.with_conn("record usage history", |c| {
             let tx = c.unchecked_transaction()?;
             // Peaks first: seeding reads the rows from before this fetch.
+            let mut peaks = Vec::new();
             for (kind, w) in windows {
-                self.track_peak(&tx, account, kind, w, at)?;
+                if let Some(next) = self.track_peak(&tx, account, kind, w, at)? {
+                    peaks.push(((account.to_owned(), kind.to_owned()), next));
+                }
             }
             tx.execute(
                 "INSERT INTO usage (account, fetched_at, session_percent, session_resets_at,
@@ -292,13 +305,17 @@ impl History {
                     params![account, at, kind, p, r],
                 )?;
             }
-            tx.commit()
+            tx.commit()?;
+            // Only once committed: a rolled-back peak row must be written again.
+            self.windows.lock().unwrap().extend(peaks);
+            Ok(())
         });
-        self.prune(fetched_at);
+        self.prune_now_and_then(fetched_at);
     }
 
     /// Follows one window: a later `resets_at` means the previous window
-    /// ended, so its peak is written; otherwise the peak is raised.
+    /// ended, so its peak is written; otherwise the peak is raised. Returns
+    /// the window's new state, for the caller to keep once committed.
     fn track_peak(
         &self,
         c: &Connection,
@@ -306,14 +323,14 @@ impl History {
         kind: &str,
         w: &Window,
         at: i64,
-    ) -> rusqlite::Result<()> {
+    ) -> rusqlite::Result<Option<OpenWindow>> {
         let Some(resets_at) = w.resets_at.map(|t| t.timestamp_millis()) else {
-            return Ok(());
+            return Ok(None);
         };
-        let mut windows = self.windows.lock().unwrap();
         let key = (account.to_owned(), kind.to_owned());
-        let current = match windows.get(&key) {
-            Some(open) => Some(*open),
+        let known = self.windows.lock().unwrap().get(&key).copied();
+        let current = match known {
+            Some(open) => Some(open),
             None => last_window(c, account, kind)?,
         };
         let next = match current {
@@ -337,8 +354,7 @@ impl History {
                 peak: w.percent,
             },
         };
-        windows.insert(key, next);
-        Ok(())
+        Ok(Some(next))
     }
 
     /// Appends the outcome of one request (or of a skipped one, `Expired`:
@@ -366,6 +382,8 @@ impl History {
             )
             .map(drop)
         });
+        drop(expired);
+        self.prune_now_and_then(at);
     }
 
     /// Appends the account's plan if it differs from the last one recorded
@@ -436,6 +454,8 @@ impl History {
             }
             Ok(())
         });
+        drop(last);
+        self.prune_now_and_then(at);
     }
 
     /// Whether session data is being recorded now.
@@ -489,6 +509,11 @@ impl History {
                         cache_write_1h, web_search, web_fetch, service_tier, speed)
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
                      ON CONFLICT (account, message_id) DO UPDATE SET
+                        session_id = COALESCE(session_id, excluded.session_id),
+                        project = COALESCE(project, excluded.project),
+                        model = COALESCE(model, excluded.model),
+                        service_tier = COALESCE(service_tier, excluded.service_tier),
+                        speed = COALESCE(speed, excluded.speed),
                         input = MAX(input, excluded.input),
                         output = MAX(output, excluded.output),
                         thinking = MAX(thinking, excluded.thinking),
@@ -527,6 +552,24 @@ impl History {
             )?;
             tx.commit()
         });
+        self.prune_now_and_then(Utc::now());
+    }
+
+    /// Forgets the read offsets of transcript files that no longer exist.
+    pub fn forget_transcripts(&self, paths: &[String]) {
+        if paths.is_empty() {
+            return;
+        }
+        self.with_conn("forget removed transcripts", |c| {
+            let tx = c.unchecked_transaction()?;
+            for path in paths {
+                tx.execute(
+                    "DELETE FROM transcript_files WHERE path = ?1",
+                    params![path],
+                )?;
+            }
+            tx.commit()
+        });
     }
 
     /// New retention from settings; applied right away.
@@ -545,18 +588,34 @@ impl History {
         }
     }
 
+    /// Prunes after a write, at most every `PRUNE_EVERY`, so every table
+    /// stays within retention whichever kinds of data are being recorded.
+    fn prune_now_and_then(&self, now: DateTime<Utc>) {
+        let due = self
+            .pruned_at
+            .lock()
+            .unwrap()
+            .is_none_or(|t| now - t >= PRUNE_EVERY || now < t);
+        if due {
+            self.prune(now);
+        }
+    }
+
+    /// Drops rows past retention, in one transaction.
     fn prune(&self, now: DateTime<Utc>) {
+        *self.pruned_at.lock().unwrap() = Some(now);
         let Some(cutoff) = self.cutoff(now) else {
             return;
         };
         self.with_conn("prune usage history", |c| {
+            let tx = c.unchecked_transaction()?;
             for (table, column, keep) in PRUNED {
-                c.execute(
+                tx.execute(
                     &format!("DELETE FROM {table} WHERE {column} < ?1 {keep}"),
                     params![cutoff.timestamp_millis()],
                 )?;
             }
-            Ok(())
+            tx.commit()
         });
     }
 
@@ -634,6 +693,18 @@ fn open_db(path: &std::path::Path) -> Result<Connection, Box<dyn std::error::Err
         std::fs::create_dir_all(dir)?;
     }
     let conn = Connection::open(path)?;
+    let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    if version > SCHEMA_VERSION {
+        // Stamping it back would make the newer build re-run its migration.
+        return Err(format!(
+            "written by a newer cracker (schema {version}, this one knows {SCHEMA_VERSION})"
+        )
+        .into());
+    }
+    // WAL: writes don't block reads and need fewer syncs; NORMAL is safe
+    // with WAL (a power cut can lose the last writes, not corrupt the file).
+    conn.pragma_update(None, "journal_mode", "WAL")?;
+    conn.pragma_update(None, "synchronous", "NORMAL")?;
     conn.execute_batch(SCHEMA)?;
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     Ok(conn)
@@ -1006,5 +1077,46 @@ mod tests {
     fn without_a_folder_records_nothing() {
         let h = History::open(None, 90);
         h.record("/a", Utc::now(), &usage(1.0)); // no panic, no file
+    }
+
+    #[test]
+    fn refuses_a_newer_schema() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE);
+        Connection::open(&path)
+            .unwrap()
+            .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+            .unwrap();
+        let h = History::open(Some(dir.path().into()), 90);
+        h.record("/a", Utc::now(), &usage(1.0));
+        let version: i64 = Connection::open(&path)
+            .unwrap()
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, SCHEMA_VERSION + 1, "left as it was");
+    }
+
+    #[test]
+    fn prunes_every_table_now_and_then() {
+        let dir = tempfile::tempdir().unwrap();
+        let now = Utc::now();
+        let h = History::open(Some(dir.path().into()), 1);
+        // Only session data, no usage fetches (e.g. *Track usage* off).
+        let busy = SessionCounts { active: 1, idle: 0 };
+        h.record_sessions(now - TimeDelta::days(5), [("/a", busy)]);
+        let count = || -> i64 {
+            Connection::open(dir.path().join(FILE))
+                .unwrap()
+                .query_row("SELECT COUNT(*) FROM session_counts", [], |r| r.get(0))
+                .unwrap()
+        };
+        // Pruned on open a moment ago: not again yet.
+        assert_eq!(count(), 1);
+        // An hour later the next write prunes it.
+        h.record_sessions(
+            now + TimeDelta::hours(2),
+            [("/a", SessionCounts::default())],
+        );
+        assert_eq!(count(), 1, "only the new row is left");
     }
 }
