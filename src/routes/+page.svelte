@@ -22,6 +22,8 @@
     refreshNow,
     setAlwaysOnTop,
     setAutoMode,
+    setHovered,
+    type AutoMiniPending,
     type AutoMode,
     setMiniMode,
     type Settings,
@@ -50,7 +52,7 @@
   let collapseDelaySecs = $state(0);
   let version = $state("");
   /** Auto-minimise countdown; `id` restarts the ring animation. */
-  let pending = $state<{ ms: number; id: number } | null>(null);
+  let pending = $state<(AutoMiniPending & { id: number }) | null>(null);
   let now = $state(new Date());
   let refreshing = $state(false);
   // Countdown to the next automatic fetch. Derived from the strings so it only
@@ -92,7 +94,7 @@
       }),
       onAlwaysOnTopChanged((v) => (onTop = v)),
       onMiniModeChanged((v) => showMode(v)),
-      onAutoMiniPending((p) => (pending = p && { ms: p.ms, id: Date.now() })),
+      onAutoMiniPending((p) => (pending = p && { ...p, id: Date.now() })),
       onSettingsChanged(applySettings),
       onPlaySound((s) => playSound(s).catch((e) => console.warn("alert sound failed:", e))),
     ];
@@ -112,6 +114,7 @@
       clearInterval(clock);
       clearTimeout(switchTimer);
       fit.disconnect();
+      hover(false);
       unlisten.forEach((p) => p.then((f) => f()));
     };
   });
@@ -160,12 +163,24 @@
       await tick();
       const { width, height } = root.getBoundingClientRect();
       await fitWindow(width, height).catch(() => {});
+      // The window shrank or grew under the pointer, which may not send
+      // mouseenter/mouseleave.
+      hover(root.matches(":hover"));
       requestAnimationFrame(() =>
         requestAnimationFrame(() => {
           if (id === switchId) switching = false;
         }),
       );
     }, SWITCH_MS);
+  }
+
+  // Pointer over the widget: Rust pauses the auto-minimise countdown. Only
+  // changes are sent; `mousemove` also counts, in case an enter was missed.
+  let hovered = false;
+  function hover(on: boolean) {
+    if (on === hovered) return;
+    hovered = on;
+    setHovered(on);
   }
 
   // Drag the window once the mouse moves a few px with the button held, so a
@@ -179,6 +194,7 @@
   }
 
   function move(e: MouseEvent) {
+    hover(true);
     if (!pressAt) return;
     if (!(e.buttons & 1)) {
       pressAt = null; // released outside the window
@@ -266,6 +282,8 @@
   onmousedown={press}
   onmousemove={move}
   onmouseup={() => (pressAt = null)}
+  onmouseenter={() => hover(true)}
+  onmouseleave={() => hover(false)}
 >
   {#if mini}
     {#if snapshot === null}
@@ -306,7 +324,11 @@
         >
           <WandSparkles size={14} />
           {#if pending}
-            {#key pending.id}<CountdownRing durationMs={pending.ms} />{/key}
+            {#key pending.id}<CountdownRing
+                durationMs={pending.ms}
+                elapsedMs={pending.elapsedMs}
+                paused={pending.paused}
+              />{/key}
           {/if}
         </button>
         <div class="drop">

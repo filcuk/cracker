@@ -54,6 +54,11 @@ fn set_mini_mode(app: AppHandle, on: bool) {
 }
 
 #[tauri::command]
+fn set_hovered(app: AppHandle, on: bool) {
+    widget::set_hovered(&app, on);
+}
+
+#[tauri::command]
 fn set_auto_mode(app: AppHandle, mode: settings::AutoMode) {
     widget::set_auto_mode(&app, mode);
 }
@@ -127,6 +132,7 @@ pub fn run() {
             get_mini_mode,
             set_mini_mode,
             set_auto_mode,
+            set_hovered,
             settings_ui::open_settings,
             settings_ui::get_settings,
             settings_ui::get_settings_view,

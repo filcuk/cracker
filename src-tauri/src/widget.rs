@@ -2,7 +2,7 @@
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_window_state::{AppHandleExt, StateFlags};
@@ -12,7 +12,8 @@ use crate::settings::AutoMode;
 pub const WINDOW: &str = "main";
 pub const ON_TOP_EVENT: &str = "always-on-top-changed";
 pub const MINI_EVENT: &str = "mini-mode-changed";
-/// Auto-minimise countdown: `{ ms }` when it starts, `null` when it ends.
+/// Auto-minimise countdown: `{ ms, elapsedMs, paused }` when it starts,
+/// pauses or resumes; `null` when it ends.
 pub const AUTO_MINI_PENDING_EVENT: &str = "auto-mini-pending";
 /// Quiet time after the last move before the position is saved.
 const SAVE_DELAY: Duration = Duration::from_millis(500);
@@ -28,14 +29,63 @@ pub struct WidgetState {
     /// Whether any Claude Code session was working at the last snapshot
     /// (`None` before the first one), for auto-minimise.
     sessions: Mutex<Option<bool>>,
-    /// Bumped on every session change; a delayed minimise only runs if it's
-    /// still current.
+    /// Bumped on every session change and pause; a delayed minimise only
+    /// runs if it's still current.
     auto_mini_gen: AtomicU64,
+    /// The pointer is over the widget (reported by the frontend); pauses the
+    /// auto-minimise countdown.
+    hovered: AtomicBool,
+    /// The pending auto-minimise, running or paused.
+    countdown: Mutex<Option<Countdown>>,
 }
 
-#[derive(Clone, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Pending {
     ms: u64,
+    elapsed_ms: u64,
+    paused: bool,
+}
+
+/// An auto-minimise countdown that can be paused (while hovered) and resumed.
+#[derive(Clone, Copy, Debug)]
+struct Countdown {
+    total: Duration,
+    left: Duration,
+    /// When it last started running; `None` while paused.
+    since: Option<Instant>,
+}
+
+impl Countdown {
+    /// A new countdown, paused until [`Countdown::resume`].
+    fn new(total: Duration) -> Self {
+        Self {
+            total,
+            left: total,
+            since: None,
+        }
+    }
+
+    fn resume(&mut self, now: Instant) {
+        self.since.get_or_insert(now);
+    }
+
+    fn pause(&mut self, now: Instant) {
+        if let Some(since) = self.since.take() {
+            self.left = self
+                .left
+                .saturating_sub(now.saturating_duration_since(since));
+        }
+    }
+
+    /// What the wand's ring shows; nothing for an immediate minimise.
+    fn pending(&self) -> Option<Pending> {
+        (!self.total.is_zero()).then(|| Pending {
+            ms: self.total.as_millis() as u64,
+            elapsed_ms: (self.total - self.left).as_millis() as u64,
+            paused: self.since.is_none(),
+        })
+    }
 }
 
 impl Default for WidgetState {
@@ -47,6 +97,8 @@ impl Default for WidgetState {
             moves: AtomicU64::new(0),
             sessions: Mutex::new(None),
             auto_mini_gen: AtomicU64::new(0),
+            hovered: AtomicBool::new(false),
+            countdown: Mutex::new(None),
         }
     }
 }
@@ -127,33 +179,49 @@ pub fn on_sessions(app: &AppHandle, busy: bool) {
     let Some(mini) = auto_mini_target(prev, busy) else {
         return;
     };
-    let id = cancel_pending(app);
+    cancel_pending(app);
     let settings = app.state::<crate::settings::SettingsStore>().get();
     if settings.auto_mode != AutoMode::Mini || settings.mini_mode == mini {
         return;
     }
+    let state = app.state::<WidgetState>();
     let delay = auto_mini_delay(prev, settings.auto_mini_delay_secs);
-    if delay.is_zero() {
+    // Going full is always immediate; going mini waits for the delay and,
+    // while the pointer is over the widget, for it to leave.
+    if !mini || (delay.is_zero() && !state.hovered.load(Ordering::Relaxed)) {
         set_mini_mode(app, mini);
         return;
     }
-    emit_pending(
-        app,
-        Some(Pending {
-            ms: delay.as_millis() as u64,
-        }),
-    );
+    let countdown = Countdown::new(delay);
+    *state.countdown.lock().unwrap() = Some(countdown);
+    if state.hovered.load(Ordering::Relaxed) {
+        emit_pending(app, countdown.pending());
+    } else {
+        run_countdown(app);
+    }
+}
+
+/// Start or resume the pending countdown; minimise when it runs out.
+fn run_countdown(app: &AppHandle) {
+    let state = app.state::<WidgetState>();
+    let id = state.auto_mini_gen.load(Ordering::Relaxed);
+    let (left, pending) = {
+        let mut countdown = state.countdown.lock().unwrap();
+        let Some(c) = countdown.as_mut() else {
+            return;
+        };
+        c.resume(Instant::now());
+        (c.left, c.pending())
+    };
+    emit_pending(app, pending);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(delay).await;
-        if app
-            .state::<WidgetState>()
-            .auto_mini_gen
-            .load(Ordering::Relaxed)
-            != id
-        {
+        tokio::time::sleep(left).await;
+        let state = app.state::<WidgetState>();
+        if state.auto_mini_gen.load(Ordering::Relaxed) != id {
             return;
         }
+        state.countdown.lock().unwrap().take();
         emit_pending(&app, None);
         let settings = app.state::<crate::settings::SettingsStore>().get();
         if settings.auto_mode == AutoMode::Mini && !settings.mini_mode {
@@ -162,15 +230,36 @@ pub fn on_sessions(app: &AppHandle, busy: bool) {
     });
 }
 
-/// Cancels a pending auto-minimise (if any); returns the new generation.
-pub fn cancel_pending(app: &AppHandle) -> u64 {
-    let id = app
-        .state::<WidgetState>()
-        .auto_mini_gen
-        .fetch_add(1, Ordering::Relaxed)
-        + 1;
+/// The pointer entered or left the widget: pause or resume a pending
+/// auto-minimise.
+pub fn set_hovered(app: &AppHandle, on: bool) {
+    let state = app.state::<WidgetState>();
+    if state.hovered.swap(on, Ordering::Relaxed) == on {
+        return;
+    }
+    if on {
+        let pending = {
+            let mut countdown = state.countdown.lock().unwrap();
+            let Some(c) = countdown.as_mut() else {
+                return;
+            };
+            // Stops the running timer; `run_countdown` starts a new one.
+            state.auto_mini_gen.fetch_add(1, Ordering::Relaxed);
+            c.pause(Instant::now());
+            c.pending()
+        };
+        emit_pending(app, pending);
+    } else {
+        run_countdown(app);
+    }
+}
+
+/// Cancels a pending auto-minimise (if any).
+pub fn cancel_pending(app: &AppHandle) {
+    let state = app.state::<WidgetState>();
+    state.auto_mini_gen.fetch_add(1, Ordering::Relaxed);
+    state.countdown.lock().unwrap().take();
     emit_pending(app, None);
-    id
 }
 
 fn emit_pending(app: &AppHandle, pending: Option<Pending>) {
@@ -253,6 +342,8 @@ pub fn hide(app: &AppHandle) {
         log::warn!("failed to hide widget: {e}");
     }
     set_visible(app, false);
+    // A hidden window gets no mouseleave; let a paused countdown run on.
+    set_hovered(app, false);
     // Save now too, in case a move save is still pending.
     save_position(app);
     crate::tray::refresh(app);
@@ -289,5 +380,35 @@ mod tests {
         assert_eq!(auto_mini_delay(None, 10), Duration::ZERO);
         assert_eq!(auto_mini_delay(Some(false), 10), Duration::ZERO);
         assert_eq!(auto_mini_delay(Some(true), 0), Duration::ZERO);
+    }
+
+    #[test]
+    fn countdown_pauses_and_resumes() {
+        let t0 = Instant::now();
+        let secs = Duration::from_secs;
+        let mut c = Countdown::new(secs(10));
+        assert!(c.pending().unwrap().paused, "starts paused");
+        c.resume(t0);
+        c.pause(t0 + secs(4));
+        assert_eq!(c.left, secs(6));
+        assert_eq!(
+            c.pending(),
+            Some(Pending {
+                ms: 10_000,
+                elapsed_ms: 4_000,
+                paused: true
+            })
+        );
+        // Paused time doesn't count; a second resume doesn't restart it.
+        c.resume(t0 + secs(20));
+        c.resume(t0 + secs(21));
+        c.pause(t0 + secs(22));
+        assert_eq!(c.left, secs(4));
+        // Pausing twice, or past the end, is harmless.
+        c.pause(t0 + secs(30));
+        c.resume(t0 + secs(30));
+        c.pause(t0 + secs(99));
+        assert_eq!(c.left, Duration::ZERO);
+        assert_eq!(Countdown::new(Duration::ZERO).pending(), None);
     }
 }

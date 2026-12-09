@@ -66,11 +66,22 @@ export const setMiniMode = (on: boolean) => invoke<void>("set_mini_mode", { on }
 export type AutoMode = "off" | "collapse" | "mini";
 export const setAutoMode = (mode: AutoMode) => invoke<void>("set_auto_mode", { mode });
 
-/** Auto-minimise countdown: `{ ms }` when it starts, `null` when it ends. */
+/** Auto-minimise countdown: total `ms`, how far it got, and whether it's
+ *  paused (pointer over the widget). */
+export interface AutoMiniPending {
+  ms: number;
+  elapsedMs: number;
+  paused: boolean;
+}
+
+/** Sent when the countdown starts, pauses or resumes; `null` when it ends. */
 export const onAutoMiniPending = (
-  cb: (p: { ms: number } | null) => void,
+  cb: (p: AutoMiniPending | null) => void,
 ): Promise<UnlistenFn> =>
-  listen<{ ms: number } | null>("auto-mini-pending", (e) => cb(e.payload));
+  listen<AutoMiniPending | null>("auto-mini-pending", (e) => cb(e.payload));
+
+/** The pointer entered or left the widget (pauses the auto-minimise countdown). */
+export const setHovered = (on: boolean) => invoke<void>("set_hovered", { on });
 
 export const onMiniModeChanged = (cb: (on: boolean) => void): Promise<UnlistenFn> =>
   listen<boolean>("mini-mode-changed", (e) => cb(e.payload));
