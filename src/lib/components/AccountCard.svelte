@@ -15,7 +15,7 @@
   interface Props {
     account: AccountUsage;
     now: Date;
-    /** Just the name and session % (no session counts, bars or note; the note moves to the tooltip). */
+    /** Just the name, session reset time and % (no session counts, bars or note; the note moves to the tooltip). */
     compact?: boolean;
     /** Makes the card clickable (expand/collapse an idle account). */
     onToggle?: () => void;
@@ -57,9 +57,8 @@
       {#if account.plan}<span class="plan">· {account.plan}</span>{/if}
     </span>
     {#if compact}
-      <span class="value" title={formatResetTime(session?.resetsAt ?? null, now)}
-        ><RollingText text={session ? formatPercent(session.percent) : "n/a"} /></span
-      >
+      {#if session?.resetsAt}<span class="reset">{formatResetTime(session.resetsAt, now)}</span>{/if}
+      <span class="value"><RollingText text={session ? formatPercent(session.percent) : "n/a"} /></span>
     {:else}
       <span
         class="sessions"
@@ -168,6 +167,10 @@
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     color: var(--text);
+  }
+  /* Session reset time on a compact card, before the %. */
+  header .reset {
+    flex: none;
   }
   .sessions.busy {
     color: var(--ok);
