@@ -43,6 +43,7 @@
   const CHANNELS: { key: Channel; label: string }[] = [
     { key: "ntfy", label: "ntfy" },
     { key: "apprise", label: "Apprise" },
+    { key: "desktop", label: "Desktop" },
   ];
 
   type EventKey = "turnDone" | "sessionReset" | "weekReset";
@@ -423,6 +424,10 @@
         />
       </label>
       {@render test("apprise", !view.settings.notifications.apprise.url)}
+
+      <h3>Desktop</h3>
+      <p class="hint">A popup from your system's notification service.</p>
+      {@render test("desktop", false)}
 
       <h3>Send when</h3>
       <table class="events">

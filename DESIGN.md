@@ -77,6 +77,7 @@ Owned by `notify.rs`; settings under `notifications` in `settings.json`.
 - **Channels**, chosen per event (all off by default; an unconfigured channel is skipped):
   - **ntfy:** JSON publish to the server root (`{ topic, title, message }`, so labels can be any UTF-8), optional `Authorization: Bearer <token>`. Server defaults to `https://ntfy.sh`.
   - **Apprise API:** `POST <url>` with `{ title, body, type }` (`info` for finished, `success` for resets), plus `urls` when set (stateless `/notify`). The URL can be a saved-config endpoint (`/notify/<key>`).
+  - **Desktop:** native popup via `tauri-plugin-notification`, called from Rust only (no webview capability). Linux: D-Bus notification service; Windows: toast. The plugin shows it in the background and drops display errors, so *Send test* can't tell if no notification service is running.
 - Sending is spawned and never blocks polling. Failures are logged by channel, without URLs or tokens (`reqwest::Error::without_url`). *Send test* (`test_notification`) returns the error to Settings.
 - **Privacy:** messages carry the account label, which defaults to the email address, to whichever server is configured. ntfy.sh topics are public: use a hard-to-guess topic or a token. The ntfy token and Apprise URLs are stored in `settings.json` in plain text (they're the user's own, not Claude credentials).
 

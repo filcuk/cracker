@@ -50,6 +50,7 @@ Open work and things that still need checking. See [AGENTS.md](AGENTS.md#todo) f
   - [ ] *Claude finished* reaches ntfy and an apprise-api server (`docker run -p 8000:8000 caronc/apprise`) once per finished turn
   - [ ] a reset reminder fires once at the reset time (demo mode: `percent: 95`, `resetsAt` a minute ahead) and not below the threshold
   - [ ] a bad server/topic logs a warning without the URL or token
+  - [ ] desktop popups: *Send test* and real events show one on Linux (Cinnamon; also GNOME/KDE) and Windows (installed build: toast shows the app name/icon; `tauri dev` may show it as PowerShell)
 
 ## To do
 

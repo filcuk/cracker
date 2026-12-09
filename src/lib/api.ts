@@ -107,6 +107,8 @@ export interface Settings {
 export interface Channels {
   ntfy: boolean;
   apprise: boolean;
+  /** Native desktop popup. */
+  desktop: boolean;
 }
 
 export type Channel = keyof Channels;

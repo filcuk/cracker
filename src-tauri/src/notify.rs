@@ -1,6 +1,6 @@
 //! Alerts: a Claude Code turn finished, or a session/weekly limit reset after
-//! reaching a threshold. Sent to ntfy and an Apprise API server; each event
-//! picks its channels. See DESIGN.md ("Notifications").
+//! reaching a threshold. Sent to ntfy, an Apprise API server and/or a native
+//! desktop popup; each event picks its channels. See DESIGN.md ("Notifications").
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -10,6 +10,7 @@ use chrono::{DateTime, TimeDelta, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tauri::{AppHandle, Manager};
+use tauri_plugin_notification::NotificationExt;
 
 use crate::poller::Snapshot;
 use crate::settings::SettingsStore;
@@ -92,6 +93,8 @@ pub struct AppriseSettings {
 pub struct Channels {
     pub ntfy: bool,
     pub apprise: bool,
+    /// Native desktop popup.
+    pub desktop: bool,
 }
 
 impl NotifySettings {
@@ -352,6 +355,14 @@ fn dispatch(app: &AppHandle, s: &NotifySettings, events: Vec<Event>) {
         if channels == Channels::default() {
             continue;
         }
+        if channels.desktop
+            && let Err(e) = show_desktop(app, TITLE, &event.body())
+        {
+            log::warn!("desktop notification failed: {e}");
+        }
+        if !(channels.ntfy || channels.apprise) {
+            continue;
+        }
         let app = app.clone();
         let s = s.clone();
         tauri::async_runtime::spawn(async move {
@@ -372,6 +383,16 @@ fn dispatch(app: &AppHandle, s: &NotifySettings, events: Vec<Event>) {
             }
         });
     }
+}
+
+/// Native popup (`tauri-plugin-notification`: D-Bus on Linux, toast on Windows).
+fn show_desktop(app: &AppHandle, title: &str, body: &str) -> Result<(), String> {
+    app.notification()
+        .builder()
+        .title(title)
+        .body(body)
+        .show()
+        .map_err(|e| e.to_string())
 }
 
 /// JSON publish to the server root, so titles and bodies can be any UTF-8
@@ -428,6 +449,7 @@ async fn check(resp: reqwest::Result<reqwest::Response>) -> Result<(), String> {
 pub enum Channel {
     Ntfy,
     Apprise,
+    Desktop,
 }
 
 /// Sends a test message to one channel with the saved settings.
@@ -442,6 +464,7 @@ pub async fn test_notification(app: AppHandle, channel: Channel) -> Result<(), S
         Channel::Ntfy => send_ntfy(client, &s.ntfy, TITLE, body).await,
         Channel::Apprise if s.apprise.url.is_empty() => Err("Set the Apprise URL first.".into()),
         Channel::Apprise => send_apprise(client, &s.apprise, TITLE, body, "info").await,
+        Channel::Desktop => show_desktop(&app, TITLE, body),
     }
 }
 

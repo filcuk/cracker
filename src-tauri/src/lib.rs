@@ -82,6 +82,7 @@ pub fn run() {
             None,
         ))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .manage(WidgetState::default())
         .setup(|app| {
             let store = SettingsStore::load(app.path().app_config_dir().ok());
