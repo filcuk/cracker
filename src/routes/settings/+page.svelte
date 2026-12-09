@@ -216,6 +216,112 @@
 <main>
   {#if view}
     <section>
+      <h2>Widget</h2>
+      <label class="check">
+        <input
+          type="checkbox"
+          checked={view.settings.miniMode}
+          onchange={(e) => save((s) => (s.miniMode = e.currentTarget.checked))}
+        />
+        Mini mode
+      </label>
+      <p class="hint">One line of session rings.</p>
+      <label class="field">
+        <span>Auto-minimise</span>
+        <!-- Same setting as the widget's wand and its hover menu. -->
+        <select
+          class="select"
+          value={view.settings.autoMode}
+          onchange={(e) => {
+            const v = e.currentTarget.value as AutoMode;
+            save((s) => (s.autoMode = v));
+          }}
+        >
+          <option value="off">Off</option>
+          <option value="collapse">Collapse idle accounts</option>
+          <option value="mini">Collapse and minimise</option>
+        </select>
+      </label>
+      <p class="hint">What the widget does while no Claude Code session is working.</p>
+      <label class="field">
+        <span>Minimise widget after</span>
+        <select
+          class="select"
+          disabled={view.settings.autoMode !== "mini"}
+          value={view.settings.autoMiniDelaySecs}
+          onchange={(e) => {
+            const v = Number(e.currentTarget.value);
+            save((s) => (s.autoMiniDelaySecs = v));
+          }}
+        >
+          {#each AUTO_MINI_DELAYS as opt (opt.secs)}
+            <option value={opt.secs}>{opt.label}</option>
+          {/each}
+          {#if !AUTO_MINI_DELAYS.some((o) => o.secs === view?.settings.autoMiniDelaySecs)}
+            <option value={view.settings.autoMiniDelaySecs}>{view.settings.autoMiniDelaySecs} seconds</option>
+          {/if}
+        </select>
+      </label>
+      <label
+        class="field"
+        title="With auto-minimise, a delay not shorter than Minimise widget after is never seen: the widget goes mini first"
+      >
+        <span>Collapse idle accounts after</span>
+        <select
+          class="select"
+          disabled={view.settings.autoMode === "off"}
+          value={view.settings.collapseIdleDelaySecs}
+          onchange={(e) => {
+            const v = Number(e.currentTarget.value);
+            save((s) => (s.collapseIdleDelaySecs = v));
+          }}
+        >
+          {#each AUTO_MINI_DELAYS as opt (opt.secs)}
+            <option value={opt.secs}>{opt.label}</option>
+          {/each}
+          {#if !AUTO_MINI_DELAYS.some((o) => o.secs === view?.settings.collapseIdleDelaySecs)}
+            <option value={view.settings.collapseIdleDelaySecs}>{view.settings.collapseIdleDelaySecs} seconds</option>
+          {/if}
+        </select>
+      </label>
+      <label class="check">
+        <input
+          type="checkbox"
+          checked={view.settings.alwaysOnTop}
+          onchange={(e) => save((s) => (s.alwaysOnTop = e.currentTarget.checked))}
+        />
+        Keep on top of other windows
+      </label>
+      <label
+        class="field"
+        title="The point of the widget that stays put when it changes size, e.g. when minimising or collapsing an account. Not on Wayland."
+      >
+        <span>Anchor to</span>
+        <select
+          class="select"
+          value={view.settings.widgetAnchor}
+          onchange={(e) => {
+            const v = e.currentTarget.value as Anchor;
+            save((s) => (s.widgetAnchor = v));
+          }}
+        >
+          {#each ANCHORS as opt (opt.value)}
+            <option value={opt.value}>{opt.label}</option>
+          {/each}
+        </select>
+      </label>
+      <p class="hint">The part of the widget that stays put when it resizes.</p>
+      <label class="check">
+        <input
+          type="checkbox"
+          checked={view.settings.transparent}
+          onchange={(e) => save((s) => (s.transparent = e.currentTarget.checked))}
+        />
+        Transparent background
+      </label>
+    </section>
+
+    <section>
       <h2>Accounts</h2>
       <p class="hint">
         Each account is a Claude config folder. <code>~/.claude</code> and <code>~/.claude-*</code> are found
@@ -267,168 +373,6 @@
         <button type="submit" disabled={!newPath.trim()}>Add</button>
       </form>
       {#if addError}<p class="error">{addError}</p>{/if}
-    </section>
-
-    <section>
-      <h2>General</h2>
-      <label class="field">
-        <span>Refresh every</span>
-        <select
-          class="select"
-          value={view.settings.pollIntervalSecs}
-          onchange={(e) => save((s) => (s.pollIntervalSecs = Number(e.currentTarget.value)))}
-        >
-          {#each INTERVALS as opt (opt.secs)}
-            <option value={opt.secs}>{opt.label}</option>
-          {/each}
-          {#if !INTERVALS.some((o) => o.secs === view?.settings.pollIntervalSecs)}
-            <option value={view.settings.pollIntervalSecs}>{view.settings.pollIntervalSecs} seconds</option>
-          {/if}
-        </select>
-      </label>
-      <label class="check">
-        <input
-          type="checkbox"
-          checked={view.settings.alwaysOnTop}
-          onchange={(e) => save((s) => (s.alwaysOnTop = e.currentTarget.checked))}
-        />
-        Keep the widget on top of other windows
-      </label>
-      <label class="check">
-        <input
-          type="checkbox"
-          checked={view.settings.miniMode}
-          onchange={(e) => save((s) => (s.miniMode = e.currentTarget.checked))}
-        />
-        Mini mode (one line of session rings)
-      </label>
-      <label class="field" title="What the widget does when no Claude Code session is working">
-        <span>Auto-minimise</span>
-        <!-- Same setting as the widget's wand and its hover menu. -->
-        <select
-          class="select"
-          value={view.settings.autoMode}
-          onchange={(e) => {
-            const v = e.currentTarget.value as AutoMode;
-            save((s) => (s.autoMode = v));
-          }}
-        >
-          <option value="off">Off</option>
-          <option value="collapse">Collapse idle accounts</option>
-          <option value="mini">Collapse and minimise</option>
-        </select>
-      </label>
-      <label class="field" title="Switch to mini mode this long after the last Claude Code session stops working">
-        <span>Minimise after</span>
-        <select
-          class="select"
-          disabled={view.settings.autoMode !== "mini"}
-          value={view.settings.autoMiniDelaySecs}
-          onchange={(e) => {
-            const v = Number(e.currentTarget.value);
-            save((s) => (s.autoMiniDelaySecs = v));
-          }}
-        >
-          {#each AUTO_MINI_DELAYS as opt (opt.secs)}
-            <option value={opt.secs}>{opt.label}</option>
-          {/each}
-          {#if !AUTO_MINI_DELAYS.some((o) => o.secs === view?.settings.autoMiniDelaySecs)}
-            <option value={view.settings.autoMiniDelaySecs}>{view.settings.autoMiniDelaySecs} seconds</option>
-          {/if}
-        </select>
-      </label>
-      <label
-        class="field"
-        title="With auto-minimise, a delay not shorter than Minimise after is never seen: the widget goes mini first"
-      >
-        <span>Collapse idle accounts after</span>
-        <select
-          class="select"
-          disabled={view.settings.autoMode === "off"}
-          value={view.settings.collapseIdleDelaySecs}
-          onchange={(e) => {
-            const v = Number(e.currentTarget.value);
-            save((s) => (s.collapseIdleDelaySecs = v));
-          }}
-        >
-          {#each AUTO_MINI_DELAYS as opt (opt.secs)}
-            <option value={opt.secs}>{opt.label}</option>
-          {/each}
-          {#if !AUTO_MINI_DELAYS.some((o) => o.secs === view?.settings.collapseIdleDelaySecs)}
-            <option value={view.settings.collapseIdleDelaySecs}>{view.settings.collapseIdleDelaySecs} seconds</option>
-          {/if}
-        </select>
-      </label>
-      <label
-        class="field"
-        title="The point of the widget that stays put when it changes size, e.g. when minimising or collapsing an account. Not on Wayland."
-      >
-        <span>Anchor widget to</span>
-        <select
-          class="select"
-          value={view.settings.widgetAnchor}
-          onchange={(e) => {
-            const v = e.currentTarget.value as Anchor;
-            save((s) => (s.widgetAnchor = v));
-          }}
-        >
-          {#each ANCHORS as opt (opt.value)}
-            <option value={opt.value}>{opt.label}</option>
-          {/each}
-        </select>
-      </label>
-      <label class="check">
-        <input
-          type="checkbox"
-          checked={view.settings.transparent}
-          onchange={(e) => save((s) => (s.transparent = e.currentTarget.checked))}
-        />
-        Transparent widget background
-      </label>
-      <label class="check">
-        <input
-          type="checkbox"
-          checked={view.autostart}
-          onchange={(e) => toggleAutostart(e.currentTarget.checked)}
-        />
-        Start at login
-      </label>
-    </section>
-
-    <section>
-      <h2>History</h2>
-      <label class="field">
-        <span>Keep usage history for</span>
-        <input
-          type="number"
-          class="days"
-          min="0"
-          max="36500"
-          step="1"
-          value={view.settings.historyRetentionDays}
-          onchange={(e) => setRetention(e.currentTarget)}
-        />
-        <span>days</span>
-      </label>
-      <p class="hint">Stored locally for future charts. 0 keeps it forever.</p>
-      <label class="check">
-        <input
-          type="checkbox"
-          checked={view.settings.trackUsage}
-          onchange={(e) => save((s) => (s.trackUsage = e.currentTarget.checked))}
-        />
-        Track usage
-      </label>
-      <p class="hint">Limits from each refresh, fetch results and plan changes.</p>
-      <label class="check">
-        <input
-          type="checkbox"
-          checked={view.settings.trackSessions}
-          onchange={(e) => save((s) => (s.trackSessions = e.currentTarget.checked))}
-        />
-        Track sessions
-      </label>
-      <p class="hint">Token use from Claude Code transcripts and session activity.</p>
     </section>
 
     <section>
@@ -583,6 +527,69 @@
         <em>Claude finished</em>: a Claude Code session stops working. Reset alerts arrive when the limit
         resets, if it reached the threshold.
       </p>
+    </section>
+
+    <section>
+      <h2>General</h2>
+      <label class="field">
+        <span>Refresh every</span>
+        <select
+          class="select"
+          value={view.settings.pollIntervalSecs}
+          onchange={(e) => save((s) => (s.pollIntervalSecs = Number(e.currentTarget.value)))}
+        >
+          {#each INTERVALS as opt (opt.secs)}
+            <option value={opt.secs}>{opt.label}</option>
+          {/each}
+          {#if !INTERVALS.some((o) => o.secs === view?.settings.pollIntervalSecs)}
+            <option value={view.settings.pollIntervalSecs}>{view.settings.pollIntervalSecs} seconds</option>
+          {/if}
+        </select>
+      </label>
+      <label class="check">
+        <input
+          type="checkbox"
+          checked={view.autostart}
+          onchange={(e) => toggleAutostart(e.currentTarget.checked)}
+        />
+        Start at login
+      </label>
+    </section>
+
+    <section>
+      <h2>History</h2>
+      <label class="field">
+        <span>Keep usage history for</span>
+        <input
+          type="number"
+          class="days"
+          min="0"
+          max="36500"
+          step="1"
+          value={view.settings.historyRetentionDays}
+          onchange={(e) => setRetention(e.currentTarget)}
+        />
+        <span>days</span>
+      </label>
+      <p class="hint">Stored locally for future charts. 0 keeps it forever.</p>
+      <label class="check">
+        <input
+          type="checkbox"
+          checked={view.settings.trackUsage}
+          onchange={(e) => save((s) => (s.trackUsage = e.currentTarget.checked))}
+        />
+        Track usage
+      </label>
+      <p class="hint">Limits from each refresh, fetch results and plan changes.</p>
+      <label class="check">
+        <input
+          type="checkbox"
+          checked={view.settings.trackSessions}
+          onchange={(e) => save((s) => (s.trackSessions = e.currentTarget.checked))}
+        />
+        Track sessions
+      </label>
+      <p class="hint">Token use from Claude Code transcripts and session activity.</p>
     </section>
 
     {#if error}<p class="error">{error}</p>{/if}

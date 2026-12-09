@@ -42,15 +42,16 @@ cracker detects `~/.claude` and any `~/.claude-*` folders automatically. Account
 
 ## Settings
 
-Open from the widget's ⚙ button or the tray menu. Changes apply immediately.
+Open from the widget's ⚙ button or the tray menu. Changes apply immediately. Sections, most used first:
 
+- **Widget:** **Mini mode**, **Auto-minimise** (off, collapse idle accounts, or collapse and minimise), **Minimise widget after** and **Collapse idle accounts after** (immediately to 5 minutes each; a collapse delay not shorter than the minimise delay just isn't seen, as the widget goes mini first), **Keep on top**, **Anchor to** (the point that stays put when the widget changes size, e.g. *Bottom right* to keep it docked in that corner when it minimises or an account collapses; top left by default; not on Wayland) and **Transparent background** (on by default; turn off for a solid background).
 - **Accounts:** rename (the label defaults to the account email), show or hide, add folders (type a path or *Browse…*), remove added folders.
-- **Refresh every:** 30 seconds to 30 minutes (default 1 minute).
-- **Keep the widget on top**, **Mini mode**, **Auto-minimise** (off, collapse idle accounts, or collapse and minimise), **Minimise after** and **Collapse idle accounts after** (immediately to 5 minutes each; a collapse delay not shorter than the minimise delay just isn't seen, as the widget goes mini first), **Anchor widget to** (the point that stays put when the widget changes size, e.g. *Bottom right* to keep it docked in that corner when it minimises or an account collapses; top left by default; not on Wayland), **Transparent widget background** (on by default; turn off for a solid background) and **Start at login**.
-- **Keep usage history for:** days of usage history to keep (default 90; 0 keeps it forever). Every refresh is logged locally to `history.sqlite3` in `~/.local/share/net.filcuk.cracker/` (Linux) or `%APPDATA%\net.filcuk.cracker\` (Windows), ready for future charts. Delete the file to clear it.
-- **Track usage:** record the usage figures from each refresh (default on).
-- **Track sessions:** record Claude Code session activity and token use per message, read from its local transcripts (`projects/*.jsonl` in each account folder; counts only, never message content). Default on.
 - **Notifications:** send alerts to [ntfy](https://ntfy.sh) (server, topic, optional token) and/or an [Apprise API](https://github.com/caronc/apprise-api) server (`http://host:8000/notify/<key>`, or `/notify` plus your Apprise URLs), show a desktop popup and/or play a sound (three built in, or your own file, with a volume slider). Tick which channels each event uses: **Claude finished** (a Claude Code session stops working), **Session reset** and **Weekly reset** (sent when the limit resets, if it reached the threshold, 90% by default). *Send test* checks a channel. Alerts include the account label, so set one if you don't want your email sent. ntfy.sh topics are public: pick a hard-to-guess topic.
+- **General:** **Refresh every** (30 seconds to 30 minutes, default 1 minute) and **Start at login**.
+- **History:**
+  - **Keep usage history for:** days of usage history to keep (default 90; 0 keeps it forever). Every refresh is logged locally to `history.sqlite3` in `~/.local/share/net.filcuk.cracker/` (Linux) or `%APPDATA%\net.filcuk.cracker\` (Windows), ready for future charts. Delete the file to clear it.
+  - **Track usage:** record the usage figures from each refresh (default on).
+  - **Track sessions:** record Claude Code session activity and token use per message, read from its local transcripts (`projects/*.jsonl` in each account folder; counts only, never message content). Default on.
 
 Settings live in `~/.config/net.filcuk.cracker/` (Linux) or `%APPDATA%\net.filcuk.cracker\` (Windows). Delete `settings.json` to reset them.
 
