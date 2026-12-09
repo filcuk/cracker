@@ -14,6 +14,8 @@ use crate::settings::SettingsStore;
 
 pub const EVENT: &str = "update-available";
 const LATEST_URL: &str = "https://api.github.com/repos/filcuk/cracker/releases/latest";
+/// The repository's releases list, opened when no update is known.
+const RELEASES_PAGE: &str = "https://github.com/filcuk/cracker/releases";
 /// Only release pages of this repository are opened.
 const RELEASES_PREFIX: &str = "https://github.com/filcuk/cracker/releases/";
 /// First check after start (out of the way of the first poll), then daily.
@@ -121,13 +123,12 @@ pub fn get_update(app: AppHandle) -> Option<Update> {
     app.state::<Updates>().0.lock().unwrap().clone()
 }
 
-/// Opens the found release's page in the browser (the webview only asks;
-/// the URL is the one checked in [`newer`]).
+/// Opens the found release's page in the browser, or the releases list when
+/// there's no update (the webview only asks; the URL is the one checked in
+/// [`newer`] or a constant).
 #[tauri::command]
 pub fn open_release_page(app: AppHandle) -> Result<(), String> {
-    let url = get_update(app.clone())
-        .map(|u| u.url)
-        .ok_or("No update found.")?;
+    let url = get_update(app.clone()).map_or_else(|| RELEASES_PAGE.to_string(), |u| u.url);
     app.opener()
         .open_url(url, None::<&str>)
         .map_err(|e| e.to_string())

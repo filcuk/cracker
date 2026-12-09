@@ -233,7 +233,7 @@ export const getUpdate = () => invoke<Update | null>("get_update");
 /** Sent when a newer release is found, or `null` when it's cleared. */
 export const onUpdateAvailable = (cb: (u: Update | null) => void): Promise<UnlistenFn> =>
   listen<Update | null>("update-available", (e) => cb(e.payload));
-/** Opens the found release's page in the browser (Rust checks the URL). */
+/** Opens the found release's page in the browser, or the releases list without one (Rust picks the URL). */
 export const openReleasePage = () => invoke<void>("open_release_page");
 
 export const onSettingsChanged = (cb: (s: Settings) => void): Promise<UnlistenFn> =>

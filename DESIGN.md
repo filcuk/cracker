@@ -88,7 +88,7 @@ Owned by `notify.rs`; settings under `notifications` in `settings.json`.
 
 - **`updates.rs`:** 30s after start, then daily, `GET https://api.github.com/repos/filcuk/cracker/releases/latest` (unauthenticated; that endpoint skips drafts and prereleases). The request carries only the app's User-Agent (`cracker/<version>`), the same client as every other request (`http_client`). Failures (offline, GitHub's 60/hour limit, no release yet) are logged at debug level and shown nowhere.
 - A release counts if its `tag_name` (`v` optional) parses as semver and is newer than the running app, and its `html_url` is under `https://github.com/filcuk/cracker/releases/`. It's kept in memory (`get_update`) and sent as `update-available` (`{ version, url }`, or `null` when cleared).
-- The widget shows a "!" badge on the Settings button; the Settings window shows a banner with *View release*, which calls `open_release_page`: Rust opens the stored URL with `tauri-plugin-opener`, so the webview needs no opener permission and can't open anything else.
+- The widget shows a "!" badge on the Settings button; the Settings window shows a banner with *View release*, which calls `open_release_page`: Rust opens the stored URL with `tauri-plugin-opener`, so the webview needs no opener permission and can't open anything else. The *Check for updates* hint's *See releases* calls it too; with no update found it opens the releases list (a constant).
 - *Check for updates* (`checkForUpdates`, default on, Settings › General): turning it on checks at once; off clears a found update. Nothing is downloaded or installed (no auto-updater, see TODO.md).
 
 ## Security

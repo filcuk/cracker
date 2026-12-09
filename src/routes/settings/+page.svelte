@@ -596,7 +596,12 @@
         />
         Check for updates
       </label>
-      <p class="hint">Once a day, asks GitHub for the latest release. Nothing is downloaded.</p>
+      <p class="hint">
+        Once a day, asks GitHub for the latest release. Nothing is downloaded.
+        <button class="text-link" onclick={() => openReleasePage().catch((e) => (error = String(e)))}
+          >See releases</button
+        >
+      </p>
     </section>
 
     <section>
@@ -903,6 +908,19 @@
   }
   .link {
     margin-left: auto;
+  }
+  /* A button that reads as a link inside hint text. */
+  button.text-link {
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    color: inherit;
+    text-decoration: underline;
+  }
+  button.text-link:hover {
+    background: none;
+    color: var(--text);
   }
   .date {
     margin-left: 8px;
