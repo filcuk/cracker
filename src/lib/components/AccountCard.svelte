@@ -17,8 +17,17 @@
     now: Date;
     /** Just the name and session % (no session counts, bars or note; the note moves to the tooltip). */
     compact?: boolean;
+    /** Makes the card clickable (expand/collapse an idle account). */
+    onToggle?: () => void;
   }
-  let { account, now, compact = false }: Props = $props();
+  let { account, now, compact = false, onToggle }: Props = $props();
+
+  function key(e: KeyboardEvent) {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      onToggle?.();
+    }
+  }
 
   const session = $derived(account.usage?.session ?? null);
   const week = $derived(account.usage?.week ?? null);
@@ -27,11 +36,19 @@
   const note = $derived([account.message, age].filter(Boolean).join(" · "));
 </script>
 
+<!-- The role is set to "button" whenever tabindex is (clickable cards); the check can't see that. -->
+<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <section
   class="card"
   class:dim={age !== null}
   class:busy={account.sessions.active > 0}
   class:compact
+  class:clickable={onToggle}
+  role={onToggle ? "button" : undefined}
+  tabindex={onToggle ? 0 : undefined}
+  aria-expanded={onToggle ? !compact : undefined}
+  onclick={onToggle}
+  onkeydown={onToggle ? key : undefined}
   title={compact && note ? [note, age && asOfExact(account)].filter(Boolean).join("\n") : undefined}
 >
   <header>
@@ -132,6 +149,16 @@
   }
   .card.compact {
     padding-block: 8px;
+  }
+  .card.clickable {
+    cursor: pointer;
+  }
+  .card.clickable:hover {
+    background: rgba(255, 255, 255, 0.08);
+  }
+  .card.clickable:focus-visible {
+    outline: 1px solid var(--ok);
+    outline-offset: -1px;
   }
   /* Session % on a compact card, lined up with the full rows' %. */
   header .value {

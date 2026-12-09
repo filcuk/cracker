@@ -2,7 +2,8 @@
   // The widget: one stacked card per account, or in mini mode one line of
   // session rings. The window is frameless, dragged from anywhere but the
   // buttons, and resized to fit its content.
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
+  import { SvelteSet } from "svelte/reactivity";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { LogicalSize } from "@tauri-apps/api/dpi";
   import {
@@ -130,9 +131,47 @@
     }, SWITCH_MS);
   }
 
-  function drag(e: MouseEvent) {
+  // Drag the window once the mouse moves a few px with the button held, so a
+  // plain click still reaches the cards (expanding collapsed accounts).
+  const DRAG_THRESHOLD = 4;
+  let pressAt: { x: number; y: number } | null = null;
+
+  function press(e: MouseEvent) {
     if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
-    appWindow.startDragging();
+    pressAt = { x: e.screenX, y: e.screenY };
+  }
+
+  function move(e: MouseEvent) {
+    if (!pressAt) return;
+    if (!(e.buttons & 1)) {
+      pressAt = null; // released outside the window
+      return;
+    }
+    if (Math.hypot(e.screenX - pressAt.x, e.screenY - pressAt.y) >= DRAG_THRESHOLD) {
+      pressAt = null;
+      appWindow.startDragging();
+    }
+  }
+
+  // Idle accounts the user expanded by clicking (auto-minimise collapses them
+  // otherwise). Cleared for an account when it starts or stops working.
+  const expanded = new SvelteSet<string>();
+  const wasWorking = new Map<string, boolean>();
+  $effect(() => {
+    const accounts = snapshot?.accounts ?? [];
+    untrack(() => {
+      for (const a of accounts) {
+        const working = a.sessions.active > 0;
+        if (wasWorking.get(a.id) !== undefined && wasWorking.get(a.id) !== working) {
+          expanded.delete(a.id);
+        }
+        wasWorking.set(a.id, working);
+      }
+    });
+  });
+
+  function toggleExpanded(id: string) {
+    if (!expanded.delete(id)) expanded.add(id);
   }
 
   function refresh() {
@@ -143,7 +182,15 @@
 
 <!-- Dragging is a mouse-only affordance; all actions are real buttons. -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<main bind:this={root} class:mini class:switching class:opaque={!transparent} onmousedown={drag}>
+<main
+  bind:this={root}
+  class:mini
+  class:switching
+  class:opaque={!transparent}
+  onmousedown={press}
+  onmousemove={move}
+  onmouseup={() => (pressAt = null)}
+>
   {#if mini}
     {#if snapshot === null}
       <span class="empty">…</span>
@@ -209,8 +256,14 @@
       <p class="empty">No Claude accounts found. Log in with Claude Code first.</p>
     {:else}
       {#each snapshot.accounts as account (account.id)}
-        <!-- With auto-minimise on, idle accounts collapse to one line. -->
-        <AccountCard {account} {now} compact={autoMini && account.sessions.active === 0} />
+        <!-- With auto-minimise on, idle accounts collapse to one line; click to expand. -->
+        {@const idle = autoMini && account.sessions.active === 0}
+        <AccountCard
+          {account}
+          {now}
+          compact={idle && !expanded.has(account.id)}
+          onToggle={idle ? () => toggleExpanded(account.id) : undefined}
+        />
       {/each}
     {/if}
   {/if}
