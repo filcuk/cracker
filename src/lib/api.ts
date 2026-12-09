@@ -99,6 +99,33 @@ export interface Settings {
   trackSessions: boolean;
   /** Translucent widget background (default on). */
   transparent: boolean;
+  /** Alerts (see src-tauri/src/notify.rs). */
+  notifications: NotifySettings;
+}
+
+/** Which channels an event is sent to. */
+export interface Channels {
+  ntfy: boolean;
+  apprise: boolean;
+}
+
+export type Channel = keyof Channels;
+
+export interface NotifySettings {
+  /** Empty topic: ntfy is off. */
+  ntfy: { server: string; topic: string; token: string | null };
+  /** Empty url: Apprise is off; urls only for the stateless /notify endpoint. */
+  apprise: { url: string; urls: string };
+  /** A Claude Code turn finished. */
+  turnDone: Channels;
+  /** The 5-hour window reset after reaching sessionResetPercent. */
+  sessionReset: Channels;
+  /** The 7-day window reset after reaching weekResetPercent. */
+  weekReset: Channels;
+  /** 1–100 */
+  sessionResetPercent: number;
+  /** 1–100 */
+  weekResetPercent: number;
 }
 
 export interface AccountInfo {
@@ -124,6 +151,9 @@ export const saveSettings = (settings: Settings) =>
 export const setAutostart = (enabled: boolean) =>
   invoke<SettingsView>("set_autostart", { enabled });
 export const pickFolder = () => invoke<string | null>("pick_folder");
+/** Sends a test message with the saved settings; rejects with the error text. */
+export const testNotification = (channel: Channel) =>
+  invoke<void>("test_notification", { channel });
 export const expandPath = (path: string) => invoke<string>("expand_path", { path });
 
 export const onSettingsChanged = (cb: (s: Settings) => void): Promise<UnlistenFn> =>

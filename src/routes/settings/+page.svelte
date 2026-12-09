@@ -8,7 +8,10 @@
     pickFolder,
     saveSettings,
     setAutostart,
+    testNotification,
     type AccountInfo,
+    type Channel,
+    type NotifySettings,
     type Settings,
     type SettingsView,
   } from "#lib/api.ts";
@@ -37,7 +40,22 @@
     { secs: 300, label: "5 minutes" },
   ];
 
+  const CHANNELS: { key: Channel; label: string }[] = [
+    { key: "ntfy", label: "ntfy" },
+    { key: "apprise", label: "Apprise" },
+  ];
+
+  type EventKey = "turnDone" | "sessionReset" | "weekReset";
+  type PercentKey = "sessionResetPercent" | "weekResetPercent";
+  const EVENTS: { key: EventKey; label: string; percent?: PercentKey }[] = [
+    { key: "turnDone", label: "Claude finished" },
+    { key: "sessionReset", label: "Session reset", percent: "sessionResetPercent" },
+    { key: "weekReset", label: "Weekly reset", percent: "weekResetPercent" },
+  ];
+
   let view = $state<SettingsView | null>(null);
+  /** Result of the last *Send test* per channel. */
+  let testResult = $state<Partial<Record<Channel, { ok: boolean; text: string }>>>({});
   let newPath = $state("");
   let addError = $state("");
   let error = $state("");
@@ -60,6 +78,30 @@
       return;
     }
     save((s) => (s.historyRetentionDays = days));
+  }
+
+  /** Whole percent 1–100; anything else puts the saved value back. */
+  function setPercent(input: HTMLInputElement, key: PercentKey) {
+    const pct = Number(input.value);
+    if (input.value.trim() === "" || !Number.isInteger(pct) || pct < 1 || pct > 100) {
+      input.value = String(view?.settings.notifications[key] ?? 90);
+      return;
+    }
+    save((s) => (s.notifications[key] = pct));
+  }
+
+  function saveNotify(change: (n: NotifySettings) => void) {
+    return save((s) => change(s.notifications));
+  }
+
+  async function sendTest(channel: Channel) {
+    testResult[channel] = { ok: true, text: "Sending…" };
+    try {
+      await testNotification(channel);
+      testResult[channel] = { ok: true, text: "Sent." };
+    } catch (e) {
+      testResult[channel] = { ok: false, text: String(e) };
+    }
   }
 
   async function save(change: (s: Settings) => void) {
@@ -126,6 +168,15 @@
     }
   }
 </script>
+
+{#snippet test(channel: Channel, disabled: boolean)}
+  <div class="row">
+    <button class="small" {disabled} onclick={() => sendTest(channel)}>Send test</button>
+    {#if testResult[channel]}
+      <span class={testResult[channel]?.ok ? "hint" : "error"}>{testResult[channel]?.text}</span>
+    {/if}
+  </div>
+{/snippet}
 
 <main>
   {#if view}
@@ -315,6 +366,112 @@
       <p class="hint">Token use from Claude Code transcripts and session activity.</p>
     </section>
 
+    <section>
+      <h2>Notifications</h2>
+      <p class="hint">
+        Alerts include the account label (by default its email address). ntfy.sh topics are public: pick a
+        hard-to-guess topic or use a token.
+      </p>
+
+      <h3>ntfy</h3>
+      <label class="field kv">
+        <span>Server</span>
+        <input
+          type="text"
+          placeholder="https://ntfy.sh"
+          value={view.settings.notifications.ntfy.server}
+          onchange={(e) => saveNotify((n) => (n.ntfy.server = e.currentTarget.value))}
+        />
+      </label>
+      <label class="field kv">
+        <span>Topic</span>
+        <input
+          type="text"
+          placeholder="Not set (off)"
+          value={view.settings.notifications.ntfy.topic}
+          onchange={(e) => saveNotify((n) => (n.ntfy.topic = e.currentTarget.value))}
+        />
+      </label>
+      <label class="field kv">
+        <span>Token</span>
+        <input
+          type="password"
+          placeholder="Optional"
+          value={view.settings.notifications.ntfy.token ?? ""}
+          onchange={(e) => saveNotify((n) => (n.ntfy.token = e.currentTarget.value || null))}
+        />
+      </label>
+      {@render test("ntfy", !view.settings.notifications.ntfy.topic)}
+
+      <h3>Apprise API</h3>
+      <label class="field kv">
+        <span>URL</span>
+        <input
+          type="text"
+          placeholder="http://host:8000/notify/<key>"
+          value={view.settings.notifications.apprise.url}
+          onchange={(e) => saveNotify((n) => (n.apprise.url = e.currentTarget.value))}
+        />
+      </label>
+      <label class="field kv">
+        <span>URLs</span>
+        <input
+          type="text"
+          placeholder="Optional, for stateless /notify"
+          value={view.settings.notifications.apprise.urls}
+          onchange={(e) => saveNotify((n) => (n.apprise.urls = e.currentTarget.value))}
+        />
+      </label>
+      {@render test("apprise", !view.settings.notifications.apprise.url)}
+
+      <h3>Send when</h3>
+      <table class="events">
+        <thead>
+          <tr>
+            <th></th>
+            {#each CHANNELS as ch (ch.key)}<th>{ch.label}</th>{/each}
+          </tr>
+        </thead>
+        <tbody>
+          {#each EVENTS as ev (ev.key)}
+            <tr>
+              <td>
+                {ev.label}
+                {#if ev.percent}
+                  {@const key = ev.percent}
+                  <span class="muted">after ≥</span>
+                  <input
+                    type="number"
+                    class="pct"
+                    min="1"
+                    max="100"
+                    step="1"
+                    aria-label="{ev.label} threshold (%)"
+                    value={view.settings.notifications[key]}
+                    onchange={(e) => setPercent(e.currentTarget, key)}
+                  /><span class="muted">%</span>
+                {/if}
+              </td>
+              {#each CHANNELS as ch (ch.key)}
+                <td class="cell">
+                  <input
+                    type="checkbox"
+                    aria-label="{ev.label} via {ch.label}"
+                    checked={view.settings.notifications[ev.key][ch.key]}
+                    onchange={(e) => saveNotify((n) => (n[ev.key][ch.key] = e.currentTarget.checked))}
+                  />
+                </td>
+              {/each}
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+      <p class="hint">
+        <em>Claude finished</em>: a Claude Code session stops working. Reset alerts arrive when the limit
+        resets, if it reached the threshold.
+      </p>
+    </section>
+
     {#if error}<p class="error">{error}</p>{/if}
   {:else}
     <p class="hint">Loading…</p>
@@ -426,6 +583,7 @@
     color: var(--muted);
   }
   input[type="text"],
+  input[type="password"],
   input[type="number"],
   select {
     font: inherit;
@@ -490,6 +648,45 @@
   }
   input.days {
     width: 6ch;
+  }
+  h3 {
+    margin: 4px 0 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .field > span:first-child {
+    flex-shrink: 0;
+  }
+  .kv > span:first-child {
+    width: 3.5em;
+  }
+  input[type="password"] {
+    flex: 1;
+    min-width: 0;
+  }
+  input.pct {
+    width: 5ch;
+    padding: 2px 4px;
+  }
+  .muted {
+    color: var(--muted);
+  }
+  table.events {
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+  table.events th {
+    font-weight: 500;
+    color: var(--muted);
+    padding: 0 8px 4px;
+  }
+  table.events td {
+    padding: 3px 0;
+  }
+  table.events td.cell {
+    text-align: center;
+    padding: 3px 8px;
   }
   .field {
     display: flex;
