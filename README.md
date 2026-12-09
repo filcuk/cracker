@@ -49,7 +49,7 @@ Open from the widget's ⚙ button or the tray menu. Changes apply immediately.
 - **Keep the widget on top**, **Mini mode**, **Auto-minimise after** (never, or immediately to 5 minutes), **Collapse idle accounts after** (never, or a delay shorter than auto-minimise's), **Transparent widget background** (on by default; turn off for a solid background) and **Start at login**.
 - **Keep usage history for:** days of usage history to keep (default 90; 0 keeps it forever). Every refresh is logged locally to `history.sqlite3` in `~/.local/share/net.filcuk.cracker/` (Linux) or `%APPDATA%\net.filcuk.cracker\` (Windows), ready for future charts. Delete the file to clear it.
 - **Track usage:** record the usage figures from each refresh (default on).
-- **Track sessions:** record Claude Code session data, such as token use (default on).
+- **Track sessions:** record Claude Code session activity and token use per message, read from its local transcripts (`projects/*.jsonl` in each account folder; counts only, never message content). Default on.
 
 Settings live in `~/.config/net.filcuk.cracker/` (Linux) or `%APPDATA%\net.filcuk.cracker\` (Windows). Delete `settings.json` to reset them.
 

@@ -14,6 +14,7 @@ use chrono::{DateTime, TimeDelta, Utc};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::sessions::SessionCounts;
+use crate::transcripts::TokenRow;
 use crate::usage::{FetchError, Usage, Window};
 
 pub const FILE: &str = "history.sqlite3";
@@ -40,6 +41,8 @@ const SAME_WINDOW_MS: i64 = 60_000;
 /// - `fetches`: the outcome of every request to the usage endpoint.
 /// - `plans`: the account's plan, written when it changes.
 /// - `session_counts`: working/idle Claude Code sessions, written on change.
+/// - `tokens`: token counts per API message, from Claude Code's transcripts
+///   (`transcripts.rs`); `transcript_files` remembers how far each was read.
 const SCHEMA: &str = "
     CREATE TABLE IF NOT EXISTS usage (
         account           TEXT    NOT NULL,
@@ -100,15 +103,45 @@ const SCHEMA: &str = "
     );
     CREATE INDEX IF NOT EXISTS session_counts_account_time ON session_counts (account, at);
     CREATE INDEX IF NOT EXISTS session_counts_time ON session_counts (at);
+
+    CREATE TABLE IF NOT EXISTS tokens (
+        account        TEXT    NOT NULL,
+        message_id     TEXT    NOT NULL,
+        at             INTEGER NOT NULL,
+        session_id     TEXT,
+        project        TEXT,
+        model          TEXT,
+        sidechain      INTEGER NOT NULL,
+        input          INTEGER NOT NULL,
+        output         INTEGER NOT NULL,
+        thinking       INTEGER NOT NULL,
+        cache_read     INTEGER NOT NULL,
+        cache_write_5m INTEGER NOT NULL,
+        cache_write_1h INTEGER NOT NULL,
+        web_search     INTEGER NOT NULL,
+        web_fetch      INTEGER NOT NULL,
+        service_tier   TEXT,
+        speed          TEXT,
+        PRIMARY KEY (account, message_id)
+    );
+    CREATE INDEX IF NOT EXISTS tokens_account_time ON tokens (account, at);
+    CREATE INDEX IF NOT EXISTS tokens_time ON tokens (at);
+
+    CREATE TABLE IF NOT EXISTS transcript_files (
+        path    TEXT    PRIMARY KEY,
+        account TEXT    NOT NULL,
+        offset  INTEGER NOT NULL
+    );
 ";
 
 /// Tables, the time column retention prunes them by, and rows to keep anyway.
-const PRUNED: [(&str, &str, &str); 6] = [
+const PRUNED: [(&str, &str, &str); 7] = [
     ("usage", "fetched_at", ""),
     ("usage_windows", "fetched_at", ""),
     ("window_peaks", "resets_at", ""),
     ("fetches", "at", ""),
     ("session_counts", "at", ""),
+    ("tokens", "at", ""),
     // Each account's latest plan stays: it's still the current one.
     (
         "plans",
@@ -405,6 +438,97 @@ impl History {
         });
     }
 
+    /// Whether session data is being recorded now.
+    pub fn tracks_sessions(&self) -> bool {
+        self.track_sessions.load(Ordering::Relaxed)
+    }
+
+    /// Rows older than this (Unix ms) are pruned; `None` keeps everything.
+    pub fn cutoff_ms(&self) -> Option<i64> {
+        self.cutoff(Utc::now()).map(|t| t.timestamp_millis())
+    }
+
+    fn cutoff(&self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+        match self.retention_days.load(Ordering::Relaxed) {
+            0 => None,
+            days => now.checked_sub_signed(TimeDelta::days(i64::from(days))),
+        }
+    }
+
+    /// How far each of the account's transcript files has been read (bytes).
+    pub fn transcript_offsets(&self, account: &str) -> HashMap<String, u64> {
+        let mut out = HashMap::new();
+        self.with_conn("read transcript offsets", |c| {
+            let mut stmt =
+                c.prepare("SELECT path, offset FROM transcript_files WHERE account = ?1")?;
+            let rows = stmt.query_map(params![account], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+            })?;
+            for row in rows {
+                let (path, offset) = row?;
+                out.insert(path, u64::try_from(offset).unwrap_or(0));
+            }
+            Ok(())
+        });
+        out
+    }
+
+    /// Adds the token rows read from one transcript file and its new offset,
+    /// in one transaction so a crash can't skip or double-count lines. A
+    /// message seen before keeps the larger of each count. Session tracking only.
+    pub fn record_transcript(&self, account: &str, path: &str, offset: u64, rows: &[TokenRow]) {
+        if !self.tracks_sessions() {
+            return;
+        }
+        self.with_conn("record transcript tokens", |c| {
+            let tx = c.unchecked_transaction()?;
+            {
+                let mut insert = tx.prepare_cached(
+                    "INSERT INTO tokens (account, message_id, at, session_id, project, model,
+                        sidechain, input, output, thinking, cache_read, cache_write_5m,
+                        cache_write_1h, web_search, web_fetch, service_tier, speed)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+                     ON CONFLICT (account, message_id) DO UPDATE SET
+                        input = MAX(input, excluded.input),
+                        output = MAX(output, excluded.output),
+                        thinking = MAX(thinking, excluded.thinking),
+                        cache_read = MAX(cache_read, excluded.cache_read),
+                        cache_write_5m = MAX(cache_write_5m, excluded.cache_write_5m),
+                        cache_write_1h = MAX(cache_write_1h, excluded.cache_write_1h),
+                        web_search = MAX(web_search, excluded.web_search),
+                        web_fetch = MAX(web_fetch, excluded.web_fetch)",
+                )?;
+                for r in rows {
+                    insert.execute(params![
+                        account,
+                        r.message_id,
+                        r.at,
+                        r.session_id,
+                        r.project,
+                        r.model,
+                        r.sidechain,
+                        r.input,
+                        r.output,
+                        r.thinking,
+                        r.cache_read,
+                        r.cache_write_5m,
+                        r.cache_write_1h,
+                        r.web_search,
+                        r.web_fetch,
+                        r.service_tier,
+                        r.speed,
+                    ])?;
+                }
+            }
+            tx.execute(
+                "INSERT INTO transcript_files (path, account, offset) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (path) DO UPDATE SET account = excluded.account, offset = excluded.offset",
+                params![path, account, i64::try_from(offset).unwrap_or(i64::MAX)],
+            )?;
+            tx.commit()
+        });
+    }
+
     /// New retention from settings; applied right away.
     pub fn set_retention(&self, days: u32) {
         self.retention_days.store(days, Ordering::Relaxed);
@@ -422,11 +546,7 @@ impl History {
     }
 
     fn prune(&self, now: DateTime<Utc>) {
-        let days = self.retention_days.load(Ordering::Relaxed);
-        if days == 0 {
-            return;
-        }
-        let Some(cutoff) = now.checked_sub_signed(TimeDelta::days(i64::from(days))) else {
+        let Some(cutoff) = self.cutoff(now) else {
             return;
         };
         self.with_conn("prune usage history", |c| {

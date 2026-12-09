@@ -7,6 +7,7 @@ mod poller;
 mod sessions;
 mod settings;
 mod settings_ui;
+mod transcripts;
 mod tray;
 mod usage;
 mod widget;

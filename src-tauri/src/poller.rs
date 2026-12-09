@@ -250,6 +250,7 @@ pub async fn run(poller: Arc<Poller>, app: AppHandle) {
         let history = app.state::<History>();
         record_history(&history, &snapshot, started, &passes);
         record_sessions(&history, &snapshot);
+        scan_transcripts(&app, &snapshot);
         snapshot.next_fetch = next_fetch(backoffs.values(), config.interval);
         poller.snapshot.lock().unwrap().next_fetch = snapshot.next_fetch.clone();
         publish(&app, &snapshot);
@@ -316,6 +317,23 @@ fn record_sessions(history: &History, snapshot: &Snapshot) {
             .iter()
             .map(|a| (a.id.as_str(), a.sessions)),
     );
+}
+
+/// Reads new token usage from the shown accounts' transcripts in the
+/// background (session tracking only). Not called in demo mode.
+fn scan_transcripts(app: &AppHandle, snapshot: &Snapshot) {
+    if !app.state::<History>().tracks_sessions() {
+        return;
+    }
+    let accounts: Vec<(String, PathBuf)> = snapshot
+        .accounts
+        .iter()
+        .map(|a| (a.id.clone(), PathBuf::from(&a.dir)))
+        .collect();
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::transcripts::scan_all(&app.state::<History>(), &accounts);
+    });
 }
 
 /// Sends a new snapshot to all windows and lets auto-minimise react to it.
