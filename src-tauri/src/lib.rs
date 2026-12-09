@@ -135,6 +135,8 @@ pub fn run() {
             settings_ui::pick_folder,
             settings_ui::expand_path,
             notify::test_notification,
+            notify::read_custom_sound,
+            settings_ui::pick_sound_file,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

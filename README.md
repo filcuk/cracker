@@ -50,7 +50,7 @@ Open from the widget's ⚙ button or the tray menu. Changes apply immediately.
 - **Keep usage history for:** days of usage history to keep (default 90; 0 keeps it forever). Every refresh is logged locally to `history.sqlite3` in `~/.local/share/net.filcuk.cracker/` (Linux) or `%APPDATA%\net.filcuk.cracker\` (Windows), ready for future charts. Delete the file to clear it.
 - **Track usage:** record the usage figures from each refresh (default on).
 - **Track sessions:** record Claude Code session activity and token use per message, read from its local transcripts (`projects/*.jsonl` in each account folder; counts only, never message content). Default on.
-- **Notifications:** send alerts to [ntfy](https://ntfy.sh) (server, topic, optional token) and/or an [Apprise API](https://github.com/caronc/apprise-api) server (`http://host:8000/notify/<key>`, or `/notify` plus your Apprise URLs), and/or show a desktop popup. Tick which channels each event uses: **Claude finished** (a Claude Code session stops working), **Session reset** and **Weekly reset** (sent when the limit resets, if it reached the threshold, 90% by default). *Send test* checks a channel. Alerts include the account label, so set one if you don't want your email sent. ntfy.sh topics are public: pick a hard-to-guess topic.
+- **Notifications:** send alerts to [ntfy](https://ntfy.sh) (server, topic, optional token) and/or an [Apprise API](https://github.com/caronc/apprise-api) server (`http://host:8000/notify/<key>`, or `/notify` plus your Apprise URLs), show a desktop popup and/or play a sound (three built in, or your own file, with a volume slider). Tick which channels each event uses: **Claude finished** (a Claude Code session stops working), **Session reset** and **Weekly reset** (sent when the limit resets, if it reached the threshold, 90% by default). *Send test* checks a channel. Alerts include the account label, so set one if you don't want your email sent. ntfy.sh topics are public: pick a hard-to-guess topic.
 
 Settings live in `~/.config/net.filcuk.cracker/` (Linux) or `%APPDATA%\net.filcuk.cracker\` (Windows). Delete `settings.json` to reset them.
 
@@ -70,9 +70,10 @@ Settings live in `~/.config/net.filcuk.cracker/` (Linux) or `%APPDATA%\net.filcu
 | Account shows **stale** | Run Claude Code with that account (`CLAUDE_CONFIG_DIR=… claude`) so it refreshes its login. |
 | Account missing | Add its config folder in Settings. The folder must contain `.credentials.json`. |
 | Widget background missing or text smeared (Linux) | cracker sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` by default. If you've set it to `0` yourself, unset it. |
-| Notification not arriving | Use *Send test* in Settings; it shows the server's error. No desktop popups on Linux: a notification service (usually part of the desktop) must be running. Check the event's channel is ticked. Errors are also in the app log. |
+| Notification not arriving | Use *Send test* in Settings; it shows the server's error. No desktop popups on Linux: a notification service (usually part of the desktop) must be running. Check the event's channel is ticked. Errors are also in the app log. No sound on Linux: WebKitGTK needs a GStreamer mp3 decoder (e.g. `gstreamer1.0-plugins-good`). |
 | Widget won't stay on top or keep its position (Linux, Wayland) | Wayland limits window placement. Try an X11 session. |
 
 ## Credits
 
 UI icons from [Lucide](https://lucide.dev) (ISC license).
+Notification sounds made with [ElevenLabs](https://elevenlabs.io) sound effects (royalty free).

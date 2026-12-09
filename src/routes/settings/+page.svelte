@@ -6,6 +6,7 @@
     getSettingsView,
     onSettingsChanged,
     pickFolder,
+    pickSoundFile,
     saveSettings,
     setAutostart,
     testNotification,
@@ -16,6 +17,7 @@
     type SettingsView,
   } from "#lib/api.ts";
   import { latestRelease } from "#lib/changelog.ts";
+  import { playSound, SOUNDS } from "#lib/sound.ts";
 
   const release = latestRelease();
 
@@ -44,6 +46,7 @@
     { key: "ntfy", label: "ntfy" },
     { key: "apprise", label: "Apprise" },
     { key: "desktop", label: "Desktop" },
+    { key: "sound", label: "Sound" },
   ];
 
   type EventKey = "turnDone" | "sessionReset" | "weekReset";
@@ -96,13 +99,28 @@
   }
 
   async function sendTest(channel: Channel) {
-    testResult[channel] = { ok: true, text: "Sending…" };
+    testResult[channel] = { ok: true, text: channel === "sound" ? "Playing…" : "Sending…" };
     try {
+      if (channel === "sound") {
+        if (!view) return;
+        await playSound($state.snapshot(view.settings.notifications.sound));
+        testResult[channel] = { ok: true, text: "Played." };
+        return;
+      }
       await testNotification(channel);
       testResult[channel] = { ok: true, text: "Sent." };
     } catch (e) {
       testResult[channel] = { ok: false, text: String(e) };
     }
+  }
+
+  async function chooseSoundFile() {
+    const path = await pickSoundFile();
+    if (path)
+      await saveNotify((n) => {
+        n.sound.customFile = path;
+        n.sound.choice = "custom";
+      });
   }
 
   async function save(change: (s: Settings) => void) {
@@ -172,7 +190,9 @@
 
 {#snippet test(channel: Channel, disabled: boolean)}
   <div class="row">
-    <button class="small" {disabled} onclick={() => sendTest(channel)}>Send test</button>
+    <button class="small" {disabled} onclick={() => sendTest(channel)}
+      >{channel === "sound" ? "Play" : "Send test"}</button
+    >
     {#if testResult[channel]}
       <span class={testResult[channel]?.ok ? "hint" : "error"}>{testResult[channel]?.text}</span>
     {/if}
@@ -429,6 +449,50 @@
       <p class="hint">A popup from your system's notification service.</p>
       {@render test("desktop", false)}
 
+      <h3>Sound</h3>
+      <label class="field kv">
+        <span>Sound</span>
+        <select
+          class="select"
+          value={view.settings.notifications.sound.choice}
+          onchange={(e) => {
+            const v = e.currentTarget.value;
+            if (v === "custom" && !view?.settings.notifications.sound.customFile) {
+              e.currentTarget.value = view?.settings.notifications.sound.choice ?? SOUNDS[0].id;
+              chooseSoundFile();
+              return;
+            }
+            saveNotify((n) => (n.sound.choice = v));
+          }}
+        >
+          {#each SOUNDS as snd (snd.id)}
+            <option value={snd.id}>{snd.label}</option>
+          {/each}
+          <option value="custom">Custom file…</option>
+        </select>
+        {#if view.settings.notifications.sound.choice === "custom"}
+          <button class="small" onclick={chooseSoundFile}>Choose…</button>
+        {/if}
+      </label>
+      {#if view.settings.notifications.sound.choice === "custom" && view.settings.notifications.sound.customFile}
+        <p class="hint path" title={view.settings.notifications.sound.customFile}>
+          {view.settings.notifications.sound.customFile}
+        </p>
+      {/if}
+      <label class="field kv">
+        <span>Volume</span>
+        <input
+          type="range"
+          min="0"
+          max="100"
+          step="5"
+          value={view.settings.notifications.sound.volume}
+          onchange={(e) => saveNotify((n) => (n.sound.volume = Number(e.currentTarget.value)))}
+        />
+        <span class="muted">{view.settings.notifications.sound.volume}%</span>
+      </label>
+      {@render test("sound", false)}
+
       <h3>Send when</h3>
       <table class="events">
         <thead>
@@ -669,6 +733,11 @@
   input[type="password"] {
     flex: 1;
     min-width: 0;
+  }
+  input[type="range"] {
+    flex: 1;
+    min-width: 0;
+    accent-color: var(--ok);
   }
   input.pct {
     width: 5ch;

@@ -109,6 +109,16 @@ export interface Channels {
   apprise: boolean;
   /** Native desktop popup. */
   desktop: boolean;
+  /** Sound played by the widget. */
+  sound: boolean;
+}
+
+export interface SoundSettings {
+  /** A bundled sound id (see #lib/sound.ts) or "custom" for customFile. */
+  choice: string;
+  customFile: string | null;
+  /** 0–100 */
+  volume: number;
 }
 
 export type Channel = keyof Channels;
@@ -118,6 +128,7 @@ export interface NotifySettings {
   ntfy: { server: string; topic: string; token: string | null };
   /** Empty url: Apprise is off; urls only for the stateless /notify endpoint. */
   apprise: { url: string; urls: string };
+  sound: SoundSettings;
   /** A Claude Code turn finished. */
   turnDone: Channels;
   /** The 5-hour window reset after reaching sessionResetPercent. */
@@ -153,8 +164,15 @@ export const saveSettings = (settings: Settings) =>
 export const setAutostart = (enabled: boolean) =>
   invoke<SettingsView>("set_autostart", { enabled });
 export const pickFolder = () => invoke<string | null>("pick_folder");
+/** Bytes of the saved custom sound file (only that file can be read). */
+export const readCustomSound = () => invoke<ArrayBuffer>("read_custom_sound");
+export const pickSoundFile = () => invoke<string | null>("pick_sound_file");
+/** Rust asks the widget to play the alert sound. */
+export const onPlaySound = (cb: (s: SoundSettings) => void): Promise<UnlistenFn> =>
+  listen<SoundSettings>("play-sound", (e) => cb(e.payload));
+
 /** Sends a test message with the saved settings; rejects with the error text. */
-export const testNotification = (channel: Channel) =>
+export const testNotification = (channel: Exclude<Channel, "sound">) =>
   invoke<void>("test_notification", { channel });
 export const expandPath = (path: string) => invoke<string>("expand_path", { path });
 

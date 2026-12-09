@@ -12,7 +12,9 @@ src/                     Frontend (SvelteKit 3 in SPA mode, Svelte 5 + TS)
     format.ts            Percent / reset-time formatting, bar colour levels
     api.ts               Typed wrappers for Tauri commands and events
     changelog.ts         Newest release notes from CHANGELOG.md (shown in Settings)
+    sound.ts             Bundled alert sounds list + player (widget and Settings)
 static/                  Static assets served as-is
+  sounds/                Bundled alert sounds (maintainer-supplied)
 vite.config.js           Vite + SvelteKit config (adapter, CSS injection, Tauri dev server)
 assets/                  Maintainer-supplied artwork
   icon-design.svg        Inkscape source of the app icon; edit this, not used by the app
@@ -29,7 +31,7 @@ src-tauri/               Rust backend (Tauri 2)
     cache.rs             Last figures + backoff saved across restarts (usage.json)
     history.rs           Usage history log (SQLite, history.sqlite3) + retention
     transcripts.rs       Token usage read incrementally from Claude Code transcripts
-    notify.rs            Alerts (Claude finished, limit resets) to ntfy / Apprise API / desktop popup
+    notify.rs            Alerts (Claude finished, limit resets) to ntfy / Apprise API / desktop popup / sound
     demo.rs              Demo mode: dummy accounts from a JSON file (CRACKER_DEMO)
     widget.rs            Widget window state: always on top, mini mode, show/hide/toggle
     tray.rs              Tray icon, per-account usage menu, click handling

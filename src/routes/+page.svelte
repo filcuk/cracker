@@ -15,6 +15,7 @@
     onAlwaysOnTopChanged,
     onAutoMiniPending,
     onMiniModeChanged,
+    onPlaySound,
     onSettingsChanged,
     onUsageUpdated,
     openSettings,
@@ -25,6 +26,7 @@
     type Settings,
     type Snapshot,
   } from "#lib/api.ts";
+  import { playSound } from "#lib/sound.ts";
   import { Minimize2, Pin, PinOff, WandSparkles } from "@lucide/svelte";
   import CountdownRing from "#lib/components/CountdownRing.svelte";
   import AccountCard from "#lib/components/AccountCard.svelte";
@@ -91,6 +93,7 @@
       onMiniModeChanged((v) => showMode(v)),
       onAutoMiniPending((p) => (pending = p && { ms: p.ms, id: Date.now() })),
       onSettingsChanged(applySettings),
+      onPlaySound((s) => playSound(s).catch((e) => console.warn("alert sound failed:", e))),
     ];
 
     const clock = setInterval(() => (now = new Date()), 30_000);

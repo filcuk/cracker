@@ -137,6 +137,27 @@ pub async fn pick_folder(app: AppHandle) -> Option<String> {
         .map(|p| p.to_string_lossy().into_owned())
 }
 
+/// File picker for a custom notification sound.
+#[tauri::command]
+pub async fn pick_sound_file(app: AppHandle) -> Option<String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let mut dialog = app
+        .dialog()
+        .file()
+        .set_title("Choose a notification sound")
+        .add_filter("Audio", &["mp3", "wav", "ogg", "oga", "flac", "m4a"]);
+    if let Some(win) = app.get_webview_window(WINDOW) {
+        dialog = dialog.set_parent(&win);
+    }
+    dialog.pick_file(move |path| {
+        let _ = tx.send(path);
+    });
+    let path = rx.await.ok().flatten()?;
+    path.into_path()
+        .ok()
+        .map(|p| p.to_string_lossy().into_owned())
+}
+
 /// Expand a leading `~` in a user-typed path.
 #[tauri::command]
 pub fn expand_path(path: String) -> String {

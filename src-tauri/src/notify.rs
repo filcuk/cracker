@@ -1,6 +1,7 @@
 //! Alerts: a Claude Code turn finished, or a session/weekly limit reset after
-//! reaching a threshold. Sent to ntfy, an Apprise API server and/or a native
-//! desktop popup; each event picks its channels. See DESIGN.md ("Notifications").
+//! reaching a threshold. Sent to ntfy, an Apprise API server, a native
+//! desktop popup and/or a sound (played by the widget webview); each event
+//! picks its channels. See DESIGN.md ("Notifications").
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -9,7 +10,7 @@ use std::time::Duration;
 use chrono::{DateTime, TimeDelta, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_notification::NotificationExt;
 
 use crate::poller::Snapshot;
@@ -23,6 +24,13 @@ const TICK: Duration = Duration::from_secs(5);
 const SAME_WINDOW: TimeDelta = TimeDelta::seconds(60);
 const DEFAULT_NTFY_SERVER: &str = "https://ntfy.sh";
 const TITLE: &str = "cracker";
+/// Tells the widget window to play the alert sound (payload: `SoundSettings`).
+pub const PLAY_SOUND_EVENT: &str = "play-sound";
+/// Bundled sound used when none (or an unknown one) is chosen; the list
+/// lives in the frontend (`src/lib/sound.ts`, files in `static/sounds/`).
+const DEFAULT_SOUND: &str = "soft-chime";
+/// Largest custom sound file read for the webview.
+const MAX_SOUND_BYTES: u64 = 10 * 1024 * 1024;
 
 // ---- Settings ----
 
@@ -31,6 +39,7 @@ const TITLE: &str = "cracker";
 pub struct NotifySettings {
     pub ntfy: NtfySettings,
     pub apprise: AppriseSettings,
+    pub sound: SoundSettings,
     /// A Claude Code session finished working (went idle or ended).
     pub turn_done: Channels,
     /// The 5-hour window reset after reaching `session_reset_percent`.
@@ -48,6 +57,7 @@ impl Default for NotifySettings {
         Self {
             ntfy: NtfySettings::default(),
             apprise: AppriseSettings::default(),
+            sound: SoundSettings::default(),
             turn_done: Channels::default(),
             session_reset: Channels::default(),
             week_reset: Channels::default(),
@@ -87,6 +97,28 @@ pub struct AppriseSettings {
     pub urls: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct SoundSettings {
+    /// A bundled sound id, or `custom` for `custom_file`.
+    pub choice: String,
+    /// Absolute path of the user's own sound file (kept when switching back
+    /// to a bundled one).
+    pub custom_file: Option<String>,
+    /// 0–100.
+    pub volume: u32,
+}
+
+impl Default for SoundSettings {
+    fn default() -> Self {
+        Self {
+            choice: DEFAULT_SOUND.into(),
+            custom_file: None,
+            volume: 80,
+        }
+    }
+}
+
 /// Which channels an event is sent to.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -95,6 +127,8 @@ pub struct Channels {
     pub apprise: bool,
     /// Native desktop popup.
     pub desktop: bool,
+    /// Sound played by the widget window.
+    pub sound: bool,
 }
 
 impl NotifySettings {
@@ -113,6 +147,16 @@ impl NotifySettings {
         self.apprise.urls = self.apprise.urls.trim().to_owned();
         self.session_reset_percent = self.session_reset_percent.clamp(1, 100);
         self.week_reset_percent = self.week_reset_percent.clamp(1, 100);
+        self.sound.choice = self.sound.choice.trim().to_owned();
+        if self.sound.choice.is_empty() {
+            self.sound.choice = DEFAULT_SOUND.into();
+        }
+        self.sound.custom_file = self
+            .sound
+            .custom_file
+            .map(|f| f.trim().to_owned())
+            .filter(|f| !f.is_empty());
+        self.sound.volume = self.sound.volume.min(100);
         self
     }
 }
@@ -350,11 +394,14 @@ fn settings(app: &AppHandle) -> NotifySettings {
 }
 
 fn dispatch(app: &AppHandle, s: &NotifySettings, events: Vec<Event>) {
+    // One sound for a batch of events, so they don't play on top of each other.
+    if events.iter().any(|e| e.channels(s).sound)
+        && let Err(e) = app.emit_to(crate::widget::WINDOW, PLAY_SOUND_EVENT, &s.sound)
+    {
+        log::warn!("failed to emit {PLAY_SOUND_EVENT}: {e}");
+    }
     for event in events {
         let channels = event.channels(s);
-        if channels == Channels::default() {
-            continue;
-        }
         if channels.desktop
             && let Err(e) = show_desktop(app, TITLE, &event.body())
         {
@@ -466,6 +513,25 @@ pub async fn test_notification(app: AppHandle, channel: Channel) -> Result<(), S
         Channel::Apprise => send_apprise(client, &s.apprise, TITLE, body, "info").await,
         Channel::Desktop => show_desktop(&app, TITLE, body),
     }
+}
+
+/// The chosen custom sound file's bytes, for the webview to play. Only the
+/// file saved in settings can be read, so the webview can't read others.
+#[tauri::command]
+pub fn read_custom_sound(app: AppHandle) -> Result<tauri::ipc::Response, String> {
+    let path = settings(&app)
+        .sound
+        .custom_file
+        .ok_or("Choose a sound file first.")?;
+    let size = std::fs::metadata(&path)
+        .map_err(|e| format!("Can't read {path}: {e}"))?
+        .len();
+    if size > MAX_SOUND_BYTES {
+        return Err(format!("{path} is too large (over 10 MB)."));
+    }
+    std::fs::read(&path)
+        .map(tauri::ipc::Response::new)
+        .map_err(|e| format!("Can't read {path}: {e}"))
 }
 
 #[cfg(test)]
@@ -626,6 +692,19 @@ mod tests {
         }
         .sanitized();
         assert_eq!(s.ntfy.server, DEFAULT_NTFY_SERVER);
+
+        let s = NotifySettings {
+            sound: SoundSettings {
+                choice: " ".into(),
+                custom_file: Some(" ".into()),
+                volume: 250,
+            },
+            ..NotifySettings::default()
+        }
+        .sanitized();
+        assert_eq!(s.sound.choice, DEFAULT_SOUND);
+        assert_eq!(s.sound.custom_file, None);
+        assert_eq!(s.sound.volume, 100);
     }
 
     #[test]
