@@ -72,6 +72,7 @@ File format (every field optional; times in minutes relative to launch, so the b
   "accounts": [
     {
       "label": "alex@example.com",
+      "plan": "Max 5x",
       "status": "ok",
       "message": null,
       "sessions": { "active": 2, "idle": 1 },
@@ -83,6 +84,7 @@ File format (every field optional; times in minutes relative to launch, so the b
 }
 ```
 
+- `plan`: shown after the label (default `"Pro"`; `null` hides it).
 - `status`: `ok` (default), `cached`, `loading`, `stale`, `loggedOut` or `error`. Anything but `ok` shows the figures faded with `as of` (set its age with `updatedMinsAgo`); `message` is the status note, e.g. `"Rate limited"`.
 - Pace: the session window is 300 min and the week 10080 min. With `resetsInMins: 150` half the session has gone, so above 50% is ahead of pace.
 - *Refresh now* reloads the file (and re-anchors the times), so you can edit values while it runs. A broken file shows as an error account.

@@ -2,12 +2,14 @@
   "accounts": [
     {
       "label": "alex@example.com",
+      "plan": "Max 5x",
       "sessions": { "active": 2, "idle": 1 },
       "session": { "percent": 76, "resetsInMins": 150 },
       "week": { "percent": 92, "resetsInMins": 5040 }
     },
     {
       "label": "sam@example.com",
+      "plan": "Pro",
       "sessions": { "active": 0, "idle": 1 },
       "session": { "percent": 44, "resetsInMins": 150 },
       "week": { "percent": 52, "resetsInMins": 4320 }

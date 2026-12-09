@@ -18,7 +18,10 @@
 
 <section class="card" class:dim={age !== null} class:busy={account.sessions.active > 0}>
   <header>
-    <span class="label" title={account.dir}>{account.label}</span>
+    <span class="name">
+      <span class="label" title={account.dir}>{account.label}</span>
+      {#if account.plan}<span class="plan">· {account.plan}</span>{/if}
+    </span>
     <span
       class="sessions"
       class:busy={account.sessions.active > 0}
@@ -83,11 +86,20 @@
     color: var(--muted);
     white-space: nowrap;
   }
-  .label {
+  /* Label truncates first; the plan always stays visible. */
+  .name {
     flex: 1;
+    min-width: 0;
+    display: flex;
+    gap: 4px;
+  }
+  .label {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .plan {
+    flex: none;
   }
   .sessions {
     font-variant-numeric: tabular-nums;

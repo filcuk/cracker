@@ -35,6 +35,7 @@ struct DemoFile {
 #[serde(default, rename_all = "camelCase")]
 struct DemoAccount {
     label: String,
+    plan: Option<String>,
     status: Status,
     message: Option<String>,
     session: Option<DemoWindow>,
@@ -48,6 +49,7 @@ impl Default for DemoAccount {
     fn default() -> Self {
         Self {
             label: "demo@example.com".into(),
+            plan: Some("Pro".into()),
             status: Status::Ok,
             message: None,
             session: None,
@@ -96,6 +98,7 @@ pub fn snapshot(path: &Path, now: DateTime<Utc>) -> Snapshot {
                 message: Some(e),
                 usage: None,
                 updated_at: None,
+                plan: None,
                 sessions: SessionCounts::default(),
             }]
         }
@@ -127,6 +130,7 @@ fn to_account(i: usize, a: DemoAccount, now: DateTime<Utc>) -> AccountUsage {
             week: window(a.week),
         }),
         updated_at: has_usage.then(|| now - TimeDelta::minutes(a.updated_mins_ago)),
+        plan: a.plan,
         sessions: SessionCounts {
             active: a.sessions.active,
             idle: a.sessions.idle,

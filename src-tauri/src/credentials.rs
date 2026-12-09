@@ -13,6 +13,8 @@ pub const CREDENTIALS_FILE: &str = ".credentials.json";
 pub struct Credentials {
     pub access_token: String,
     pub expires_at: Option<DateTime<Utc>>,
+    /// Display name of the plan, e.g. "Pro" or "Max 5x" (see [`plan_label`]).
+    pub plan: Option<String>,
 }
 
 impl Credentials {
@@ -27,6 +29,7 @@ impl fmt::Debug for Credentials {
         f.debug_struct("Credentials")
             .field("access_token", &"<redacted>")
             .field("expires_at", &self.expires_at)
+            .field("plan", &self.plan)
             .finish()
     }
 }
@@ -76,10 +79,42 @@ pub fn parse(text: &str) -> Result<Credentials, CredentialsError> {
         .get("expiresAt")
         .and_then(Value::as_i64)
         .and_then(|ms| Utc.timestamp_millis_opt(ms).single());
+    let str_field = |key| oauth.get(key).and_then(Value::as_str);
+    let plan = plan_label(str_field("subscriptionType"), str_field("rateLimitTier"));
     Ok(Credentials {
         access_token,
         expires_at,
+        plan,
     })
+}
+
+/// Plan name from `subscriptionType` (`pro`, `max`, `team`, …), with the Max
+/// tier from `rateLimitTier` (e.g. `default_claude_max_20x`). Both fields are
+/// undocumented, so unknown values are shown capitalised rather than dropped.
+fn plan_label(subscription: Option<&str>, tier: Option<&str>) -> Option<String> {
+    let sub = subscription?.trim();
+    if sub.is_empty() {
+        return None;
+    }
+    let mut label = match sub.to_ascii_lowercase().as_str() {
+        "pro" => "Pro".to_owned(),
+        "max" => "Max".to_owned(),
+        "team" => "Team".to_owned(),
+        "enterprise" => "Enterprise".to_owned(),
+        "free" => "Free".to_owned(),
+        _ => {
+            let mut c = sub.chars();
+            c.next()
+                .map(|f| f.to_uppercase().chain(c).collect())
+                .unwrap_or_default()
+        }
+    };
+    if label == "Max"
+        && let Some(x) = tier.and_then(|t| ["20x", "5x"].into_iter().find(|x| t.contains(x)))
+    {
+        label = format!("Max {x}");
+    }
+    Some(label)
 }
 
 #[cfg(test)]
@@ -93,6 +128,42 @@ mod tests {
                 .unwrap();
         assert_eq!(c.access_token, "tok");
         assert_eq!(c.expires_at.unwrap().timestamp(), 1_700_000_000);
+    }
+
+    #[test]
+    fn plan_from_subscription_and_tier() {
+        let plan = |s: &str| parse(s).unwrap().plan;
+        assert_eq!(
+            plan(
+                r#"{"claudeAiOauth":{"accessToken":"t","subscriptionType":"pro","rateLimitTier":"default_claude_ai"}}"#
+            ),
+            Some("Pro".into())
+        );
+        assert_eq!(
+            plan(
+                r#"{"claudeAiOauth":{"accessToken":"t","subscriptionType":"max","rateLimitTier":"default_claude_max_20x"}}"#
+            ),
+            Some("Max 20x".into())
+        );
+        assert_eq!(
+            plan(
+                r#"{"claudeAiOauth":{"accessToken":"t","subscriptionType":"max","rateLimitTier":"default_claude_max_5x"}}"#
+            ),
+            Some("Max 5x".into())
+        );
+        assert_eq!(
+            plan(r#"{"claudeAiOauth":{"accessToken":"t","subscriptionType":"max"}}"#),
+            Some("Max".into())
+        );
+        assert_eq!(
+            plan(r#"{"claudeAiOauth":{"accessToken":"t","subscriptionType":"ultra"}}"#),
+            Some("Ultra".into())
+        );
+        assert_eq!(plan(r#"{"claudeAiOauth":{"accessToken":"t"}}"#), None);
+        assert_eq!(
+            plan(r#"{"claudeAiOauth":{"accessToken":"t","subscriptionType":" "}}"#),
+            None
+        );
     }
 
     #[test]

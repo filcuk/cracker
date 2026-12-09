@@ -33,6 +33,8 @@ export interface AccountUsage {
   message: string | null;
   usage: Usage | null;
   updatedAt: string | null;
+  /** Plan from the credentials file, e.g. "Pro" or "Max 5x". */
+  plan: string | null;
   sessions: SessionCounts;
 }
 

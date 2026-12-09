@@ -58,6 +58,8 @@ pub struct AccountUsage {
     /// Last successfully fetched figures (kept across errors).
     pub usage: Option<Usage>,
     pub updated_at: Option<DateTime<Utc>>,
+    /// Plan from the credentials file, e.g. "Pro" (read every pass).
+    pub plan: Option<String>,
     /// Running Claude Code sessions on this machine (read locally every poll).
     pub sessions: SessionCounts,
 }
@@ -363,6 +365,7 @@ fn restore(cache: &Cache, now: DateTime<Utc>) -> (Vec<AccountUsage>, HashMap<Str
             message: rate_limited.then(|| "Rate limited".into()),
             usage: c.usage.clone(),
             updated_at: c.updated_at,
+            plan: None,
             sessions: SessionCounts::default(),
         });
     }
@@ -447,11 +450,16 @@ async fn poll_account(
         message: None,
         usage: None,
         updated_at: None,
+        plan: None,
         sessions: SessionCounts::default(),
     });
     entry.label = account.label.clone();
     entry.source = account.source;
     entry.sessions = sessions::count(&account.dir);
+    // Read every pass (a cheap local file), so the plan shows even when the
+    // account isn't due for a fetch. The token is only used if it is.
+    let creds = credentials::read(&account.dir);
+    entry.plan = creds.as_ref().ok().and_then(|c| c.plan.clone());
 
     // Slack: the poll timer can fire a moment before the due time.
     if !forced
@@ -462,7 +470,7 @@ async fn poll_account(
         return entry;
     }
 
-    let creds = match credentials::read(&account.dir) {
+    let creds = match creds {
         Ok(c) => c,
         Err(CredentialsError::Missing) => {
             entry.status = Status::LoggedOut;
@@ -691,6 +699,7 @@ mod tests {
             message: None,
             usage: None,
             updated_at: None,
+            plan: None,
             sessions: SessionCounts::default(),
         };
         let mut snapshot = Snapshot {
