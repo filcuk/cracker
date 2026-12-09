@@ -1,6 +1,6 @@
 <script lang="ts">
   // Mini-mode view of one account: its session usage as a ring with the % in
-  // the middle, or the reset time once the session is used up.
+  // the middle, or the time to reset (3h, 26m) once the session is used up.
   import type { AccountUsage } from "#lib/api.ts";
   import RollingText from "./RollingText.svelte";
   import {
@@ -9,10 +9,10 @@
     describeProjection,
     formatPercent,
     formatResetTime,
+    formatTimeUntil,
     level,
     projection,
     SESSION_MS,
-    time,
   } from "#lib/format.ts";
 
   interface Props {
@@ -34,7 +34,7 @@
 
   const text = $derived.by(() => {
     if (pct === null) return account.usage === null && account.status === "loading" ? "…" : "n/a";
-    if (spent && session?.resetsAt) return time(new Date(session.resetsAt));
+    if (spent) return formatTimeUntil(session?.resetsAt ?? null, now) || formatPercent(pct);
     return formatPercent(pct);
   });
 
