@@ -92,6 +92,9 @@
     return { key: nextAt, durationMs: Date.parse(nextAt) - from, elapsedMs: Date.now() - from };
   });
   let root: HTMLElement;
+  /** Transparent box around `main` that the window is sized to; taller than
+   *  `main` only while the auto-minimise menu needs the room. */
+  let frame: HTMLElement;
 
   onMount(() => {
     getSnapshot().then((s) => (snapshot = s));
@@ -120,7 +123,7 @@
       const [width, height] = [box.inlineSize, box.blockSize];
       if (width > 0 && height > 0) fitWindow(width, height).catch(() => {});
     });
-    fit.observe(root);
+    fit.observe(frame);
 
     return () => {
       clearInterval(clock);
@@ -173,7 +176,7 @@
       // Resize the window to the new view and wait for it before fading in,
       // so the window doesn't repaint mid-fade.
       await tick();
-      const { width, height } = root.getBoundingClientRect();
+      const { width, height } = frame.getBoundingClientRect();
       await fitWindow(width, height).catch(() => {});
       // The window shrank or grew under the pointer, which may not send
       // mouseenter/mouseleave.
@@ -276,130 +279,132 @@
   }
 </script>
 
-<!-- Dragging is a mouse-only affordance; all actions are real buttons. -->
-<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<main
-  bind:this={root}
-  class:mini
-  class:switching
-  class:opaque={!transparent}
-  onmousedown={press}
-  onmousemove={move}
-  onmouseup={() => (pressAt = null)}
-  onmouseenter={() => hover(true)}
-  onmouseleave={() => hover(false)}
->
-  {#if mini}
-    {#if snapshot === null}
-      <span class="empty">…</span>
-    {:else if snapshot.accounts.length === 0}
-      <span class="empty">No accounts</span>
-    {:else}
-      {#each snapshot.accounts as account (account.id)}
-        <SessionRing {account} {now} />
-      {/each}
-    {/if}
-    <button class="icon" title="Full view" aria-label="Leave mini mode" onclick={() => setMiniMode(false)}
-      >⤢</button
-    >
-  {:else}
-    <header>
-      <span class="title">Cracker{#if version} <span class="version">v{version}</span>{/if}</span>
-      <button
-        class="icon"
-        class:active={onTop}
-        title={onTop ? "Stop keeping the widget on top" : "Keep the widget above other windows"}
-        aria-label="Always on top"
-        aria-pressed={onTop}
-        onclick={() => setAlwaysOnTop(!onTop)}
+<div class="frame" bind:this={frame}>
+  <!-- Dragging is a mouse-only affordance; all actions are real buttons. -->
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+  <main
+    bind:this={root}
+    class:mini
+    class:switching
+    class:opaque={!transparent}
+    onmousedown={press}
+    onmousemove={move}
+    onmouseup={() => (pressAt = null)}
+    onmouseenter={() => hover(true)}
+    onmouseleave={() => hover(false)}
+  >
+    {#if mini}
+      {#if snapshot === null}
+        <span class="empty">…</span>
+      {:else if snapshot.accounts.length === 0}
+        <span class="empty">No accounts</span>
+      {:else}
+        {#each snapshot.accounts as account (account.id)}
+          <SessionRing {account} {now} />
+        {/each}
+      {/if}
+      <button class="icon" title="Full view" aria-label="Leave mini mode" onclick={() => setMiniMode(false)}
+        >⤢</button
       >
-        {#if onTop}<PinOff size={14} />{:else}<Pin size={14} />{/if}
-      </button>
-      <!-- Click: full auto-minimise on/off. Hover (or keyboard focus): pick a level.
-           No `title` here or in the menu: native tooltips open below the pointer
-           (over the menu) and can't be moved; the labelled menu explains it. -->
-      <div class="auto-menu">
+    {:else}
+      <header>
+        <span class="title">Cracker{#if version} <span class="version">v{version}</span>{/if}</span>
         <button
           class="icon"
-          class:active={autoMode === "mini"}
-          class:partial={autoMode === "collapse"}
-          aria-label="Auto-minimise"
-          aria-pressed={autoMode === "mini"}
-          onclick={() => setAutoMode(autoMode === "mini" ? "off" : "mini")}
+          class:active={onTop}
+          title={onTop ? "Stop keeping the widget on top" : "Keep the widget above other windows"}
+          aria-label="Always on top"
+          aria-pressed={onTop}
+          onclick={() => setAlwaysOnTop(!onTop)}
         >
-          <WandSparkles size={14} />
-          {#if pending}
-            {#key pending.id}<CountdownRing
-                durationMs={pending.ms}
-                elapsedMs={pending.elapsedMs}
-                paused={pending.paused}
-              />{/key}
-          {/if}
+          {#if onTop}<PinOff size={14} />{:else}<Pin size={14} />{/if}
         </button>
-        <div class="drop">
-          <div class="pill" role="group" aria-labelledby="auto-menu-heading">
-            <span class="pill-heading" id="auto-menu-heading">Auto-minimise</span>
-            <button
-              class="item"
-              class:active={autoMode === "collapse"}
-              aria-pressed={autoMode === "collapse"}
-              onclick={() => pickAutoMode("collapse")}
-            >
-              <ChevronsDownUp size={14} />Collapse accounts
-            </button>
-            <button
-              class="item"
-              class:active={autoMode === "mini"}
-              aria-pressed={autoMode === "mini"}
-              onclick={() => pickAutoMode("mini")}
-            >
-              <Minimize2 size={14} />Minimise
-            </button>
+        <!-- Click: full auto-minimise on/off. Hover (or keyboard focus): pick a level.
+             No `title` here or in the menu: native tooltips open below the pointer
+             (over the menu) and can't be moved; the labelled menu explains it. -->
+        <div class="auto-menu">
+          <button
+            class="icon"
+            class:active={autoMode === "mini"}
+            class:partial={autoMode === "collapse"}
+            aria-label="Auto-minimise"
+            aria-pressed={autoMode === "mini"}
+            onclick={() => setAutoMode(autoMode === "mini" ? "off" : "mini")}
+          >
+            <WandSparkles size={14} />
+            {#if pending}
+              {#key pending.id}<CountdownRing
+                  durationMs={pending.ms}
+                  elapsedMs={pending.elapsedMs}
+                  paused={pending.paused}
+                />{/key}
+            {/if}
+          </button>
+          <div class="drop">
+            <div class="pill" role="group" aria-labelledby="auto-menu-heading">
+              <span class="pill-heading" id="auto-menu-heading">Auto-minimise</span>
+              <button
+                class="item"
+                class:active={autoMode === "collapse"}
+                aria-pressed={autoMode === "collapse"}
+                onclick={() => pickAutoMode("collapse")}
+              >
+                <ChevronsDownUp size={14} />Collapse accounts
+              </button>
+              <button
+                class="item"
+                class:active={autoMode === "mini"}
+                aria-pressed={autoMode === "mini"}
+                onclick={() => pickAutoMode("mini")}
+              >
+                <Minimize2 size={14} />Minimise
+              </button>
+            </div>
           </div>
         </div>
-      </div>
-      <button
-        class="icon"
-        title="Mini mode: session usage only"
-        aria-label="Mini mode"
-        onclick={() => setMiniMode(true)}
-      >
-        <Minimize2 size={14} />
-      </button>
-      <button
-        class="icon tone {fetchTone ?? ''}"
-        title={refreshTip}
-        aria-label={refreshTitle}
-        onmouseenter={() => (refreshHoverAt = Date.now())}
-        onclick={refresh}
-      >
-        <span class:spin={refreshing}>↻</span>
-        {#if fetchRing && !refreshing}
-          {#key fetchRing.key}<CountdownRing durationMs={fetchRing.durationMs} elapsedMs={fetchRing.elapsedMs} />{/key}
-        {/if}
-      </button>
-      <button class="icon" title="Settings" aria-label="Settings" onclick={openSettings}>⚙</button>
-      <button class="icon" title="Close" aria-label="Close" onclick={() => appWindow.close()}>✕</button>
-    </header>
+        <button
+          class="icon"
+          title="Mini mode: session usage only"
+          aria-label="Mini mode"
+          onclick={() => setMiniMode(true)}
+        >
+          <Minimize2 size={14} />
+        </button>
+        <button
+          class="icon tone {fetchTone ?? ''}"
+          title={refreshTip}
+          aria-label={refreshTitle}
+          onmouseenter={() => (refreshHoverAt = Date.now())}
+          onclick={refresh}
+        >
+          <span class:spin={refreshing}>↻</span>
+          {#if fetchRing && !refreshing}
+            {#key fetchRing.key}<CountdownRing durationMs={fetchRing.durationMs} elapsedMs={fetchRing.elapsedMs} />{/key}
+          {/if}
+        </button>
+        <button class="icon" title="Settings" aria-label="Settings" onclick={openSettings}>⚙</button>
+        <button class="icon" title="Close" aria-label="Close" onclick={() => appWindow.close()}>✕</button>
+      </header>
 
-    {#if snapshot === null}
-      <p class="empty">Loading…</p>
-    {:else if snapshot.accounts.length === 0}
-      <p class="empty">No Claude accounts found. Log in with Claude Code first.</p>
-    {:else}
-      {#each snapshot.accounts as account (account.id)}
-        <!-- Unless auto-minimise is off, idle accounts collapse to one line; click to expand. -->
-        {@const compact = isCompact(account)}
-        <AccountCard
-          {account}
-          {now}
-          {compact}
-          onToggle={compact || expanded.has(account.id) ? () => toggleExpanded(account.id) : undefined}
-        />
-      {/each}
+      {#if snapshot === null}
+        <p class="empty">Loading…</p>
+      {:else if snapshot.accounts.length === 0}
+        <p class="empty">No Claude accounts found. Log in with Claude Code first.</p>
+      {:else}
+        {#each snapshot.accounts as account (account.id)}
+          <!-- Unless auto-minimise is off, idle accounts collapse to one line; click to expand. -->
+          {@const compact = isCompact(account)}
+          <AccountCard
+            {account}
+            {now}
+            {compact}
+            onToggle={compact || expanded.has(account.id) ? () => toggleExpanded(account.id) : undefined}
+          />
+        {/each}
+      {/if}
     {/if}
-  {/if}
-</main>
+  </main>
+</div>
 
 <style>
   main {
@@ -557,10 +562,14 @@
     color: var(--ok);
     background: rgba(79, 163, 247, 0.12);
   }
-  /* The window fits its content: give the open menu room when the content
-     is shorter (no accounts, or one collapsed). */
-  main:has(.auto-menu:hover),
-  main:has(.auto-menu :focus-visible) {
+  /* The window fits the frame: while the menu is open, the frame (not
+     `main`, so the background doesn't stretch) grows to make room for it
+     when the content is shorter (no accounts, or one collapsed). */
+  .frame {
+    width: max-content;
+  }
+  .frame:has(.auto-menu:hover),
+  .frame:has(.auto-menu :focus-visible) {
     min-height: 118px;
   }
   /* Refresh button (↻ and its countdown ring) after a problem fetch. */
