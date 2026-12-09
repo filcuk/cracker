@@ -372,6 +372,7 @@ mod tests {
                 percent: 61.0,
                 resets_at: Some(utc("2026-12-10T10:00:00Z")),
             }),
+            extra: Vec::new(),
         };
         let snap = Snapshot {
             accounts: vec![

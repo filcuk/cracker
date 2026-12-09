@@ -5,6 +5,7 @@
 - Usage figures come from `GET https://api.anthropic.com/api/oauth/usage`, with headers `Authorization: Bearer <accessToken>` and `anthropic-beta: oauth-2025-04-20`.
   - This endpoint is **undocumented**, so parsing is **lenient**: every field is optional and unknown fields are ignored. A missing figure shows as "n/a" and never crashes the app.
   - Fields used: `five_hour` and `seven_day`, each `{ utilization, resets_at }`.
+  - Any other top-level field shaped like a window (e.g. `seven_day_opus`) is kept as an *extra window* for the history only (not shown or cached). Each top-level field we don't show is logged once per run, by name only, so new fields get noticed.
 - **An account is a Claude config folder.** The default is `~/.claude`; others are set via `CLAUDE_CONFIG_DIR`.
   - Token: `<dir>/.credentials.json` → `claudeAiOauth.accessToken`, `claudeAiOauth.expiresAt` (ms epoch).
   - Plan: same file, `claudeAiOauth.subscriptionType` (`pro`, `max`, …) plus the Max tier from `rateLimitTier` (`…_max_5x`/`…_max_20x`), shown as e.g. "Pro" or "Max 5x" after the account label (`· Pro`). Undocumented, so unknown values are shown capitalised and a missing one shows nothing. Read every poll pass (not only when a fetch is due), so it shows right after start.
@@ -38,9 +39,11 @@ The refresh token is single-use: refreshing it ourselves would log Claude Code o
 
 - **SQLite** (`rusqlite`, bundled so there's no system dependency) at `<app data dir>/history.sqlite3`. Owned by `history.rs`; nothing reads it yet, it's collected for future charts.
 - **One row per successful fetch per account** (recorded by the poll loop for accounts that reached `ok` in that pass): `account` (id = folder path), `fetched_at`, `session_percent`, `session_resets_at`, `week_percent`, `week_resets_at`. Times are Unix ms UTC; a missing window is `NULL`. No tokens, labels or emails (the account id is a local folder path).
-- **Tracking toggles:** `trackUsage` (figures from the usage endpoint and credentials) and `trackSessions` (local Claude Code session data), both on by default. Turning one off stops recording that group; what's already recorded stays until retention prunes it. `History::set_tracking` applies them at start and on change.
-- **Retention:** `historyRetentionDays` (default 90, max 36 500; 0 = forever). Rows older than that are deleted on start, after every insert and when the setting changes.
-- **Schema changes:** bump `SCHEMA_VERSION` (stored in `PRAGMA user_version`) and migrate from the old version in `open_db`. Add columns rather than changing meaning, so old rows stay readable.
+- **Extra windows:** `usage_windows` gets one row per extra window per fetch: `account`, `fetched_at`, `kind` (the response field name), `percent`, `resets_at`.
+- **Window peaks:** `window_peaks` gets the highest % a window reached once it has reset: `account`, `kind` (`session`, `week` or an extra window's name), `resets_at` (when that window ended), `peak_percent`, `recorded_at`. A window has reset when its `resets_at` moves on by more than 60s (the endpoint's reset times jitter by fractions of a second). The open window per account and kind is kept in memory and, after a restart, picked up again from the last recorded rows. It only knows the % seen at fetches, so a peak between two fetches can be missed.
+- **Tracking toggles:** `trackUsage` (figures from the usage endpoint and credentials: `usage`, `usage_windows`, `window_peaks`) and `trackSessions` (local Claude Code session data), both on by default. Turning one off stops recording that group; what's already recorded stays until retention prunes it. `History::set_tracking` applies them at start and on change.
+- **Retention:** `historyRetentionDays` (default 90, max 36 500; 0 = forever). Rows older than that are deleted on start, after every insert and when the setting changes (`window_peaks` by `resets_at`, the others by `fetched_at`).
+- **Schema changes:** current version 2 (v2 only added tables, which are created on an older file). Bump `SCHEMA_VERSION` (stored in `PRAGMA user_version`) and migrate from the old version in `open_db`. Add columns rather than changing meaning, so old rows stay readable.
 - If the database can't be opened, history is skipped with a warning; the app works as normal.
 
 ## Settings

@@ -1,7 +1,9 @@
 //! Client for the (undocumented) Claude OAuth usage endpoint.
 //! Parsing is deliberately lenient: see DESIGN.md ("Data source").
 
+use std::collections::HashSet;
 use std::fmt;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
@@ -10,6 +12,10 @@ use serde_json::Value;
 
 const USAGE_URL: &str = "https://api.anthropic.com/api/oauth/usage";
 const BETA_HEADER: &str = "oauth-2025-04-20";
+/// Top-level keys shown in the widget; any other key holding a window is an
+/// extra limit (e.g. a per-model weekly one), kept for the history only.
+const SESSION_KEY: &str = "five_hour";
+const WEEK_KEY: &str = "seven_day";
 
 /// One limit window (session or week).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -27,6 +33,11 @@ pub struct Usage {
     pub session: Option<Window>,
     /// 7-day limit.
     pub week: Option<Window>,
+    /// Other limit windows in the response, keyed by their field name (e.g.
+    /// `seven_day_opus`). Only recorded in the history, so not serialised
+    /// (not sent to the frontend or cached).
+    #[serde(skip)]
+    pub extra: Vec<(String, Window)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -90,10 +101,34 @@ pub async fn fetch(client: &reqwest::Client, token: &str) -> Result<Usage, Fetch
 }
 
 /// Extract what we display; anything missing or malformed becomes `None`.
+/// Other top-level fields shaped like a window go into `extra`.
 pub fn parse(json: &Value) -> Usage {
+    let mut extra = Vec::new();
+    if let Some(obj) = json.as_object() {
+        for (key, value) in obj {
+            if key == SESSION_KEY || key == WEEK_KEY {
+                continue;
+            }
+            note_unknown_key(key);
+            if let Some(w) = window(Some(value)) {
+                extra.push((key.clone(), w));
+            }
+        }
+    }
     Usage {
-        session: window(json.get("five_hour")),
-        week: window(json.get("seven_day")),
+        session: window(json.get(SESSION_KEY)),
+        week: window(json.get(WEEK_KEY)),
+        extra,
+    }
+}
+
+/// Logs each top-level field we don't show, once per run (name only), so
+/// new fields in the undocumented response get noticed.
+fn note_unknown_key(key: &str) {
+    static SEEN: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+    let mut seen = SEEN.lock().unwrap();
+    if seen.get_or_insert_default().insert(key.to_owned()) {
+        log::info!("usage response has field `{key}`");
     }
 }
 
@@ -147,6 +182,25 @@ mod tests {
             "2026-12-07T15:39:59.992424+00:00"
         );
         assert_eq!(u.week.unwrap().percent, 75.0);
+        assert!(u.extra.is_empty(), "null and non-window fields are skipped");
+    }
+
+    #[test]
+    fn collects_extra_windows() {
+        let v = json!({
+            "five_hour": {"utilization": 1.0},
+            "seven_day_opus": {"utilization": 30.0, "resets_at": "2026-12-08T23:59:59+00:00"},
+            "seven_day_sonnet": {"utilization_precise": 5.5},
+            "extra_usage": {"is_enabled": false}
+        });
+        let u = parse(&v);
+        let kinds: Vec<_> = u
+            .extra
+            .iter()
+            .map(|(k, w)| (k.as_str(), w.percent))
+            .collect();
+        assert_eq!(kinds, [("seven_day_opus", 30.0), ("seven_day_sonnet", 5.5)]);
+        assert!(u.extra[0].1.resets_at.is_some());
     }
 
     #[test]

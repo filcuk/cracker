@@ -72,6 +72,7 @@ mod tests {
                             resets_at: Some(Utc::now()),
                         }),
                         week: None,
+                        extra: Vec::new(),
                     }),
                     updated_at: Some(Utc::now()),
                     fetched_at: Some(Utc::now()),

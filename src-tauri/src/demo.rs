@@ -132,6 +132,7 @@ fn to_account(i: usize, a: DemoAccount, now: DateTime<Utc>) -> AccountUsage {
         usage: has_usage.then(|| Usage {
             session: window(a.session),
             week: window(a.week),
+            extra: Vec::new(),
         }),
         updated_at: has_usage.then(|| now - TimeDelta::minutes(a.updated_mins_ago)),
         plan: a.plan,
