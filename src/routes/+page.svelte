@@ -28,7 +28,7 @@
     type Snapshot,
   } from "#lib/api.ts";
   import { playSound } from "#lib/sound.ts";
-  import { Minimize2, Pin, PinOff, WandSparkles } from "@lucide/svelte";
+  import { ChevronsDownUp, Minimize2, Pin, PinOff, WandSparkles } from "@lucide/svelte";
   import CountdownRing from "#lib/components/CountdownRing.svelte";
   import AccountCard from "#lib/components/AccountCard.svelte";
   import SessionRing from "#lib/components/SessionRing.svelte";
@@ -233,6 +233,19 @@
     );
   }
 
+  /** Hover menu under the wand: pick a level, or turn off the current one. */
+  function pickAutoMode(mode: AutoMode) {
+    setAutoMode(autoMode === mode ? "off" : mode);
+  }
+
+  const wandTitle = $derived(
+    autoMode === "mini"
+      ? "Auto-minimise is on: mini when no Claude Code session is working, full view when one starts"
+      : autoMode === "collapse"
+        ? "Auto-minimise: collapsing idle accounts only (click to also minimise)"
+        : "Auto-minimise: mini when no Claude Code session is working, full view when one starts",
+  );
+
   function toggleExpanded(id: string) {
     if (!expanded.delete(id)) expanded.add(id);
   }
@@ -280,21 +293,47 @@
       >
         {#if onTop}<PinOff size={14} />{:else}<Pin size={14} />{/if}
       </button>
-      <button
-        class="icon"
-        class:active={autoMode === "mini"}
-        title={autoMode === "mini"
-          ? "Auto-minimise is on: mini when no Claude Code session is working, full view when one starts"
-          : "Auto-minimise: mini when no Claude Code session is working, full view when one starts"}
-        aria-label="Auto-minimise"
-        aria-pressed={autoMode === "mini"}
-        onclick={() => setAutoMode(autoMode === "mini" ? "off" : "mini")}
-      >
-        <WandSparkles size={14} />
-        {#if pending}
-          {#key pending.id}<CountdownRing durationMs={pending.ms} />{/key}
-        {/if}
-      </button>
+      <!-- Click: full auto-minimise on/off. Hover (or keyboard focus): pick a level. -->
+      <div class="auto-menu">
+        <button
+          class="icon"
+          class:active={autoMode === "mini"}
+          class:partial={autoMode === "collapse"}
+          title={wandTitle}
+          aria-label="Auto-minimise"
+          aria-pressed={autoMode === "mini"}
+          onclick={() => setAutoMode(autoMode === "mini" ? "off" : "mini")}
+        >
+          <WandSparkles size={14} />
+          {#if pending}
+            {#key pending.id}<CountdownRing durationMs={pending.ms} />{/key}
+          {/if}
+        </button>
+        <div class="drop">
+          <div class="pill" role="group" aria-label="Auto-minimise level">
+            <button
+              class="icon"
+              class:active={autoMode === "collapse"}
+              title="Collapse idle accounts only, never minimise"
+              aria-label="Collapse accounts"
+              aria-pressed={autoMode === "collapse"}
+              onclick={() => pickAutoMode("collapse")}
+            >
+              <ChevronsDownUp size={14} />
+            </button>
+            <button
+              class="icon"
+              class:active={autoMode === "mini"}
+              title="Collapse idle accounts and minimise when no session is working"
+              aria-label="Minimise"
+              aria-pressed={autoMode === "mini"}
+              onclick={() => pickAutoMode("mini")}
+            >
+              <Minimize2 size={14} />
+            </button>
+          </div>
+        </div>
+      </div>
       <button
         class="icon"
         title="Mini mode: session usage only"
@@ -415,6 +454,67 @@
   }
   .icon.active {
     color: var(--ok);
+  }
+  /* Wand at the collapse-only level. */
+  .icon.partial {
+    color: var(--ok);
+    opacity: 0.55;
+  }
+  /* Auto-minimise level menu: a vertical pill dropping from the wand. Opens
+     after a short hover (so passing over the wand doesn't flash it) and
+     lingers briefly on leave so the pointer can reach it. */
+  .auto-menu {
+    position: relative;
+    display: inline-flex;
+  }
+  .drop {
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    z-index: 10;
+    transform: translateX(-50%);
+    padding-top: 4px; /* hover bridge between the wand and the pill */
+    visibility: hidden;
+    opacity: 0;
+    transition:
+      opacity 80ms linear 120ms,
+      visibility 0s linear 200ms;
+  }
+  .auto-menu:hover .drop,
+  .auto-menu:has(:focus-visible) .drop {
+    visibility: visible;
+    opacity: 1;
+    transition:
+      opacity 80ms linear 150ms,
+      visibility 0s linear 150ms;
+  }
+  .auto-menu:has(:focus-visible) .drop {
+    transition: none; /* keyboard: open at once */
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .drop,
+    .auto-menu:hover .drop {
+      transition: visibility 0s linear 150ms;
+    }
+  }
+  .pill {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 14px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: var(--bg-opaque);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+  }
+  .pill .icon {
+    border-radius: 11px;
+  }
+  /* The window fits its content: give the open menu room when the content
+     is shorter (no accounts, or one collapsed). */
+  main:has(.auto-menu:hover),
+  main:has(.auto-menu :focus-visible) {
+    min-height: 100px;
   }
   /* Refresh button (↻ and its countdown ring) after a problem fetch. */
   .tone.warn {
