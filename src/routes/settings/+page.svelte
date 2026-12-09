@@ -216,22 +216,21 @@
         />
         Mini mode (one line of session rings)
       </label>
-      <label class="check">
-        <input
-          type="checkbox"
-          checked={view.settings.autoMini}
-          onchange={(e) => save((s) => (s.autoMini = e.currentTarget.checked))}
-        />
-        Auto-minimise when no Claude Code session is working
-      </label>
-      <label class="field">
+      <label class="field" title="Switch to mini mode when no Claude Code session is working">
         <span>Auto-minimise after</span>
+        <!-- Never = off; a delay turns it on (the widget's wand toggles the same setting). -->
         <select
           class="select"
-          disabled={!view.settings.autoMini}
-          value={view.settings.autoMiniDelaySecs}
-          onchange={(e) => save((s) => (s.autoMiniDelaySecs = Number(e.currentTarget.value)))}
+          value={view.settings.autoMini ? view.settings.autoMiniDelaySecs : "never"}
+          onchange={(e) => {
+            const v = e.currentTarget.value;
+            save((s) => {
+              s.autoMini = v !== "never";
+              if (v !== "never") s.autoMiniDelaySecs = Number(v);
+            });
+          }}
         >
+          <option value="never">Never</option>
           {#each AUTO_MINI_DELAYS as opt (opt.secs)}
             <option value={opt.secs}>{opt.label}</option>
           {/each}
