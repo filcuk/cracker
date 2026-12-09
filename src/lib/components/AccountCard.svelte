@@ -18,7 +18,7 @@
     now: Date;
     /** Just the name, time to session reset and % (no session counts, bars or note; the note moves to the tooltip). */
     compact?: boolean;
-    /** Makes the card clickable (expand/collapse an idle account). */
+    /** Makes the card clickable (expand/collapse it). */
     onToggle?: () => void;
   }
   let { account, now, compact = false, onToggle }: Props = $props();

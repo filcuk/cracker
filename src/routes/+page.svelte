@@ -3,7 +3,7 @@
   // session rings. The window is frameless, dragged from anywhere but the
   // buttons, and resized to fit its content.
   import { onMount, tick, untrack } from "svelte";
-  import { SvelteSet } from "svelte/reactivity";
+  import { SvelteMap, SvelteSet } from "svelte/reactivity";
   import { getVersion } from "@tauri-apps/api/app";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import {
@@ -227,9 +227,14 @@
     }
   }
 
-  // Idle accounts the user expanded by clicking (auto-minimise collapses them
-  // otherwise). Cleared for an account when it starts or stops working.
-  const expanded = new SvelteSet<string>();
+  // Accounts the user collapsed (true) or expanded (false) by clicking, over
+  // what auto-minimise would show. With auto-minimise on, cleared for an
+  // account when it starts or stops working; all cleared when the level changes.
+  const manual = new SvelteMap<string, boolean>();
+  $effect(() => {
+    void autoMode;
+    untrack(() => manual.clear());
+  });
   // Accounts that just stopped working and stay expanded until the collapse
   // delay runs out (one timer each).
   const settling = new SvelteSet<string>();
@@ -242,7 +247,7 @@
         const working = a.sessions.active > 0;
         const before = wasWorking.get(a.id);
         if (before !== undefined && before !== working) {
-          expanded.delete(a.id);
+          if (autoMode !== "off") manual.delete(a.id);
           clearTimeout(settleTimers.get(a.id));
           settling.delete(a.id);
           if (!working && collapseDelaySecs) {
@@ -259,15 +264,15 @@
   });
   $effect(() => () => settleTimers.forEach(clearTimeout));
 
-  /** Show an account as one line: auto-minimise not off, idle for longer
-   *  than the collapse delay, and not expanded by a click. */
+  /** Whether auto-minimise shows an account as one line: not off, and idle
+   *  for longer than the collapse delay. */
+  function autoCompact(a: { id: string; sessions: { active: number } }) {
+    return autoMode !== "off" && a.sessions.active === 0 && !settling.has(a.id);
+  }
+
+  /** Show an account as one line: as clicked, else as auto-minimise has it. */
   function isCompact(a: { id: string; sessions: { active: number } }) {
-    return (
-      autoMode !== "off" &&
-      a.sessions.active === 0 &&
-      !settling.has(a.id) &&
-      !expanded.has(a.id)
-    );
+    return manual.get(a.id) ?? autoCompact(a);
   }
 
   /** Hover menu under the wand: pick a level, or turn off the current one. */
@@ -275,8 +280,11 @@
     setAutoMode(autoMode === mode ? "off" : mode);
   }
 
-  function toggleExpanded(id: string) {
-    if (!expanded.delete(id)) expanded.add(id);
+  /** Click on a card: flip it; back to automatic when that matches auto-minimise. */
+  function toggleCompact(a: { id: string; sessions: { active: number } }) {
+    const compact = !isCompact(a);
+    if (compact === autoCompact(a)) manual.delete(a.id);
+    else manual.set(a.id, compact);
   }
 
   function refresh() {
@@ -398,13 +406,12 @@
         <p class="empty">No Claude accounts found. Log in with Claude Code first.</p>
       {:else}
         {#each snapshot.accounts as account (account.id)}
-          <!-- Unless auto-minimise is off, idle accounts collapse to one line; click to expand. -->
-          {@const compact = isCompact(account)}
+          <!-- Unless auto-minimise is off, idle accounts collapse to one line; click any card to collapse or expand it. -->
           <AccountCard
             {account}
             {now}
-            {compact}
-            onToggle={compact || expanded.has(account.id) ? () => toggleExpanded(account.id) : undefined}
+            compact={isCompact(account)}
+            onToggle={() => toggleCompact(account)}
           />
         {/each}
       {/if}
