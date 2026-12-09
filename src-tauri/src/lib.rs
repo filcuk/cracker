@@ -10,10 +10,12 @@ mod settings;
 mod settings_ui;
 mod transcripts;
 mod tray;
+mod updates;
 mod usage;
 mod widget;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use tauri::{AppHandle, Manager, State, WindowEvent};
 use tauri_plugin_autostart::MacosLauncher;
@@ -57,6 +59,16 @@ async fn fit_widget(app: AppHandle, fit: widget::Fit) -> Result<(), String> {
     widget::fit(&app, fit).await.map_err(|e| e.to_string())
 }
 
+/// The HTTP client for outgoing requests (usage, notifications, update
+/// check): identifies the app by name and version, nothing else.
+pub(crate) fn http_client(timeout: Duration) -> reqwest::Client {
+    reqwest::Client::builder()
+        .user_agent(concat!("cracker/", env!("CARGO_PKG_VERSION")))
+        .timeout(timeout)
+        .build()
+        .expect("HTTP client config is static and valid")
+}
+
 #[tauri::command]
 fn set_hovered(app: AppHandle, on: bool) {
     widget::set_hovered(&app, on);
@@ -85,7 +97,10 @@ pub fn run() {
         ))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
+        // Used from Rust only (release page); no webview permission.
+        .plugin(tauri_plugin_opener::init())
         .manage(WidgetState::default())
+        .manage(updates::Updates::default())
         .setup(|app| {
             let store = SettingsStore::load(app.path().app_config_dir().ok());
             let initial = store.get();
@@ -106,6 +121,7 @@ pub fn run() {
             widget::apply_always_on_top(app.handle(), initial.always_on_top);
             widget::apply_mini_mode(app.handle(), initial.mini_mode);
             tauri::async_runtime::spawn(poller::run(poller, app.handle().clone()));
+            updates::start(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -132,6 +148,8 @@ pub fn run() {
             set_auto_mode,
             set_hovered,
             fit_widget,
+            updates::get_update,
+            updates::open_release_page,
             settings_ui::open_settings,
             settings_ui::get_settings,
             settings_ui::get_settings_view,

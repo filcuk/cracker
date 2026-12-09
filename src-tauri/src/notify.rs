@@ -353,11 +353,7 @@ impl Notifier {
     pub fn new() -> Self {
         Self {
             tracker: Mutex::default(),
-            client: reqwest::Client::builder()
-                .user_agent(concat!("cracker/", env!("CARGO_PKG_VERSION")))
-                .timeout(Duration::from_secs(10))
-                .build()
-                .expect("HTTP client config is static and valid"),
+            client: crate::http_client(Duration::from_secs(10)),
         }
     }
 }

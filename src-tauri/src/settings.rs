@@ -56,6 +56,8 @@ pub struct Settings {
     pub track_sessions: bool,
     /// Translucent widget background; off = opaque.
     pub transparent: bool,
+    /// Look for a newer release on GitHub daily (`updates.rs`).
+    pub check_for_updates: bool,
     /// The point of the widget that stays put when its size changes.
     #[serde(deserialize_with = "anchor_lenient")]
     pub widget_anchor: Anchor,
@@ -79,6 +81,7 @@ impl Default for Settings {
             track_usage: true,
             track_sessions: true,
             transparent: true,
+            check_for_updates: true,
             widget_anchor: Anchor::TopLeft,
             notifications: NotifySettings::default(),
         }
@@ -339,6 +342,9 @@ fn apply_changes(app: &AppHandle, old: &Settings, new: &Settings) {
         app.state::<crate::history::History>()
             .set_tracking(new.track_usage, new.track_sessions);
     }
+    if old.check_for_updates != new.check_for_updates {
+        crate::updates::on_setting(app, new.check_for_updates);
+    }
     let config = new.poll_config();
     if old.poll_config() != config {
         app.state::<Arc<Poller>>().set_config(config);
@@ -394,6 +400,7 @@ mod tests {
             track_usage: false,
             track_sessions: false,
             transparent: false,
+            check_for_updates: false,
             widget_anchor: Anchor::BottomRight,
             notifications: NotifySettings {
                 session_reset_percent: 95,
@@ -420,6 +427,7 @@ mod tests {
             track_usage: true,
             track_sessions: true,
             transparent: true,
+            check_for_updates: true,
             widget_anchor: Anchor::TopLeft,
             notifications: NotifySettings::default(),
         }

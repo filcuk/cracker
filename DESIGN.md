@@ -84,9 +84,17 @@ Owned by `notify.rs`; settings under `notifications` in `settings.json`.
 - Sending is spawned and never blocks polling. Failures are logged by channel, without URLs or tokens (`reqwest::Error::without_url`). *Send test* (`test_notification`: ntfy, Apprise, desktop) returns the error to Settings.
 - **Privacy:** messages carry the account label, which defaults to the email address, to whichever server is configured. ntfy.sh topics are public: use a hard-to-guess topic or a token. The ntfy token and Apprise URLs are stored in `settings.json` in plain text (they're the user's own, not Claude credentials); on Linux the file is readable by the user only (0600, as are the app's other JSON files). Only `http(s)://` URLs are posted to, and a warning is logged when the ntfy token goes over plain `http`.
 
+## Update notification
+
+- **`updates.rs`:** 30s after start, then daily, `GET https://api.github.com/repos/filcuk/cracker/releases/latest` (unauthenticated; that endpoint skips drafts and prereleases). The request carries only the app's User-Agent (`cracker/<version>`), the same client as every other request (`http_client`). Failures (offline, GitHub's 60/hour limit, no release yet) are logged at debug level and shown nowhere.
+- A release counts if its `tag_name` (`v` optional) parses as semver and is newer than the running app, and its `html_url` is under `https://github.com/filcuk/cracker/releases/`. It's kept in memory (`get_update`) and sent as `update-available` (`{ version, url }`, or `null` when cleared).
+- The widget shows a "!" badge on the Settings button; the Settings window shows a banner with *View release*, which calls `open_release_page`: Rust opens the stored URL with `tauri-plugin-opener`, so the webview needs no opener permission and can't open anything else.
+- *Check for updates* (`checkForUpdates`, default on, Settings › General): turning it on checks at once; off clears a found update. Nothing is downloaded or installed (no auto-updater, see TODO.md).
+
 ## Security
 
 - Tokens stay in Rust. They're never sent to the webview, logged or saved anywhere by cracker.
+- Outgoing requests: the usage endpoint (with the account's token), the user's own notification servers, and GitHub's release API (update check; no user data).
 - Webview capabilities are kept to what each window needs: events for both, plus the app version, dragging and closing for the widget (no `core:default`, which would include tray and menu commands). Everything else goes through the app's own commands.
 - **Content Security Policy** (`tauri.conf.json`): scripts, styles, media and connections from the app only, plus `blob:` audio (custom sounds), `data:` images and IPC. `style-src` keeps `'unsafe-inline'` with Tauri's nonce injection turned off for it (`dangerousDisableAssetCspModification`), because Svelte sets inline `style` attributes; a nonce would make the browser ignore `'unsafe-inline'`. Applies to the built app only; `tauri dev` pages come from Vite.
 

@@ -134,6 +134,8 @@ export interface Settings {
   trackSessions: boolean;
   /** Translucent widget background (default on). */
   transparent: boolean;
+  /** Look for a newer release on GitHub daily (default on). */
+  checkForUpdates: boolean;
   /** The point of the widget that stays put when it resizes (default top-left). */
   widgetAnchor: Anchor;
   /** Alerts (see src-tauri/src/notify.rs). */
@@ -219,6 +221,20 @@ export const testNotification = (channel: Exclude<Channel, "sound">) =>
 /** A folder to add with `~` expanded; rejects with the reason if it's empty
  *  or already listed (also under another spelling, e.g. a symlink). */
 export const checkNewFolder = (path: string) => invoke<string>("check_new_folder", { path });
+
+// Update notification (see src-tauri/src/updates.rs)
+
+/** A release newer than the running app. */
+export interface Update {
+  version: string;
+  url: string;
+}
+export const getUpdate = () => invoke<Update | null>("get_update");
+/** Sent when a newer release is found, or `null` when it's cleared. */
+export const onUpdateAvailable = (cb: (u: Update | null) => void): Promise<UnlistenFn> =>
+  listen<Update | null>("update-available", (e) => cb(e.payload));
+/** Opens the found release's page in the browser (Rust checks the URL). */
+export const openReleasePage = () => invoke<void>("open_release_page");
 
 export const onSettingsChanged = (cb: (s: Settings) => void): Promise<UnlistenFn> =>
   listen<Settings>("settings-changed", (e) => cb(e.payload));

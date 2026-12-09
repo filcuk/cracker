@@ -3,6 +3,10 @@
   import { onMount } from "svelte";
   import {
     checkNewFolder,
+    getUpdate,
+    onUpdateAvailable,
+    openReleasePage,
+    type Update,
     getSettingsView,
     onSettingsChanged,
     pickFolder,
@@ -80,10 +84,16 @@
   /** Volume shown while the slider is dragged (saved on release). */
   let dragVolume = $state<number | null>(null);
 
+  let update = $state<Update | null>(null);
+
   onMount(() => {
     load();
-    const unlisten = onSettingsChanged(() => load());
-    return () => void unlisten.then((f) => f());
+    getUpdate().then((u) => (update = u));
+    const unlisten = [
+      onSettingsChanged(() => load()),
+      onUpdateAvailable((u) => (update = u)),
+    ];
+    return () => unlisten.forEach((p) => p.then((f) => f()));
   });
 
   async function load() {
@@ -223,6 +233,14 @@
 {/snippet}
 
 <main>
+  {#if update}
+    <p class="update banner" role="status">
+      Cracker v{update.version} is available.
+      <button class="link" onclick={() => openReleasePage().catch((e) => (error = String(e)))}
+        >View release</button
+      >
+    </p>
+  {/if}
   {#if error}<p class="error banner" role="alert">{error}</p>{/if}
   {#if view}
     <section>
@@ -570,6 +588,15 @@
         />
         Start at login
       </label>
+      <label class="check">
+        <input
+          type="checkbox"
+          checked={view.settings.checkForUpdates}
+          onchange={(e) => save((s) => (s.checkForUpdates = e.currentTarget.checked))}
+        />
+        Check for updates
+      </label>
+      <p class="hint">Once a day, asks GitHub for the latest release. Nothing is downloaded.</p>
     </section>
 
     <section>
@@ -865,6 +892,17 @@
     padding: 6px 10px;
     border-radius: 6px;
     background: color-mix(in srgb, var(--crit) 15%, var(--bg-opaque));
+  }
+  .update {
+    position: static; /* only save errors stay in view */
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    background: color-mix(in srgb, var(--warn) 15%, var(--bg-opaque));
+  }
+  .link {
+    margin-left: auto;
   }
   .date {
     margin-left: 8px;

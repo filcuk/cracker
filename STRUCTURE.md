@@ -25,6 +25,7 @@ src-tauri/               Rust backend (Tauri 2)
     lib.rs               App setup: plugins, windows, commands
     accounts.rs          Account discovery + manual folders + labels
     credentials.rs       Read token + expiry from .credentials.json
+    updates.rs           Update notification: newer GitHub release, opens its page
     usage.rs             Usage endpoint client + lenient types
     sessions.rs          Count live Claude Code sessions (busy/idle) per account
     poller.rs            Polling loop, backoff, state, events

@@ -67,11 +67,7 @@ impl fmt::Display for FetchError {
 const MAX_RETRY_AFTER_SECS: u64 = 24 * 60 * 60;
 
 pub fn client() -> reqwest::Client {
-    reqwest::Client::builder()
-        .user_agent(concat!("cracker/", env!("CARGO_PKG_VERSION")))
-        .timeout(Duration::from_secs(20))
-        .build()
-        .expect("HTTP client config is static and valid")
+    crate::http_client(Duration::from_secs(20))
 }
 
 pub async fn fetch(client: &reqwest::Client, token: &str) -> Result<Usage, FetchError> {

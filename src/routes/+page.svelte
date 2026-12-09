@@ -12,6 +12,9 @@
     getMiniMode,
     getSettings,
     getSnapshot,
+    getUpdate,
+    onUpdateAvailable,
+    type Update,
     onAlwaysOnTopChanged,
     onAutoMiniPending,
     onMiniModeChanged,
@@ -65,6 +68,8 @@
   let pending = $state<(AutoMiniPending & { id: number }) | null>(null);
   let now = $state(new Date());
   let refreshing = $state(false);
+  /** A newer release (badge on the Settings button). */
+  let update = $state<Update | null>(null);
   // Countdown to the next automatic fetch. Derived from the strings so it only
   // restarts when the schedule changes, not on every session-count update.
   const nextFrom = $derived(snapshot?.nextFetch?.from ?? null);
@@ -111,6 +116,7 @@
     getMiniMode().then((v) => showMode(v, false));
     getSettings().then(applySettings);
     getVersion().then((v) => (version = v));
+    getUpdate().then((u) => (update = u));
     const unlisten = [
       onUsageUpdated((s) => {
         // A poll pass sets `polledAt`; session-count updates in between
@@ -122,6 +128,7 @@
       onMiniModeChanged((v) => showMode(v)),
       onAutoMiniPending((p) => (pending = p && { ...p, id: Date.now() })),
       onSettingsChanged(applySettings),
+      onUpdateAvailable((u) => (update = u)),
       onPlaySound((s) => playSound(s).catch((e) => console.warn("alert sound failed:", e))),
     ];
 
@@ -417,8 +424,14 @@
             {#key fetchRing.key}<CountdownRing durationMs={fetchRing.durationMs} elapsedMs={fetchRing.elapsedMs} />{/key}
           {/if}
         </button>
-        <button class="icon" title="Settings" aria-label="Settings" onclick={openSettings}>
+        <button
+          class="icon"
+          title={update ? `Settings · Cracker v${update.version} is available` : "Settings"}
+          aria-label={update ? `Settings (update to v${update.version} available)` : "Settings"}
+          onclick={openSettings}
+        >
           <SettingsIcon size={14} />
+          {#if update}<span class="badge" aria-hidden="true">!</span>{/if}
         </button>
         <button class="icon" title="Hide to tray" aria-label="Hide to tray" onclick={() => appWindow.close()}>
           <X size={14} />
@@ -616,6 +629,22 @@
   }
   .tone.crit {
     color: var(--crit);
+  }
+  /* Update available: "!" over the Settings button's top-right corner. */
+  .badge {
+    position: absolute;
+    top: -2px;
+    right: -3px;
+    min-width: 10px;
+    height: 10px;
+    border-radius: 5px;
+    font-size: 8px;
+    font-weight: 700;
+    line-height: 10px;
+    text-align: center;
+    color: var(--bg-opaque);
+    background: var(--warn);
+    pointer-events: none;
   }
   .glyph {
     display: inline-flex;
