@@ -18,6 +18,9 @@ const FILE: &str = "settings.json";
 pub const MIN_INTERVAL_SECS: u64 = 30;
 pub const MAX_INTERVAL_SECS: u64 = 3600;
 pub const MAX_AUTO_MINI_DELAY_SECS: u64 = 300;
+/// The delay choices offered in Settings (seconds), shared by auto-minimise
+/// and collapsing idle accounts.
+pub const DELAY_OPTIONS_SECS: [u64; 9] = [0, 5, 10, 15, 30, 60, 120, 180, 300];
 /// 100 years; keeps the cutoff date in range.
 pub const MAX_HISTORY_RETENTION_DAYS: u32 = 36_500;
 
@@ -39,6 +42,10 @@ pub struct Settings {
     pub auto_mini: bool,
     /// Wait after the last session stops before auto-minimising (0: at once).
     pub auto_mini_delay_secs: u64,
+    /// With auto-minimise on, collapse an idle account's card this long after
+    /// its last working session stops; `None` = never. Kept shorter than
+    /// `auto_mini_delay_secs` (see [`Settings::sanitized`]).
+    pub collapse_idle_delay_secs: Option<u64>,
     /// Days of usage history to keep (`history.rs`); 0 = forever.
     pub history_retention_days: u32,
     /// Translucent widget background; off = opaque.
@@ -56,6 +63,7 @@ impl Default for Settings {
             mini_mode: false,
             auto_mini: false,
             auto_mini_delay_secs: 10,
+            collapse_idle_delay_secs: Some(0),
             history_retention_days: 90,
             transparent: true,
         }
@@ -69,6 +77,9 @@ impl Settings {
             .poll_interval_secs
             .clamp(MIN_INTERVAL_SECS, MAX_INTERVAL_SECS);
         self.auto_mini_delay_secs = self.auto_mini_delay_secs.min(MAX_AUTO_MINI_DELAY_SECS);
+        self.collapse_idle_delay_secs = self
+            .collapse_idle_delay_secs
+            .map(|c| collapse_delay_within(c, self.auto_mini_delay_secs));
         self.history_retention_days = self.history_retention_days.min(MAX_HISTORY_RETENTION_DAYS);
 
         let mut seen = HashSet::new();
@@ -101,6 +112,19 @@ impl Settings {
             },
         }
     }
+}
+
+/// Collapsing must happen before auto-minimise: a delay that isn't shorter
+/// becomes the longest offered option that is (or 0 if none is).
+fn collapse_delay_within(collapse: u64, auto_mini: u64) -> u64 {
+    if collapse < auto_mini {
+        return collapse;
+    }
+    DELAY_OPTIONS_SECS
+        .into_iter()
+        .filter(|&o| o < auto_mini)
+        .max()
+        .unwrap_or(0)
 }
 
 pub struct SettingsStore {
@@ -218,6 +242,7 @@ mod tests {
         assert!(s.transparent, "transparency is on by default");
         assert_eq!(s.auto_mini_delay_secs, 10);
         assert_eq!(s.history_retention_days, 90);
+        assert_eq!(s.collapse_idle_delay_secs, Some(0));
     }
 
     #[test]
@@ -233,6 +258,7 @@ mod tests {
             mini_mode: true,
             auto_mini: true,
             auto_mini_delay_secs: 30,
+            collapse_idle_delay_secs: None,
             history_retention_days: 0,
             transparent: false,
         };
@@ -251,6 +277,7 @@ mod tests {
             mini_mode: false,
             auto_mini: false,
             auto_mini_delay_secs: 10,
+            collapse_idle_delay_secs: Some(0),
             history_retention_days: 90,
             transparent: true,
         }
@@ -273,6 +300,22 @@ mod tests {
         }
         .sanitized();
         assert_eq!(s.auto_mini_delay_secs, MAX_AUTO_MINI_DELAY_SECS);
+
+        // Collapse delay stays below the auto-minimise delay.
+        let collapse = |collapse, auto_mini| {
+            Settings {
+                collapse_idle_delay_secs: collapse,
+                auto_mini_delay_secs: auto_mini,
+                ..Settings::default()
+            }
+            .sanitized()
+            .collapse_idle_delay_secs
+        };
+        assert_eq!(collapse(Some(5), 10), Some(5));
+        assert_eq!(collapse(Some(30), 10), Some(5));
+        assert_eq!(collapse(Some(10), 10), Some(5));
+        assert_eq!(collapse(Some(60), 0), Some(0));
+        assert_eq!(collapse(None, 10), None);
 
         let s = Settings {
             history_retention_days: u32::MAX,

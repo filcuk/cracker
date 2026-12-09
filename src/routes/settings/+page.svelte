@@ -240,6 +240,28 @@
           {/if}
         </select>
       </label>
+      <label class="field">
+        <span>Collapse idle accounts after</span>
+        <!-- Only delays shorter than auto-minimise's make sense; Rust also clamps on save. -->
+        <select
+          class="select"
+          disabled={!view.settings.autoMini}
+          value={view.settings.collapseIdleDelaySecs ?? "never"}
+          onchange={(e) => {
+            const v = e.currentTarget.value;
+            save((s) => (s.collapseIdleDelaySecs = v === "never" ? null : Number(v)));
+          }}
+        >
+          <option value="never">Never</option>
+          {#each AUTO_MINI_DELAYS as opt (opt.secs)}
+            <option
+              value={opt.secs}
+              disabled={opt.secs >= view.settings.autoMiniDelaySecs &&
+                opt.secs !== view.settings.collapseIdleDelaySecs}>{opt.label}</option
+            >
+          {/each}
+        </select>
+      </label>
       <label class="check">
         <input
           type="checkbox"

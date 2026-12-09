@@ -43,6 +43,8 @@
   let switchTimer: ReturnType<typeof setTimeout> | undefined;
   let transparent = $state(true);
   let autoMini = $state(false);
+  /** Collapse idle accounts this long after they stop working; null = never. */
+  let collapseDelaySecs = $state<number | null>(0);
   let version = $state("");
   /** Auto-minimise countdown; `id` restarts the ring animation. */
   let pending = $state<{ ms: number; id: number } | null>(null);
@@ -113,6 +115,7 @@
   function applySettings(s: Settings) {
     transparent = s.transparent;
     autoMini = s.autoMini;
+    collapseDelaySecs = s.collapseIdleDelaySecs;
   }
 
   /** Switch full/mini: fade the view out, swap it (the window resizes while
@@ -174,19 +177,46 @@
   // Idle accounts the user expanded by clicking (auto-minimise collapses them
   // otherwise). Cleared for an account when it starts or stops working.
   const expanded = new SvelteSet<string>();
+  // Accounts that just stopped working and stay expanded until the collapse
+  // delay runs out (one timer each).
+  const settling = new SvelteSet<string>();
+  const settleTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const wasWorking = new Map<string, boolean>();
   $effect(() => {
     const accounts = snapshot?.accounts ?? [];
     untrack(() => {
       for (const a of accounts) {
         const working = a.sessions.active > 0;
-        if (wasWorking.get(a.id) !== undefined && wasWorking.get(a.id) !== working) {
+        const before = wasWorking.get(a.id);
+        if (before !== undefined && before !== working) {
           expanded.delete(a.id);
+          clearTimeout(settleTimers.get(a.id));
+          settling.delete(a.id);
+          if (!working && collapseDelaySecs) {
+            settling.add(a.id);
+            settleTimers.set(
+              a.id,
+              setTimeout(() => settling.delete(a.id), collapseDelaySecs * 1000),
+            );
+          }
         }
         wasWorking.set(a.id, working);
       }
     });
   });
+  $effect(() => () => settleTimers.forEach(clearTimeout));
+
+  /** Show an account as one line: auto-minimise on, collapsing enabled, idle
+   *  for longer than the collapse delay, and not expanded by a click. */
+  function isCompact(a: { id: string; sessions: { active: number } }) {
+    return (
+      autoMini &&
+      collapseDelaySecs !== null &&
+      a.sessions.active === 0 &&
+      !settling.has(a.id) &&
+      !expanded.has(a.id)
+    );
+  }
 
   function toggleExpanded(id: string) {
     if (!expanded.delete(id)) expanded.add(id);
@@ -280,12 +310,12 @@
     {:else}
       {#each snapshot.accounts as account (account.id)}
         <!-- With auto-minimise on, idle accounts collapse to one line; click to expand. -->
-        {@const idle = autoMini && account.sessions.active === 0}
+        {@const compact = isCompact(account)}
         <AccountCard
           {account}
           {now}
-          compact={idle && !expanded.has(account.id)}
-          onToggle={idle ? () => toggleExpanded(account.id) : undefined}
+          {compact}
+          onToggle={compact || expanded.has(account.id) ? () => toggleExpanded(account.id) : undefined}
         />
       {/each}
     {/if}

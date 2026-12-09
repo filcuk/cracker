@@ -88,6 +88,9 @@ export interface Settings {
   autoMini: boolean;
   /** Wait after the last session stops before auto-minimising (0: at once). */
   autoMiniDelaySecs: number;
+  /** With auto-minimise on, collapse idle accounts this long after their last
+   *  working session stops; null = never. Always shorter than autoMiniDelaySecs. */
+  collapseIdleDelaySecs: number | null;
   /** Days of usage history to keep; 0 = forever. */
   historyRetentionDays: number;
   /** Translucent widget background (default on). */
