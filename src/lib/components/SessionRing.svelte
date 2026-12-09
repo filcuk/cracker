@@ -75,7 +75,7 @@
       {/if}
     </g>
   </svg>
-  <span class="text" class:small={spent}><RollingText {text} /></span>
+  <span class="text"><RollingText {text} /></span>
 </div>
 
 <style>
@@ -98,10 +98,6 @@
     font-size: 10px;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
-  }
-  .text.small {
-    font-size: 8.5px;
-    font-weight: 500;
   }
   .track {
     stroke: var(--track);
