@@ -44,17 +44,18 @@ Open work and things that still need checking. See [AGENTS.md](AGENTS.md#todo) f
 - [ ] **Other Linux desktops:** only tested on Cinnamon (X11). Check GNOME (needs the AppIndicator extension), KDE and a Wayland session.
 - [ ] **New icon in place:** check the tray shows the new icon (Linux panel and Windows notification area); check it stays legible at tray size.
 - [ ] **Release workflow:** push a test tag and check the draft release has the `.msi`, `-setup.exe`, `.deb`, `.rpm` and `.AppImage`.
-- [ ] **Notifications (ntfy / Apprise):** only unit-tested; nothing has been sent yet. Check:
+- [ ] **Notifications:** only unit-tested; nothing has been sent, shown or played yet. Check:
   - [ ] the Settings *Notifications* section looks right (field alignment, events table, threshold inputs), saves on change and survives a restart; an invalid % (0, 101, blank) puts the saved value back
   - [ ] *Send test* shows *Sent.* or the server's error for each channel, and is disabled until a topic / URL is set
   - [ ] *Claude finished* reaches ntfy and an apprise-api server (`docker run -p 8000:8000 caronc/apprise`) once per finished turn
-  - [ ] a reset reminder fires once at the reset time (demo mode: `percent: 95`, `resetsAt` a minute ahead) and not below the threshold
+  - [ ] a reset reminder fires once at the reset time (demo mode: `"session": { "percent": 95, "resetsInMins": 1 }`) and not below the threshold; *Claude finished* in demo mode by lowering `sessions.active` and pressing *Refresh now*
   - [ ] a bad server/topic logs a warning without the URL or token
   - [ ] sound: *Play* in Settings plays each bundled sound and a custom file (mp3/wav/ogg) at the set volume; a real alert plays from the widget while it's shown and while hidden; *Custom file…* opens the picker and cancelling keeps the old choice. Windows: plays without a click (`--autoplay-policy` flag in `tauri.conf.json`)
-  - [ ] **Sound credits:** confirm the README wording for the ElevenLabs sounds (licence/attribution)
   - [ ] desktop popups: *Send test* and real events show one on Linux (Cinnamon; also GNOME/KDE) and Windows (installed build: toast shows the app name/icon; `tauri dev` may show it as PowerShell)
 
 ## To do
+
+- [ ] **Sound credits:** maintainer to confirm the README wording for the ElevenLabs sounds (licence/attribution) in `static/sounds/`.
 
 - [x] **SvelteKit advisories:** upgraded to SvelteKit 3.5.2 / adapter-static 4.0.1 (`npx sv migrate sveltekit-3`); `npm audit` now reports 0 vulnerabilities; `npm run check`, `npm run build` and the dev server (`/`, `/settings`) work.
 - [x] **SvelteKit 3 in the app:** run `npm run tauri dev` and click through both windows once (styles, settings save, mini switch) to confirm nothing regressed; CI builds it on Windows.

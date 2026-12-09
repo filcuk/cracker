@@ -89,6 +89,7 @@ File format (every field optional; times in minutes relative to launch, so the b
 - `status`: `ok` (default), `cached`, `loading`, `stale`, `loggedOut` or `error`. Anything but `ok` shows the figures faded with their age, e.g. `5 minutes ago` (set its age with `updatedMinsAgo`); `message` is the status note, e.g. `"Rate limited"`.
 - Pace: the session window is 300 min and the week 10080 min. With `resetsInMins: 150` half the session has gone, so above 50% is ahead of pace.
 - *Refresh now* reloads the file (and re-anchors the times), so you can edit values while it runs. A broken file shows as an error account.
+- Notifications work in demo mode, for testing them: `"session": { "percent": 95, "resetsInMins": 1 }` fires a *Session reset* alert a minute after launch (if that event has a channel ticked in Settings), and lowering `sessions.active` then pressing *Refresh now* fires *Claude finished*. Real ntfy/Apprise servers are used if configured.
 
 ## Notes
 
