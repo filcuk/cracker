@@ -112,5 +112,21 @@ export function describeProjection(p: Projection | null, now: Date): string {
  */
 export function asOf(account: AccountUsage, now: Date): string | null {
   if (account.status === "ok" || account.usage === null || !account.updatedAt) return null;
-  return `as of ${formatWhen(new Date(account.updatedAt), now)}`;
+  return timeAgo(new Date(account.updatedAt), now);
+}
+
+/** Tooltip for an `asOf` note: the exact time, e.g. "Updated 9 Dec 2026, 10:02". */
+export const asOfExact = (account: AccountUsage) =>
+  account.updatedAt ? `Updated ${formatFull(account.updatedAt)}` : "";
+
+const relative = new Intl.RelativeTimeFormat("en", { numeric: "always" });
+
+/** "just now", "5 minutes ago", "1 hour ago", "3 days ago" (rounded down). */
+export function timeAgo(d: Date, now: Date): string {
+  const mins = Math.floor((now.getTime() - d.getTime()) / MINUTE);
+  if (mins < 1) return "just now";
+  if (mins < 60) return relative.format(-mins, "minute");
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return relative.format(-hours, "hour");
+  return relative.format(-Math.floor(hours / 24), "day");
 }

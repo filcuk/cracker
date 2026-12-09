@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { AccountUsage } from "$lib/api";
-  import { asOf, formatResetTime, formatTimeLeft, SESSION_MS, WEEK_MS } from "$lib/format";
+  import { asOf, asOfExact, formatResetTime, formatTimeLeft, SESSION_MS, WEEK_MS } from "$lib/format";
   import UsageBar from "./UsageBar.svelte";
 
   interface Props {
@@ -53,7 +53,7 @@
   {/if}
 
   {#if note}
-    <p class="note {account.status}">{note}</p>
+    <p class="note {account.status}" title={age ? asOfExact(account) : undefined}>{note}</p>
   {/if}
 </section>
 

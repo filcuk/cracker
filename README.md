@@ -63,7 +63,7 @@ Settings live in `~/.config/net.filcuk.cracker/` (Linux) or `%APPDATA%\net.filcu
 | Problem | Fix |
 |---|---|
 | No tray icon on GNOME | Install and enable the *AppIndicator and KStatusNotifierItem Support* extension. |
-| Figures look faded with "as of HH:MM" | They're not from the latest refresh: saved from the last run, rate limited or stale. They update on the next successful refresh. |
+| Figures look faded with "5 minutes ago" (or similar) | They're not from the latest refresh: saved from the last run, rate limited or stale. They update on the next successful refresh. |
 | Account shows **stale** | Run Claude Code with that account (`CLAUDE_CONFIG_DIR=… claude`) so it refreshes its login. |
 | Account missing | Add its config folder in Settings. The folder must contain `.credentials.json`. |
 | Widget background missing or text smeared (Linux) | cracker sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` by default. If you've set it to `0` yourself, unset it. |

@@ -5,6 +5,7 @@
   import RollingText from "./RollingText.svelte";
   import {
     asOf,
+    asOfExact,
     describeProjection,
     formatPercent,
     formatResetTime,
@@ -44,7 +45,7 @@
         ? ""
         : `Session ${formatPercent(pct)} · ${formatResetTime(session?.resetsAt ?? null, now)}`,
       describeProjection(trend, now),
-      [account.message, age].filter(Boolean).join(" · "),
+      [account.message, age && `${age} (${asOfExact(account)})`].filter(Boolean).join(" · "),
     ]
       .filter(Boolean)
       .join("\n"),
