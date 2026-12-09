@@ -247,7 +247,9 @@ pub async fn run(poller: Arc<Poller>, app: AppHandle) {
         let started = Utc::now();
         let (mut snapshot, passes) =
             poll_once(&poller, &client, &config, &mut backoffs, forced).await;
-        record_history(&app.state::<History>(), &snapshot, started, &passes);
+        let history = app.state::<History>();
+        record_history(&history, &snapshot, started, &passes);
+        record_sessions(&history, &snapshot);
         snapshot.next_fetch = next_fetch(backoffs.values(), config.interval);
         poller.snapshot.lock().unwrap().next_fetch = snapshot.next_fetch.clone();
         publish(&app, &snapshot);
@@ -305,6 +307,17 @@ fn record_history(
     }
 }
 
+/// Appends changed session counts to the history. Not called in demo mode.
+fn record_sessions(history: &History, snapshot: &Snapshot) {
+    history.record_sessions(
+        Utc::now(),
+        snapshot
+            .accounts
+            .iter()
+            .map(|a| (a.id.as_str(), a.sessions)),
+    );
+}
+
 /// Sends a new snapshot to all windows and lets auto-minimise react to it.
 fn publish(app: &AppHandle, snapshot: &Snapshot) {
     if let Err(e) = app.emit(EVENT, snapshot) {
@@ -348,6 +361,7 @@ async fn tick(poller: Arc<Poller>, app: AppHandle) {
             apply_session_counts(&mut snapshot, &counts).then(|| snapshot.clone())
         };
         if let Some(snapshot) = updated {
+            record_sessions(&app.state::<History>(), &snapshot);
             publish(&app, &snapshot);
         }
     }

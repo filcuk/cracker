@@ -13,6 +13,7 @@ use std::time::Duration;
 use chrono::{DateTime, TimeDelta, Utc};
 use rusqlite::{Connection, OptionalExtension, params};
 
+use crate::sessions::SessionCounts;
 use crate::usage::{FetchError, Usage, Window};
 
 pub const FILE: &str = "history.sqlite3";
@@ -38,6 +39,7 @@ const SAME_WINDOW_MS: i64 = 60_000;
 /// - `window_peaks`: the highest % a window reached, written once it has reset.
 /// - `fetches`: the outcome of every request to the usage endpoint.
 /// - `plans`: the account's plan, written when it changes.
+/// - `session_counts`: working/idle Claude Code sessions, written on change.
 const SCHEMA: &str = "
     CREATE TABLE IF NOT EXISTS usage (
         account           TEXT    NOT NULL,
@@ -89,14 +91,24 @@ const SCHEMA: &str = "
     );
     CREATE INDEX IF NOT EXISTS plans_account_time ON plans (account, at);
     CREATE INDEX IF NOT EXISTS plans_time ON plans (at);
+
+    CREATE TABLE IF NOT EXISTS session_counts (
+        account TEXT    NOT NULL,
+        at      INTEGER NOT NULL,
+        active  INTEGER NOT NULL,
+        idle    INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS session_counts_account_time ON session_counts (account, at);
+    CREATE INDEX IF NOT EXISTS session_counts_time ON session_counts (at);
 ";
 
 /// Tables, the time column retention prunes them by, and rows to keep anyway.
-const PRUNED: [(&str, &str, &str); 5] = [
+const PRUNED: [(&str, &str, &str); 6] = [
     ("usage", "fetched_at", ""),
     ("usage_windows", "fetched_at", ""),
     ("window_peaks", "resets_at", ""),
     ("fetches", "at", ""),
+    ("session_counts", "at", ""),
     // Each account's latest plan stays: it's still the current one.
     (
         "plans",
@@ -182,6 +194,8 @@ pub struct History {
     expired: Mutex<HashSet<String>>,
     /// Last recorded plan per account; seeded from the database on first use.
     plans: Mutex<HashMap<String, Plan>>,
+    /// Last recorded session counts per account (this run only).
+    sessions: Mutex<HashMap<String, SessionCounts>>,
 }
 
 impl History {
@@ -202,6 +216,7 @@ impl History {
             windows: Mutex::new(HashMap::new()),
             expired: Mutex::new(HashSet::new()),
             plans: Mutex::new(HashMap::new()),
+            sessions: Mutex::new(HashMap::new()),
         };
         history.prune(Utc::now());
         history
@@ -354,6 +369,42 @@ impl History {
         });
     }
 
+    /// Appends the session counts of each account whose counts changed since
+    /// the last row this run (the first after a start is always written,
+    /// which marks the gap). Session tracking only.
+    pub fn record_sessions<'a>(
+        &self,
+        at: DateTime<Utc>,
+        counts: impl IntoIterator<Item = (&'a str, SessionCounts)>,
+    ) {
+        if !self.track_sessions.load(Ordering::Relaxed) {
+            return;
+        }
+        let mut last = self.sessions.lock().unwrap();
+        let changed: Vec<_> = counts
+            .into_iter()
+            .filter(|(id, c)| last.get(*id) != Some(c))
+            .collect();
+        if changed.is_empty() {
+            return;
+        }
+        self.with_conn("record session counts", |c| {
+            let tx = c.unchecked_transaction()?;
+            for (id, counts) in &changed {
+                tx.execute(
+                    "INSERT INTO session_counts (account, at, active, idle)
+                     VALUES (?1, ?2, ?3, ?4)",
+                    params![id, at.timestamp_millis(), counts.active, counts.idle],
+                )?;
+            }
+            tx.commit()?;
+            for (id, counts) in changed {
+                last.insert(id.to_owned(), counts);
+            }
+            Ok(())
+        });
+    }
+
     /// New retention from settings; applied right away.
     pub fn set_retention(&self, days: u32) {
         self.retention_days.store(days, Ordering::Relaxed);
@@ -364,7 +415,10 @@ impl History {
     /// off keeps what was already recorded (retention still prunes it).
     pub fn set_tracking(&self, usage: bool, sessions: bool) {
         self.track_usage.store(usage, Ordering::Relaxed);
-        self.track_sessions.store(sessions, Ordering::Relaxed);
+        if !self.track_sessions.swap(sessions, Ordering::Relaxed) && sessions {
+            // Counts may have changed unseen while off: write the next ones.
+            self.sessions.lock().unwrap().clear();
+        }
     }
 
     fn prune(&self, now: DateTime<Utc>) {
@@ -789,6 +843,41 @@ mod tests {
             [
                 ("/a".into(), Some("max".into()), None),
                 ("/b".into(), Some("pro".into()), None),
+            ]
+        );
+    }
+
+    #[test]
+    fn records_session_counts_on_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let h = History::open(Some(dir.path().into()), 90);
+        let c = |active, idle| SessionCounts { active, idle };
+        let now = Utc::now();
+        h.record_sessions(now, [("/a", c(0, 0)), ("/b", c(1, 0))]);
+        h.record_sessions(now, [("/a", c(0, 0)), ("/b", c(1, 0))]);
+        h.record_sessions(now, [("/a", c(1, 1)), ("/b", c(1, 0))]);
+
+        h.set_tracking(true, false);
+        h.record_sessions(now, [("/a", c(2, 0))]);
+        h.set_tracking(true, true);
+        h.record_sessions(now, [("/a", c(1, 1))]);
+
+        let conn = Connection::open(dir.path().join(FILE)).unwrap();
+        let mut stmt = conn
+            .prepare("SELECT account, active, idle FROM session_counts ORDER BY rowid")
+            .unwrap();
+        let rows: Vec<(String, u32, u32)> = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("/a".into(), 0, 0),
+                ("/b".into(), 1, 0),
+                ("/a".into(), 1, 1),
+                ("/a".into(), 1, 1)
             ]
         );
     }
