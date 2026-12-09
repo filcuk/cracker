@@ -254,14 +254,6 @@
     setAutoMode(autoMode === mode ? "off" : mode);
   }
 
-  const wandTitle = $derived(
-    autoMode === "mini"
-      ? "Auto-minimise is on: mini when no Claude Code session is working, full view when one starts"
-      : autoMode === "collapse"
-        ? "Auto-minimise: collapsing idle accounts only (click to also minimise)"
-        : "Auto-minimise: mini when no Claude Code session is working, full view when one starts",
-  );
-
   function toggleExpanded(id: string) {
     if (!expanded.delete(id)) expanded.add(id);
   }
@@ -311,13 +303,14 @@
       >
         {#if onTop}<PinOff size={14} />{:else}<Pin size={14} />{/if}
       </button>
-      <!-- Click: full auto-minimise on/off. Hover (or keyboard focus): pick a level. -->
+      <!-- Click: full auto-minimise on/off. Hover (or keyboard focus): pick a level.
+           No `title` here or in the menu: native tooltips open below the pointer
+           (over the menu) and can't be moved; the labelled menu explains it. -->
       <div class="auto-menu">
         <button
           class="icon"
           class:active={autoMode === "mini"}
           class:partial={autoMode === "collapse"}
-          title={wandTitle}
           aria-label="Auto-minimise"
           aria-pressed={autoMode === "mini"}
           onclick={() => setAutoMode(autoMode === "mini" ? "off" : "mini")}
@@ -332,26 +325,23 @@
           {/if}
         </button>
         <div class="drop">
-          <div class="pill" role="group" aria-label="Auto-minimise level">
+          <div class="pill" role="group" aria-labelledby="auto-menu-heading">
+            <span class="pill-heading" id="auto-menu-heading">Auto-minimise</span>
             <button
-              class="icon"
+              class="item"
               class:active={autoMode === "collapse"}
-              title="Collapse idle accounts only, never minimise"
-              aria-label="Collapse accounts"
               aria-pressed={autoMode === "collapse"}
               onclick={() => pickAutoMode("collapse")}
             >
-              <ChevronsDownUp size={14} />
+              <ChevronsDownUp size={14} />Collapse accounts
             </button>
             <button
-              class="icon"
+              class="item"
               class:active={autoMode === "mini"}
-              title="Collapse idle accounts and minimise when no session is working"
-              aria-label="Minimise"
               aria-pressed={autoMode === "mini"}
               onclick={() => pickAutoMode("mini")}
             >
-              <Minimize2 size={14} />
+              <Minimize2 size={14} />Minimise
             </button>
           </div>
         </div>
@@ -495,6 +485,7 @@
     left: 50%;
     z-index: 10;
     transform: translateX(-50%);
+    width: max-content;
     padding-top: 4px; /* hover bridge between the wand and the pill */
     visibility: hidden;
     opacity: 0;
@@ -529,14 +520,35 @@
     background: var(--bg-opaque);
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
   }
-  .pill .icon {
-    border-radius: 11px;
+  .pill-heading {
+    padding: 2px 8px 1px;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    color: var(--muted);
+  }
+  .item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 24px;
+    padding: 0 10px 0 7px;
+    border-radius: 12px;
+    font-size: 12px;
+    white-space: nowrap;
+    color: inherit;
+  }
+  .item.active {
+    color: var(--ok);
+    background: rgba(79, 163, 247, 0.12);
   }
   /* The window fits its content: give the open menu room when the content
      is shorter (no accounts, or one collapsed). */
   main:has(.auto-menu:hover),
   main:has(.auto-menu :focus-visible) {
-    min-height: 100px;
+    min-height: 118px;
   }
   /* Refresh button (↻ and its countdown ring) after a problem fetch. */
   .tone.warn {
