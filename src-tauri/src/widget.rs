@@ -42,6 +42,9 @@ pub struct WidgetState {
     /// Content size (logical px) at the last fit, for keeping the anchor
     /// point in place on the next one.
     content: Mutex<Option<(f64, f64)>>,
+    /// Positions this widget asked for (physical px), oldest first; see
+    /// [`Trail`].
+    trail: Mutex<Trail>,
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
@@ -105,6 +108,7 @@ impl Default for WidgetState {
             hovered: AtomicBool::new(false),
             countdown: Mutex::new(None),
             content: Mutex::new(None),
+            trail: Mutex::new(Trail::default()),
         }
     }
 }
@@ -364,18 +368,56 @@ pub fn fit(app: &AppHandle, fit: Fit) -> tauri::Result<()> {
         let a = m.work_area();
         (a.position.x, a.position.y, a.size.width, a.size.height)
     });
-    let pos = win.outer_position()?;
+    let reported = win.outer_position()?;
+    let state = app.state::<WidgetState>();
+    let mut trail = state.trail.lock().unwrap();
+    let pos = trail.current((reported.x, reported.y));
     let scaled = |(w, h): (f64, f64)| (w * scale, h * scale);
-    if let Some((x, y)) = anchored(
-        (pos.x, pos.y),
-        scaled(prev),
-        scaled(next),
-        anchor.factors(),
-        area,
-    ) {
+    if let Some((x, y)) = anchored(pos, scaled(prev), scaled(next), anchor.factors(), area) {
+        trail.push((x, y));
         win.set_position(PhysicalPosition::new(x, y))?;
     }
     Ok(())
+}
+
+/// Where the widget really is, when the reported position may lag behind.
+/// On Linux the position is a cache updated when the window manager confirms
+/// a move, so a fit right after another (a mode switch resizes a few times)
+/// would read the old one and lose that move: the widget drifted on every
+/// switch. Moves are compared with a little slack, since positions are
+/// rounded to logical px on the way.
+#[derive(Debug, Default)]
+struct Trail {
+    /// The reported position before the first move, then each requested one.
+    points: Vec<(i32, i32)>,
+}
+
+impl Trail {
+    const SLACK: i32 = 2;
+    const MAX: usize = 16;
+
+    /// The position to work from: the last one requested, while `reported`
+    /// is one of the trail's (a move not applied yet, or the last one
+    /// applied); otherwise the widget was dragged, and `reported` starts over.
+    fn current(&mut self, reported: (i32, i32)) -> (i32, i32) {
+        let near = |p: &(i32, i32)| {
+            (p.0 - reported.0).abs() <= Self::SLACK && (p.1 - reported.1).abs() <= Self::SLACK
+        };
+        match self.points.last() {
+            Some(&last) if self.points.iter().any(near) => last,
+            _ => {
+                self.points = vec![reported];
+                reported
+            }
+        }
+    }
+
+    fn push(&mut self, p: (i32, i32)) {
+        if self.points.len() >= Self::MAX {
+            self.points.remove(0);
+        }
+        self.points.push(p);
+    }
 }
 
 /// New top-left for a window at `pos` whose content goes from `prev` to
@@ -459,6 +501,21 @@ pub fn toggle(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trail_bridges_a_lagging_position() {
+        let mut t = Trail::default();
+        assert_eq!(t.current((100, 100)), (100, 100));
+        t.push((280, 260));
+        // The move isn't reported yet: carry on from where it was sent.
+        assert_eq!(t.current((100, 100)), (280, 260));
+        t.push((100, 100));
+        // A later report of the first move is stale too.
+        assert_eq!(t.current((281, 259)), (100, 100));
+        // Somewhere else entirely: dragged, start over from there.
+        assert_eq!(t.current((500, 40)), (500, 40));
+        assert_eq!(t.points, [(500, 40)]);
+    }
 
     #[test]
     fn anchored_keeps_the_anchor_point() {
