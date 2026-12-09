@@ -355,6 +355,7 @@ mod tests {
             usage,
             updated_at: None,
             plan: None,
+            rate_limited: false,
             sessions: Default::default(),
         }
     }

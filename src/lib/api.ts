@@ -35,6 +35,8 @@ export interface AccountUsage {
   updatedAt: string | null;
   /** Plan from the credentials file, e.g. "Pro" or "Max 5x". */
   plan: string | null;
+  /** The last fetch was rate limited (status is then "error"). */
+  rateLimited: boolean;
   sessions: SessionCounts;
 }
 

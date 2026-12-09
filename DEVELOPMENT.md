@@ -84,6 +84,7 @@ File format (every field optional; times in minutes relative to launch, so the b
 }
 ```
 
+- `rateLimited`: with `"status": "error"`, marks the account as rate limited (amber refresh button); an `error` without it shows red.
 - `plan`: shown after the label (default `"Pro"`; `null` hides it).
 - `status`: `ok` (default), `cached`, `loading`, `stale`, `loggedOut` or `error`. Anything but `ok` shows the figures faded with their age, e.g. `5 minutes ago` (set its age with `updatedMinsAgo`); `message` is the status note, e.g. `"Rate limited"`.
 - Pace: the session window is 300 min and the week 10080 min. With `resetsInMins: 150` half the session has gone, so above 50% is ahead of pace.

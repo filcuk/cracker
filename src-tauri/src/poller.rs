@@ -64,6 +64,8 @@ pub struct AccountUsage {
     pub updated_at: Option<DateTime<Utc>>,
     /// Plan from the credentials file, e.g. "Pro" (read every pass).
     pub plan: Option<String>,
+    /// The last fetch was rate limited (429); `status` is then `Error`.
+    pub rate_limited: bool,
     /// Running Claude Code sessions on this machine (read locally every poll).
     pub sessions: SessionCounts,
 }
@@ -389,6 +391,7 @@ fn restore(cache: &Cache, now: DateTime<Utc>) -> (Vec<AccountUsage>, HashMap<Str
             usage: c.usage.clone(),
             updated_at: c.updated_at,
             plan: None,
+            rate_limited,
             sessions: SessionCounts::default(),
         });
     }
@@ -474,6 +477,7 @@ async fn poll_account(
         usage: None,
         updated_at: None,
         plan: None,
+        rate_limited: false,
         sessions: SessionCounts::default(),
     });
     entry.label = account.label.clone();
@@ -528,6 +532,7 @@ async fn poll_account(
                 ..Backoff::default()
             };
             entry.status = Status::Ok;
+            entry.rate_limited = false;
             entry.message = None;
             entry.usage = Some(u);
             entry.updated_at = Some(Utc::now());
@@ -541,6 +546,7 @@ async fn poll_account(
             let delay = retry_delay(&e, interval, backoff.failures);
             backoff.retry_at = Some(Utc::now() + TimeDelta::from_std(delay).unwrap_or_default());
             backoff.rate_limited = matches!(e, FetchError::RateLimited(_));
+            entry.rate_limited = backoff.rate_limited;
             log::warn!("{}: {e}; retrying in {}s", account.label, delay.as_secs());
             entry.status = Status::Error;
             entry.message = Some(capitalize(&e.to_string()));
@@ -747,6 +753,7 @@ mod tests {
             usage: None,
             updated_at: None,
             plan: None,
+            rate_limited: false,
             sessions: SessionCounts::default(),
         };
         let mut snapshot = Snapshot {

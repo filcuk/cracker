@@ -36,6 +36,8 @@ struct DemoFile {
 struct DemoAccount {
     label: String,
     plan: Option<String>,
+    /// Marks an `error` account as rate limited (amber refresh button).
+    rate_limited: bool,
     status: Status,
     message: Option<String>,
     session: Option<DemoWindow>,
@@ -50,6 +52,7 @@ impl Default for DemoAccount {
         Self {
             label: "demo@example.com".into(),
             plan: Some("Pro".into()),
+            rate_limited: false,
             status: Status::Ok,
             message: None,
             session: None,
@@ -99,6 +102,7 @@ pub fn snapshot(path: &Path, now: DateTime<Utc>) -> Snapshot {
                 usage: None,
                 updated_at: None,
                 plan: None,
+                rate_limited: false,
                 sessions: SessionCounts::default(),
             }]
         }
@@ -131,6 +135,7 @@ fn to_account(i: usize, a: DemoAccount, now: DateTime<Utc>) -> AccountUsage {
         }),
         updated_at: has_usage.then(|| now - TimeDelta::minutes(a.updated_mins_ago)),
         plan: a.plan,
+        rate_limited: a.rate_limited,
         sessions: SessionCounts {
             active: a.sessions.active,
             idle: a.sessions.idle,

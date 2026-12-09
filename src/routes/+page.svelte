@@ -50,6 +50,21 @@
   // restarts when the schedule changes, not on every session-count update.
   const nextFrom = $derived(snapshot?.nextFetch?.from ?? null);
   const nextAt = $derived(snapshot?.nextFetch?.at ?? null);
+  // Refresh button colour from the last fetches: red if any failed, amber if
+  // any was rate limited (and none failed), otherwise normal.
+  const fetchTone = $derived.by(() => {
+    const errors = (snapshot?.accounts ?? []).filter((a) => a.status === "error");
+    if (errors.some((a) => !a.rateLimited)) return "crit";
+    if (errors.length > 0) return "warn";
+    return null;
+  });
+  const refreshTitle = $derived(
+    fetchTone === "crit"
+      ? "Refresh now (the last fetch failed)"
+      : fetchTone === "warn"
+        ? "Refresh now (the last fetch was rate limited)"
+        : "Refresh now",
+  );
   const fetchRing = $derived.by(() => {
     if (!nextFrom || !nextAt) return null;
     const from = Date.parse(nextFrom);
@@ -240,7 +255,12 @@
       >
         <Minimize2 size={14} />
       </button>
-      <button class="icon" title="Refresh now" aria-label="Refresh now" onclick={refresh}>
+      <button
+        class="icon tone {fetchTone ?? ''}"
+        title={refreshTitle}
+        aria-label={refreshTitle}
+        onclick={refresh}
+      >
         <span class:spin={refreshing}>↻</span>
         {#if fetchRing && !refreshing}
           {#key fetchRing.key}<CountdownRing durationMs={fetchRing.durationMs} elapsedMs={fetchRing.elapsedMs} />{/key}
@@ -340,6 +360,13 @@
   }
   .icon.active {
     color: var(--ok);
+  }
+  /* Refresh button (↻ and its countdown ring) after a problem fetch. */
+  .tone.warn {
+    color: var(--warn);
+  }
+  .tone.crit {
+    color: var(--crit);
   }
   .spin {
     display: inline-block;
