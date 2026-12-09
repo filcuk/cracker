@@ -8,6 +8,14 @@ import { vitePreprocess } from "@sveltejs/vite-plugin-svelte";
 /** @type {import('@sveltejs/kit').Config} */
 const config = {
   preprocess: vitePreprocess(),
+  // Inject each component's CSS from its JS instead of serving it as a separate
+  // virtual module. In dev those modules sometimes went stale (the webview asked
+  // for a component's CSS that the restarted/reloaded dev server hadn't
+  // compiled, and Vite served the raw .svelte source instead), leaving a
+  // component unstyled. Styles are tiny here, so injecting costs nothing.
+  vitePlugin: {
+    emitCss: false,
+  },
   kit: {
     adapter: adapter({
       fallback: "index.html",
