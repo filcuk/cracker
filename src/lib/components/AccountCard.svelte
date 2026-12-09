@@ -6,6 +6,7 @@
     formatPercent,
     formatResetTime,
     formatTimeLeft,
+    formatTimeUntil,
     SESSION_MS,
     WEEK_MS,
   } from "#lib/format.ts";
@@ -15,7 +16,7 @@
   interface Props {
     account: AccountUsage;
     now: Date;
-    /** Just the name, session reset time and % (no session counts, bars or note; the note moves to the tooltip). */
+    /** Just the name, time to session reset and % (no session counts, bars or note; the note moves to the tooltip). */
     compact?: boolean;
     /** Makes the card clickable (expand/collapse an idle account). */
     onToggle?: () => void;
@@ -57,7 +58,9 @@
       {#if account.plan}<span class="plan">· {account.plan}</span>{/if}
     </span>
     {#if compact}
-      {#if session?.resetsAt}<span class="reset">{formatResetTime(session.resetsAt, now)}</span>{/if}
+      {#if session?.resetsAt}<span class="reset" title={formatResetTime(session.resetsAt, now)}
+          >{formatTimeUntil(session.resetsAt, now) || "resetting"}</span
+        >{/if}
       <span class="value"><RollingText text={session ? formatPercent(session.percent) : "n/a"} /></span>
     {:else}
       <span
@@ -168,7 +171,7 @@
     font-variant-numeric: tabular-nums;
     color: var(--text);
   }
-  /* Session reset time on a compact card, before the %. */
+  /* Time to session reset on a compact card, before the % (exact time on hover). */
   header .reset {
     flex: none;
   }

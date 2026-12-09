@@ -34,16 +34,23 @@ export function formatResetTime(iso: string | null, now: Date): string {
   return `resets ${formatWhen(new Date(iso), now)}`;
 }
 
+/** Time until a reset: "3d 4h", "5h", "40m"; "" when unknown or passed. */
+export function formatTimeUntil(iso: string | null, now: Date): string {
+  if (!iso) return "";
+  const ms = new Date(iso).getTime() - now.getTime();
+  if (ms <= 0) return "";
+  const days = Math.floor(ms / DAY);
+  const hours = Math.floor((ms % DAY) / HOUR);
+  if (days >= 1) return `${days}d ${hours}h`;
+  if (hours >= 1) return `${hours}h`;
+  return `${Math.max(1, Math.floor(ms / MINUTE))}m`;
+}
+
 /** Week reset: "3d 4h left", "5h left", "40m left". */
 export function formatTimeLeft(iso: string | null, now: Date): string {
   if (!iso) return "";
-  const ms = new Date(iso).getTime() - now.getTime();
-  if (ms <= 0) return "resetting";
-  const days = Math.floor(ms / DAY);
-  const hours = Math.floor((ms % DAY) / HOUR);
-  if (days >= 1) return `${days}d ${hours}h left`;
-  if (hours >= 1) return `${hours}h left`;
-  return `${Math.max(1, Math.floor(ms / MINUTE))}m left`;
+  const until = formatTimeUntil(iso, now);
+  return until ? `${until} left` : "resetting";
 }
 
 /** Countdown: "45s", "2m 10s", "25m" (seconds dropped from 10 minutes). */
