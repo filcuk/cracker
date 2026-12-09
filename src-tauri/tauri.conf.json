@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "cracker",
+  "productName": "Cracker",
   "version": "0.1.0",
   "identifier": "net.filcuk.cracker",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "cracker",
+        "title": "Cracker",
         "url": "/",
         "width": 300,
         "height": 160,
@@ -36,6 +36,13 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "publisher": "filcuk",
+    "copyright": "Copyright (c) 2026 Filip Kraus. MIT License.",
+    "category": "Utility",
+    "shortDescription": "Claude plan usage widget and tray app",
+    "longDescription": "A small desktop widget and tray app that shows your Claude plan usage (5-hour session and weekly limits) for one or more accounts, read from Claude Code's local login.",
+    "homepage": "https://github.com/filcuk/cracker",
+    "licenseFile": "../LICENSE",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

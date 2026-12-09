@@ -23,7 +23,7 @@ const TICK: Duration = Duration::from_secs(5);
 /// endpoint's reset times jitter by fractions of a second).
 const SAME_WINDOW: TimeDelta = TimeDelta::seconds(60);
 const DEFAULT_NTFY_SERVER: &str = "https://ntfy.sh";
-const TITLE: &str = "cracker";
+const TITLE: &str = "Cracker";
 /// Tells the widget window to play the alert sound (payload: `SoundSettings`).
 pub const PLAY_SOUND_EVENT: &str = "play-sound";
 /// Bundled sound used when none (or an unknown one) is chosen; the list

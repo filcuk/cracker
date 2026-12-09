@@ -30,7 +30,7 @@ if (-not (Has 'rustup')) {
     Refresh-Path
 }
 Step 'Installing pinned Rust toolchain'
-Push-Location $Root; try { rustup show active-toolchain } finally { Pop-Location }
+Push-Location $Root; try { rustup toolchain install } finally { Pop-Location }
 
 # 3. Node, major version pinned by .nvmrc (installed via fnm, which reads .nvmrc)
 if (-not (Has 'fnm')) {

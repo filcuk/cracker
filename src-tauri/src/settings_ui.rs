@@ -27,7 +27,7 @@ pub fn open(app: &AppHandle) {
         return;
     }
     let built = WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::App("settings".into()))
-        .title("cracker settings")
+        .title("Cracker settings")
         .inner_size(460.0, 560.0)
         .min_inner_size(380.0, 360.0)
         .additional_browser_args(BROWSER_ARGS)

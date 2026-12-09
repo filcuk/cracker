@@ -7,7 +7,7 @@
 set -euo pipefail
 
 DIR="${1:-.}"
-TITLE="cracker" # widget window title (tauri.conf.json)
+TITLE="Cracker" # widget window title (tauri.conf.json)
 
 die() { echo "error: $*" >&2; exit 1; }
 

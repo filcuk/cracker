@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Guidance for AI agents working on **cracker**, a Tauri 2 desktop app (Rust + SvelteKit/Svelte 5 + TS) that shows Claude plan usage (5-hour session + weekly) for multiple accounts. It has a desktop widget and a tray icon, and targets Linux and Windows.
+Guidance for AI agents working on **Cracker**, a Tauri 2 desktop app (Rust + SvelteKit/Svelte 5 + TS) that shows Claude plan usage (5-hour session + weekly) for multiple accounts. It has a desktop widget and a tray icon, and targets Linux and Windows.
 
 ## Read first
 

@@ -7,6 +7,11 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
+# One release build per tag at a time; a rerun replaces a running one.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     name: Build (${{ matrix.os }})
@@ -20,6 +25,16 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+
+      - name: Check the tag matches the app version
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          if [[ "${{ github.ref_name }}" != "v$version" ]]; then
+            echo "::error::Tag ${{ github.ref_name }} doesn't match the app version v$version (tauri.conf.json)"
+            exit 1
+          fi
 
       - name: Install Linux system libraries
         if: runner.os == 'Linux'
@@ -39,6 +54,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          # Reuse CI's cache from main; tag builds don't save their own.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - run: npm ci
 
@@ -48,7 +65,7 @@ jobs:
         with:
           # Only create a release for tag pushes; manual runs just upload artifacts.
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
-          releaseName: cracker ${{ github.ref_name }}
+          releaseName: Cracker ${{ github.ref_name }}
           releaseBody: See the assets below to download and install this version.
           releaseDraft: true
           uploadWorkflowArtifacts: true

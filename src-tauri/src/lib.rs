@@ -79,7 +79,6 @@ fn set_auto_mode(app: AppHandle, mode: settings::AutoMode) {
     widget::set_auto_mode(&app, mode);
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         // Must be registered first: a second launch just shows the widget.

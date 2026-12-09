@@ -63,7 +63,7 @@ npm run demo -- demo/my-values.json     # your own file
 scripts/screenshot-linux.sh             # then take the screenshot
 ```
 
-Quit any running cracker first; a second instance only shows the first one's widget. Settings (mini mode, transparency, position) still apply and are saved as usual.
+Quit any running Cracker first; a second instance only shows the first one's widget. Settings (mini mode, transparency, position) still apply and are saved as usual.
 
 File format (every field optional; times in minutes relative to launch, so the burn trend looks the same every time):
 

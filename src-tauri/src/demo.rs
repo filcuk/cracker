@@ -118,7 +118,7 @@ fn to_account(i: usize, a: DemoAccount, now: DateTime<Utc>) -> AccountUsage {
     let window = |w: Option<DemoWindow>| {
         w.map(|w| Window {
             percent: w.percent,
-            resets_at: w.resets_in_mins.map(|m| now + TimeDelta::minutes(m)),
+            resets_at: w.resets_in_mins.and_then(|m| minutes_from(now, m)),
         })
     };
     let has_usage = a.session.is_some() || a.week.is_some();
@@ -134,7 +134,9 @@ fn to_account(i: usize, a: DemoAccount, now: DateTime<Utc>) -> AccountUsage {
             week: window(a.week),
             extra: Vec::new(),
         }),
-        updated_at: has_usage.then(|| now - TimeDelta::minutes(a.updated_mins_ago)),
+        updated_at: has_usage
+            .then(|| minutes_from(now, a.updated_mins_ago.saturating_neg()))
+            .flatten(),
         plan: a.plan,
         rate_limited: a.rate_limited,
         sessions: SessionCounts {
@@ -142,6 +144,12 @@ fn to_account(i: usize, a: DemoAccount, now: DateTime<Utc>) -> AccountUsage {
             idle: a.sessions.idle,
         },
     }
+}
+
+/// `now` plus `mins` (negative: earlier); `None` when out of range, so a
+/// typo in the demo file can't crash the app (`panic = "abort"`).
+fn minutes_from(now: DateTime<Utc>, mins: i64) -> Option<DateTime<Utc>> {
+    now.checked_add_signed(TimeDelta::try_minutes(mins)?)
 }
 
 #[cfg(test)]
@@ -200,5 +208,13 @@ mod tests {
         let snap = snapshot(&dir.path().join("missing.json"), Utc::now());
         assert_eq!(snap.accounts.len(), 1);
         assert_eq!(snap.accounts[0].status, Status::Error);
+    }
+
+    #[test]
+    fn out_of_range_minutes_are_dropped() {
+        let now = Utc::now();
+        assert_eq!(minutes_from(now, 5), Some(now + TimeDelta::minutes(5)));
+        assert_eq!(minutes_from(now, i64::MAX), None);
+        assert_eq!(minutes_from(now, i64::MIN.saturating_neg()), None);
     }
 }

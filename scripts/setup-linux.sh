@@ -11,6 +11,7 @@ SKIP_SYSTEM=0
 APT_PACKAGES=(
   libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
   build-essential curl wget file libxdo-dev libssl-dev pkg-config
+  patchelf # AppImage bundling (npm run tauri build)
 )
 
 step() { printf '\n==> %s\n' "$*"; }
@@ -40,7 +41,7 @@ fi
 # shellcheck disable=SC1091
 source "$HOME/.cargo/env"
 step "Installing pinned Rust toolchain"
-(cd "$ROOT" && rustup show active-toolchain || rustup toolchain install)
+(cd "$ROOT" && rustup toolchain install) # safe to re-run
 
 # 3. Node via nvm (user-local, ~/.nvm); version pinned by .nvmrc
 export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
@@ -68,7 +69,8 @@ set -eu
 # 4. Project dependencies (local to the repo)
 if [[ -f "$ROOT/package.json" ]]; then
   step "Installing npm dependencies"
-  (cd "$ROOT" && npm ci 2>/dev/null || npm install)
+  # npm ci installs exactly what package-lock.json lists; errors are shown.
+  (cd "$ROOT" && npm ci)
 fi
 
 step "Done. Open a new shell (or: source ~/.cargo/env; source ~/.nvm/nvm.sh), then: npm run tauri dev"

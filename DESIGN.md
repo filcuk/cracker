@@ -20,7 +20,7 @@
 
 ## Never refresh tokens
 
-The refresh token is single-use: refreshing it ourselves would log Claude Code out. So cracker only ever **reads** the credentials:
+The refresh token is single-use: refreshing it ourselves would log Claude Code out. So Cracker only ever **reads** the credentials:
 
 - Re-read `.credentials.json` on every poll, to pick up tokens Claude Code has refreshed.
 - If `expiresAt` is in the past or the API returns 401/403, mark the account **stale**. An expired token skips the call. A rejected one resets the backoff like a success (no faster retries: Claude Code has to refresh the login). Accounts that are due but make no request (expired, logged out, unreadable credentials) are checked again an interval later (`Backoff::checked_at`, not saved), not on every pass.

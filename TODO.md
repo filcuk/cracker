@@ -20,8 +20,7 @@ Open work and things that still need checking. See [AGENTS.md](AGENTS.md#todo) f
   - [ ] *Keep on top* and *Start at login* checkboxes
 - [ ] **Demo mode:** run `npm run demo` and check both accounts show (first ahead of pace with `out ~HH:MM`, second slightly behind), the session counts, and that *Refresh now* reloads the file. Also check on Windows (`scripts/demo.mjs` uses `shell: true` for `npm`).
 - [ ] **Not-live styling:** check the faded bars/rings and age note (`5 minutes ago`, exact time on hover) look right for a `cached` account (quit, wait past the next refresh with the network off, start) and a rate-limited one, in full and mini mode.
-- [x] **Fetch timing across restarts:** checked from `history.sqlite3` and the log on Linux: across many dev restarts and an interval change (120s → 60s), no account was fetched sooner than the interval (smallest per-account gap = 60s at a 60s interval).
-  - [ ] still to check: *Refresh now* fetches straight away, even while rate limited
+- [ ] **Refresh now while rate limited:** check *Refresh now* fetches straight away, even while an account is rate limited. (Fetch timing across restarts is checked.)
 - [ ] **Restart within an interval:** let a refresh happen, quit, restart within the interval and check the figures show live (not faded, no age note) and the ↻ ring carries on; restart after the next refresh was due and check they're faded until it's fetched. Also after a failed or rate-limited fetch: faded straight away.
 - [ ] **Update notification:** once a release newer than the running build is published (or with the version in `tauri.conf.json` lowered temporarily), check that ~30s after start the gear shows "!" with the tooltip naming the version, Settings shows the banner, and *View release* opens the release page in the browser. Turning *Check for updates* off removes both; on checks again at once. With no network, nothing shows and the log only has a debug line.
 - [ ] **Widget and Settings polish:** the header icons (keep on top, wand, minimise, refresh, gear, close) and the mini view's restore icon all look alike in size and weight, and the refresh icon still spins while fetching (and stops only when the fetch is done, not on a session change). Settings: Tab shows a focus ring on checkboxes and the volume slider; the volume % follows the slider while dragging; a save error shows at the top and stays in view while scrolling; "What's new" shows the release date. A saved refresh interval over 30 minutes comes back as 30 minutes.
@@ -30,14 +29,13 @@ Open work and things that still need checking. See [AGENTS.md](AGENTS.md#todo) f
 - [ ] **Security hardening (built app):** run a release build (`npm run tauri build -- --no-bundle`, with `tauri dev` stopped) and check the widget and Settings look and work as before under the new CSP: styles, the rings and rolling numbers (inline `style`), the bundled sounds and a custom sound (*Play*), and *Choose…* for a sound file (saved straight away, shown in the list). On Windows, check that the Settings window opens at all (same WebView2 flags as the widget). Check the tray shows an `&` in an account label.
 - [ ] **Poller fixes (unit-tested only):** with an account whose login has expired (or a logged-out manual folder), check the log doesn't show a pass every second; after a network error followed by a 401, check fetches don't repeat every second; check that "Claude finished" fires once per finished turn even while a fetch is slow (e.g. offline with 20s timeouts).
 - [ ] **Poll after resume:** with a 2-minute interval, suspend the computer for longer than that and wake it; check the log shows a fetch within ~5s of resume (and on Windows: sleep/hibernate). If the network isn't back yet, check the log shows `network error …; retrying in 15s` and a successful fetch on the retry. Easy test: turn networking off, wait for a fetch to fail, turn it back on.
-- [ ] **Version and changelog:** check the widget title reads `CRACKER v0.1.0` (lowercase v, lighter) and the Settings window ends with "What's new in v0.1.0" listing "Initial".
+- [ ] **Version and changelog:** check the widget title reads `CRACKER v0.1.0` (lowercase v, lighter) and the Settings window ends with "What's new in v0.1.0" listing the changelog bullets.
 - [ ] **Refresh button colours:** in demo mode give an account `"status": "error", "rateLimited": true` and check ↻ and its ring go amber with the matching tooltip; without `rateLimited` they go red; with both kinds, red. Ideally also see a real 429 turn it amber.
 - [ ] **Refresh tooltip:** hover ↻ and check the second line reads `Next refresh in …s (HH:MM)` and is right when hovered again later (it's computed on mouse enter); `due now` while a fetch is overdue; no line before the first fetch. Check the line break shows on Linux and Windows.
 - [ ] **Next-fetch ring:** check the ring around ↻ fills up to each automatic fetch and restarts after it; after a restart it starts part-filled; *Refresh now* restarts it; it doesn't jump when session counts change; with an account rate limited it spans the longer wait.
 - [ ] **Full/mini switch animation:** toggle mini mode from the widget, tray and auto-minimise; check the quick fade looks smooth, the window resize isn't visible, the widget doesn't change size or jump position, and rapid toggling ends in the right mode. Check the ring % no longer flickers when the switch ends. Check on Windows too.
-- [x] **Usage history (Linux):** `history.sqlite3` has exactly one row per successful fetch (109 rows = 109 fetch lines in the log since it was added), 2 accounts, schema version 1; pruning and retention 0 are covered by unit tests.
+- [ ] **Usage history:** (one row per fetch, pruning and `tokens` already checked on Linux)
   - [ ] schema v2 on real data: after a run, `PRAGMA user_version` is 2, the log has `usage response has field …` lines, `usage_windows` has rows if the response has extra windows, and `window_peaks` gets a `session` row after a 5-hour reset; `fetches` has one row per fetch line in the log (plus `expired` once while a login is expired); `plans` has one row per account; `session_counts` gets a row when a Claude Code session starts, goes busy/idle or ends
-    - [x] `tokens` on Linux: matches an independent count of `~/.claude` transcripts (671 messages, 496 327 output tokens); 21 files tracked in `transcript_files`
   - [ ] `usage_windows` stays empty on these Pro accounts (all per-model windows `null`); check it fills on a Max account or once one is non-null
   - [ ] first transcript backfill on a long Claude Code history: check it doesn't stall the app (scan runs on a blocking thread) and how long it takes
   - [ ] Windows: file location (`%APPDATA%\net.filcuk.cracker\`) and the bundled SQLite building in CI
@@ -57,6 +55,7 @@ Open work and things that still need checking. See [AGENTS.md](AGENTS.md#todo) f
 - [ ] **Other Linux desktops:** only tested on Cinnamon (X11). Check GNOME (needs the AppIndicator extension), KDE and a Wayland session.
 - [ ] **New icon in place:** check the tray shows the new icon (Linux panel and Windows notification area); check it stays legible at tray size.
 - [ ] **Release workflow:** push a test tag and check the draft release has the `.msi`, `-setup.exe`, `.deb`, `.rpm` and `.AppImage`.
+- [ ] **Release metadata:** check the installers are named `Cracker_0.1.0_…`, the installed app shows as "Cracker" (Windows *Apps*, Linux menu, category *Utility*) with the publisher and description, the window titles read "Cracker" / "Cracker settings", and a tag that doesn't match `tauri.conf.json`'s version fails `release.yml` at its first step.
 - [ ] **Notifications:** only unit-tested; nothing has been sent, shown or played yet. Check:
   - [ ] the Settings *Notifications* section looks right (field alignment, events table, threshold inputs), saves on change and survives a restart; an invalid % (0, 101, blank) puts the saved value back
   - [ ] *Send test* shows *Sent.* or the server's error for each channel, and is disabled until a topic / URL is set
@@ -68,7 +67,23 @@ Open work and things that still need checking. See [AGENTS.md](AGENTS.md#todo) f
 
 ## To do
 
+- [ ] **Code signing (Windows):** installers aren't signed, so SmartScreen warns on install. Needs a code-signing certificate and `bundle.windows` signing config in `tauri.conf.json` plus a CI secret.
+- [ ] **Auto-updater:** only an update *notification* exists (`updates.rs`). Installing updates needs `tauri-plugin-updater`, a signing key pair and a release feed (`latest.json`) published by `release.yml`.
+- [ ] **Later (from the v0.1.0 review):** known gaps not worth fixing before the first release:
+  - [ ] Windows PID reuse in `sessions::is_alive`: compare the session file's `startedAt` with the process creation time (`GetProcessTimes`)
+  - [ ] parse session files per field, so one unexpected type doesn't drop a session
+  - [ ] a separate message for 403 (token lacks the scope) vs 401 (expired/rejected)
+  - [ ] honour `Retry-After` in HTTP-date form, not only seconds
+  - [ ] fetch accounts concurrently, so offline with N accounts a pass doesn't take N × 20s
+  - [ ] retry a credentials read once on a Windows sharing violation (Claude Code rewriting the file)
+  - [ ] cache `.claude.json` by mtime instead of parsing it for every account every pass
+  - [ ] detect a rewritten transcript that grew past its stored offset (store mtime or a first-line hash)
+  - [ ] a detected account that logs out disappears instead of showing *Not logged in* (only added folders show it): decide which is wanted
+  - [ ] no way to quit when the tray icon is invisible (GNOME without the AppIndicator extension); document or don't hide on close then
+  - [ ] a CI `tauri build --no-bundle` run, so bundle config errors show before a release tag
+  - [ ] keyboard focus for mini-mode rings (their tooltip details can't be reached by keyboard)
+  - [ ] shared CSS for the not-live dimming and trend styles repeated in `AccountCard` and `SessionRing`
+  - [ ] one snippet for the Settings selects with a custom-value option (repeated three times)
+  - [ ] one helper for the folder and sound pickers in `settings_ui.rs`
 - [ ] **Sound credits:** maintainer to confirm the README wording for the ElevenLabs sounds (licence/attribution) in `static/sounds/`.
 
-- [x] **SvelteKit advisories:** upgraded to SvelteKit 3.5.2 / adapter-static 4.0.1 (`npx sv migrate sveltekit-3`); `npm audit` now reports 0 vulnerabilities; `npm run check`, `npm run build` and the dev server (`/`, `/settings`) work.
-- [x] **SvelteKit 3 in the app:** run `npm run tauri dev` and click through both windows once (styles, settings save, mini switch) to confirm nothing regressed; CI builds it on Windows.
