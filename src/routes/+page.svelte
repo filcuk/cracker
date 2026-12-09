@@ -31,6 +31,7 @@
   } from "#lib/api.ts";
   import { playSound } from "#lib/sound.ts";
   import { ChevronsDownUp, Minimize2, Pin, PinOff, WandSparkles } from "@lucide/svelte";
+  import { formatCountdown, time } from "#lib/format.ts";
   import CountdownRing from "#lib/components/CountdownRing.svelte";
   import AccountCard from "#lib/components/AccountCard.svelte";
   import SessionRing from "#lib/components/SessionRing.svelte";
@@ -74,6 +75,17 @@
         ? "Refresh now (the last fetch was rate limited)"
         : "Refresh now",
   );
+  // Next automatic refresh, appended to the tooltip. Computed when the pointer
+  // enters ↻, which is just before the native tooltip reads `title`.
+  let refreshHoverAt = $state(Date.now());
+  const refreshTip = $derived.by(() => {
+    if (!nextAt) return refreshTitle;
+    const left = Date.parse(nextAt) - refreshHoverAt;
+    const when = time(new Date(nextAt));
+    return left > 0
+      ? `${refreshTitle}\nNext refresh in ${formatCountdown(left)} (${when})`
+      : `${refreshTitle}\nNext refresh due now`;
+  });
   const fetchRing = $derived.by(() => {
     if (!nextFrom || !nextAt) return null;
     const from = Date.parse(nextFrom);
@@ -356,8 +368,9 @@
       </button>
       <button
         class="icon tone {fetchTone ?? ''}"
-        title={refreshTitle}
+        title={refreshTip}
         aria-label={refreshTitle}
+        onmouseenter={() => (refreshHoverAt = Date.now())}
         onclick={refresh}
       >
         <span class:spin={refreshing}>↻</span>

@@ -46,6 +46,15 @@ export function formatTimeLeft(iso: string | null, now: Date): string {
   return `${Math.max(1, Math.floor(ms / MINUTE))}m left`;
 }
 
+/** Countdown: "45s", "2m 10s", "25m" (seconds dropped from 10 minutes). */
+export function formatCountdown(ms: number): string {
+  const secs = Math.max(0, Math.ceil(ms / 1000));
+  const mins = Math.floor(secs / 60);
+  if (mins === 0) return `${secs}s`;
+  if (mins >= 10) return `${mins}m`;
+  return `${mins}m ${secs % 60}s`;
+}
+
 /** Full local date-time, for tooltips. */
 export const formatFull = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "";
