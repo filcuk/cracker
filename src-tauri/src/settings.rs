@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::accounts::AccountOptions;
+use crate::notify::NotifySettings;
 use crate::poller::{PollConfig, Poller};
 
 pub const EVENT: &str = "settings-changed";
@@ -54,6 +55,8 @@ pub struct Settings {
     pub track_sessions: bool,
     /// Translucent widget background; off = opaque.
     pub transparent: bool,
+    /// Alerts: channels, events and thresholds (`notify.rs`).
+    pub notifications: NotifySettings,
 }
 
 impl Default for Settings {
@@ -72,6 +75,7 @@ impl Default for Settings {
             track_usage: true,
             track_sessions: true,
             transparent: true,
+            notifications: NotifySettings::default(),
         }
     }
 }
@@ -87,6 +91,7 @@ impl Settings {
             .collapse_idle_delay_secs
             .map(|c| collapse_delay_within(c, self.auto_mini_delay_secs));
         self.history_retention_days = self.history_retention_days.min(MAX_HISTORY_RETENTION_DAYS);
+        self.notifications = self.notifications.sanitized();
 
         let mut seen = HashSet::new();
         self.manual_dirs = self
@@ -277,6 +282,10 @@ mod tests {
             track_usage: false,
             track_sessions: false,
             transparent: false,
+            notifications: NotifySettings {
+                session_reset_percent: 95,
+                ..NotifySettings::default()
+            },
         };
         write_json(&path, &s).unwrap();
         assert_eq!(read(&path), s);
@@ -298,6 +307,7 @@ mod tests {
             track_usage: true,
             track_sessions: true,
             transparent: true,
+            notifications: NotifySettings::default(),
         }
         .sanitized();
         assert_eq!(s.manual_dirs, [PathBuf::from("/a"), PathBuf::from("/b")]);

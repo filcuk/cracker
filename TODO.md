@@ -44,6 +44,10 @@ Open work and things that still need checking. See [AGENTS.md](AGENTS.md#todo) f
 - [ ] **Other Linux desktops:** only tested on Cinnamon (X11). Check GNOME (needs the AppIndicator extension), KDE and a Wayland session.
 - [ ] **New icon in place:** check the tray shows the new icon (Linux panel and Windows notification area); check it stays legible at tray size.
 - [ ] **Release workflow:** push a test tag and check the draft release has the `.msi`, `-setup.exe`, `.deb`, `.rpm` and `.AppImage`.
+- [ ] **Notifications (ntfy / Apprise):** only unit-tested; nothing has been sent yet. With the settings set by hand in `settings.json` (UI comes next), check:
+  - [ ] *Claude finished* reaches ntfy and an apprise-api server (`docker run -p 8000:8000 caronc/apprise`) once per finished turn
+  - [ ] a reset reminder fires once at the reset time (demo mode: `percent: 95`, `resetsAt` a minute ahead) and not below the threshold
+  - [ ] a bad server/topic logs a warning without the URL or token
 
 ## To do
 

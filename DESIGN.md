@@ -61,10 +61,24 @@ The refresh token is single-use: refreshing it ourselves would log Claude Code o
   - A missing or invalid file means defaults; unknown fields are ignored.
   - We use a plain file rather than `tauri-plugin-store`: the frontend never touches it directly, so the plugin adds nothing.
 - **All changes go through `settings::update`**: it cleans up the values, saves, applies only what changed (always on top, mini mode, poll config) and emits `settings-changed`. The widget's **pin** button and the tray item use it too, so they persist.
-- Saved: manual folders, label overrides, hidden accounts (by folder path), poll interval (30s–1h), always on top, mini mode, auto-minimise and its delay, history retention, the two history tracking toggles, and background transparency.
+- Saved: manual folders, label overrides, hidden accounts (by folder path), poll interval (30s–1h), always on top, mini mode, auto-minimise and its delay, history retention, the two history tracking toggles, background transparency, and notifications (channels, per-event choices, thresholds).
 - **Start at login** isn't stored. It's read from and written to the OS by `tauri-plugin-autostart` (Linux `~/.config/autostart`, Windows registry), and it registers whichever binary is running.
 - Widget **position** is saved by `tauri-plugin-window-state` (position only; its size follows the content). It's saved 0.5s after the widget stops moving (so a killed process, e.g. a dev restart or logout, keeps it), when the widget is hidden, and on exit.
 - The settings window opens on demand (`settings_ui::open`). Commands that create windows are `async`, because creating a window from a sync command can deadlock on Windows.
+
+## Notifications
+
+Owned by `notify.rs`; settings under `notifications` in `settings.json`.
+
+- **Events:**
+  - **Claude finished:** an account's working session count (`sessions.active`) drops, i.e. a Claude Code turn ended (session went idle or closed). One alert per account per drop. Not on the first snapshot after start.
+  - **Session reset / Weekly reset:** when a window reaches its threshold (`sessionResetPercent` / `weekResetPercent`, default 90, 1–100), a reminder is armed for its `resets_at` and fires once when that time passes, with the highest % seen. Reset times within 60s are the same window (jitter, as in the history). A 5s wall-clock check fires it, so a reset during sleep is announced right after resume. If the threshold is raised before the reset, the reminder is dropped. Armed reminders are kept in memory only: they're re-armed from the cached figures after a restart, but a reset that passed while the app wasn't running isn't announced.
+- **Detection** hooks into `poller::publish` (every published snapshot, demo mode included) and is pure logic (`Tracker`), unit-tested without I/O.
+- **Channels**, chosen per event (all off by default; an unconfigured channel is skipped):
+  - **ntfy:** JSON publish to the server root (`{ topic, title, message }`, so labels can be any UTF-8), optional `Authorization: Bearer <token>`. Server defaults to `https://ntfy.sh`.
+  - **Apprise API:** `POST <url>` with `{ title, body, type }` (`info` for finished, `success` for resets), plus `urls` when set (stateless `/notify`). The URL can be a saved-config endpoint (`/notify/<key>`).
+- Sending is spawned and never blocks polling. Failures are logged by channel, without URLs or tokens (`reqwest::Error::without_url`). *Send test* (`test_notification`) returns the error to Settings.
+- **Privacy:** messages carry the account label, which defaults to the email address, to whichever server is configured. ntfy.sh topics are public: use a hard-to-guess topic or a token. The ntfy token and Apprise URLs are stored in `settings.json` in plain text (they're the user's own, not Claude credentials).
 
 ## Security
 

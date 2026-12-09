@@ -336,12 +336,14 @@ fn scan_transcripts(app: &AppHandle, snapshot: &Snapshot) {
     });
 }
 
-/// Sends a new snapshot to all windows and lets auto-minimise react to it.
+/// Sends a new snapshot to all windows and lets auto-minimise and
+/// notifications react to it.
 fn publish(app: &AppHandle, snapshot: &Snapshot) {
     if let Err(e) = app.emit(EVENT, snapshot) {
         log::warn!("failed to emit {EVENT}: {e}");
     }
     crate::widget::on_sessions(app, has_sessions(snapshot));
+    crate::notify::on_snapshot(app, snapshot);
 }
 
 /// Whether any shown account has a Claude Code session working right now

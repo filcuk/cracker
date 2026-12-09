@@ -3,6 +3,7 @@ mod cache;
 mod credentials;
 mod demo;
 mod history;
+mod notify;
 mod poller;
 mod sessions;
 mod settings;
@@ -95,6 +96,8 @@ pub fn run() {
             app.manage(history);
             let poller = Poller::new(initial.poll_config(), app.path().app_cache_dir().ok());
             app.manage(poller.clone());
+            app.manage(notify::Notifier::new());
+            notify::start(app.handle());
             tray::init(app.handle())?;
             widget::apply_always_on_top(app.handle(), initial.always_on_top);
             widget::apply_mini_mode(app.handle(), initial.mini_mode);
@@ -130,6 +133,7 @@ pub fn run() {
             settings_ui::set_autostart,
             settings_ui::pick_folder,
             settings_ui::expand_path,
+            notify::test_notification,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
