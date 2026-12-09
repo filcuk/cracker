@@ -13,6 +13,11 @@ use crate::settings::{self, Settings, SettingsStore};
 
 pub const WINDOW: &str = "settings";
 
+/// WebView2 flags, the same as the widget's `additionalBrowserArgs` in
+/// `tauri.conf.json`: windows sharing a WebView2 data folder must use the
+/// same ones, or the second fails to open (Windows; ignored elsewhere).
+const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required";
+
 /// Open the settings window, or focus it if already open.
 pub fn open(app: &AppHandle) {
     if let Some(win) = app.get_webview_window(WINDOW) {
@@ -25,6 +30,7 @@ pub fn open(app: &AppHandle) {
         .title("cracker settings")
         .inner_size(460.0, 560.0)
         .min_inner_size(380.0, 360.0)
+        .additional_browser_args(BROWSER_ARGS)
         .build();
     if let Err(e) = built {
         log::warn!("failed to open settings: {e}");
@@ -98,7 +104,12 @@ pub fn get_settings_view(app: AppHandle) -> SettingsView {
 
 #[tauri::command]
 pub fn save_settings(app: AppHandle, settings: Settings) -> SettingsView {
-    settings::update(&app, |s| *s = settings);
+    settings::update(&app, |s| {
+        // Only `pick_sound_file` sets the custom sound (see there).
+        let custom_file = s.notifications.sound.custom_file.take();
+        *s = settings;
+        s.notifications.sound.custom_file = custom_file;
+    });
     view(&app)
 }
 
@@ -137,7 +148,10 @@ pub async fn pick_folder(app: AppHandle) -> Option<String> {
         .map(|p| p.to_string_lossy().into_owned())
 }
 
-/// File picker for a custom notification sound.
+/// File picker for a custom notification sound. The choice is saved here,
+/// not by the webview: `save_settings` can't set the file, so the webview
+/// can only ever read back (`notify::read_custom_sound`) a file the user
+/// picked.
 #[tauri::command]
 pub async fn pick_sound_file(app: AppHandle) -> Option<String> {
     let (tx, rx) = tokio::sync::oneshot::channel();
@@ -145,7 +159,7 @@ pub async fn pick_sound_file(app: AppHandle) -> Option<String> {
         .dialog()
         .file()
         .set_title("Choose a notification sound")
-        .add_filter("Audio", &["mp3", "wav", "ogg", "oga", "flac", "m4a"]);
+        .add_filter("Audio", &crate::notify::SOUND_EXTENSIONS);
     if let Some(win) = app.get_webview_window(WINDOW) {
         dialog = dialog.set_parent(&win);
     }
@@ -153,9 +167,12 @@ pub async fn pick_sound_file(app: AppHandle) -> Option<String> {
         let _ = tx.send(path);
     });
     let path = rx.await.ok().flatten()?;
-    path.into_path()
-        .ok()
-        .map(|p| p.to_string_lossy().into_owned())
+    let path = path.into_path().ok()?.to_string_lossy().into_owned();
+    settings::update(&app, |s| {
+        s.notifications.sound.custom_file = Some(path.clone());
+        s.notifications.sound.choice = crate::notify::CUSTOM_SOUND.into();
+    });
+    Some(path)
 }
 
 /// Expand a leading `~` in a user-typed path.
@@ -168,5 +185,19 @@ pub fn expand_path(path: String) -> String {
             .to_string_lossy()
             .into_owned(),
         _ => trimmed.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn browser_args_match_the_widget() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let widget = &conf["app"]["windows"][0];
+        assert_eq!(widget["label"], "main");
+        assert_eq!(widget["additionalBrowserArgs"], BROWSER_ARGS);
     }
 }

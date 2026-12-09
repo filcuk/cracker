@@ -203,6 +203,8 @@ export const setAutostart = (enabled: boolean) =>
 export const pickFolder = () => invoke<string | null>("pick_folder");
 /** Bytes of the saved custom sound file (only that file can be read). */
 export const readCustomSound = () => invoke<ArrayBuffer>("read_custom_sound");
+/** Pick a custom sound; Rust saves it as the chosen sound (the webview
+ *  can't set `customFile` itself). `null` if cancelled. */
 export const pickSoundFile = () => invoke<string | null>("pick_sound_file");
 /** Rust asks the widget to play the alert sound. */
 export const onPlaySound = (cb: (s: SoundSettings) => void): Promise<UnlistenFn> =>

@@ -123,6 +123,12 @@ fn current_model(app: &AppHandle) -> MenuModel {
     }
 }
 
+/// Menu text shown as is: `&` marks a mnemonic in menus (Windows, GTK),
+/// so an account label like "R&D" needs it doubled.
+fn menu_text(text: &str) -> String {
+    text.replace('&', "&&")
+}
+
 fn build_menu(app: &AppHandle, model: &MenuModel) -> tauri::Result<Menu<Wry>> {
     let mut items: Vec<Box<dyn IsMenuItem<Wry>>> = Vec::new();
     for (i, line) in model.info.iter().enumerate() {
@@ -130,7 +136,7 @@ fn build_menu(app: &AppHandle, model: &MenuModel) -> tauri::Result<Menu<Wry>> {
             Some(text) => items.push(Box::new(MenuItem::with_id(
                 app,
                 format!("info-{i}"),
-                text,
+                menu_text(text),
                 false,
                 None::<&str>,
             )?)),
@@ -421,5 +427,11 @@ mod tests {
     fn empty_snapshot() {
         let lines = info_lines(&Snapshot::default(), Utc::now());
         assert_eq!(lines[0].as_deref(), Some("No Claude accounts found"));
+    }
+
+    #[test]
+    fn menu_text_keeps_ampersands() {
+        assert_eq!(menu_text("R&D · Pro"), "R&&D · Pro");
+        assert_eq!(menu_text("plain"), "plain");
     }
 }

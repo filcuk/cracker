@@ -31,6 +31,10 @@ pub const PLAY_SOUND_EVENT: &str = "play-sound";
 const DEFAULT_SOUND: &str = "soft-chime";
 /// Largest custom sound file read for the webview.
 const MAX_SOUND_BYTES: u64 = 10 * 1024 * 1024;
+/// `SoundSettings::choice` for the user's own file.
+pub const CUSTOM_SOUND: &str = "custom";
+/// Audio files offered by the picker and accepted by `read_custom_sound`.
+pub const SOUND_EXTENSIONS: [&str; 6] = ["mp3", "wav", "ogg", "oga", "flac", "m4a"];
 
 // ---- Settings ----
 
@@ -136,6 +140,9 @@ impl NotifySettings {
         self.ntfy.server = self.ntfy.server.trim().trim_end_matches('/').to_owned();
         if self.ntfy.server.is_empty() {
             self.ntfy.server = DEFAULT_NTFY_SERVER.into();
+        } else if !has_web_scheme(&self.ntfy.server) && !self.ntfy.server.contains("://") {
+            // "ntfy.example.com" means the HTTPS server there.
+            self.ntfy.server = format!("https://{}", self.ntfy.server);
         }
         self.ntfy.topic = self.ntfy.topic.trim().to_owned();
         self.ntfy.token = self
@@ -450,6 +457,10 @@ async fn send_ntfy(
     title: &str,
     body: &str,
 ) -> Result<(), String> {
+    web_url(&ntfy.server, "The ntfy server")?;
+    if ntfy.token.is_some() && !ntfy.server.to_ascii_lowercase().starts_with("https://") {
+        log::warn!("ntfy: sending the access token over unencrypted http");
+    }
     let mut req = client.post(&ntfy.server).json(&json!({
         "topic": ntfy.topic,
         "title": title,
@@ -468,11 +479,27 @@ async fn send_apprise(
     body: &str,
     kind: &str,
 ) -> Result<(), String> {
+    web_url(&apprise.url, "The Apprise URL")?;
     let mut payload = json!({ "title": title, "body": body, "type": kind });
     if !apprise.urls.is_empty() {
         payload["urls"] = apprise.urls.clone().into();
     }
     check(client.post(&apprise.url).json(&payload).send().await).await
+}
+
+fn has_web_scheme(url: &str) -> bool {
+    let url = url.to_ascii_lowercase();
+    url.starts_with("https://") || url.starts_with("http://")
+}
+
+/// Only web URLs are posted to (the error doesn't repeat the URL: it may
+/// hold an Apprise key).
+fn web_url(url: &str, what: &str) -> Result<(), String> {
+    if has_web_scheme(url) {
+        Ok(())
+    } else {
+        Err(format!("{what} must start with https:// or http://."))
+    }
 }
 
 /// Errors without the URL (it may hold an Apprise key) or any token.
@@ -516,22 +543,35 @@ pub async fn test_notification(app: AppHandle, channel: Channel) -> Result<(), S
 }
 
 /// The chosen custom sound file's bytes, for the webview to play. Only the
-/// file saved in settings can be read, so the webview can't read others.
+/// file picked with `pick_sound_file` can be read (the webview can't set
+/// it), and only an audio file, so the webview can't read others.
 #[tauri::command]
-pub fn read_custom_sound(app: AppHandle) -> Result<tauri::ipc::Response, String> {
+pub async fn read_custom_sound(app: AppHandle) -> Result<tauri::ipc::Response, String> {
     let path = settings(&app)
         .sound
         .custom_file
         .ok_or("Choose a sound file first.")?;
-    let size = std::fs::metadata(&path)
+    if !is_sound_file(&path) {
+        return Err(format!("{path} isn't an audio file."));
+    }
+    let size = tokio::fs::metadata(&path)
+        .await
         .map_err(|e| format!("Can't read {path}: {e}"))?
         .len();
     if size > MAX_SOUND_BYTES {
         return Err(format!("{path} is too large (over 10 MB)."));
     }
-    std::fs::read(&path)
+    tokio::fs::read(&path)
+        .await
         .map(tauri::ipc::Response::new)
         .map_err(|e| format!("Can't read {path}: {e}"))
+}
+
+fn is_sound_file(path: &str) -> bool {
+    std::path::Path::new(path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| SOUND_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
 }
 
 #[cfg(test)]
@@ -720,5 +760,31 @@ mod tests {
             still_working: 0,
         };
         assert_eq!(e.body(), "Work: Claude finished");
+    }
+
+    #[test]
+    fn only_web_urls_and_audio_files() {
+        assert!(web_url("https://ntfy.sh", "x").is_ok());
+        assert!(web_url("HTTP://host:8000/notify", "x").is_ok());
+        assert!(web_url("file:///etc/passwd", "x").is_err());
+        assert!(web_url("ntfy.sh", "x").is_err());
+        let server = |s: &str| {
+            NotifySettings {
+                ntfy: NtfySettings {
+                    server: s.into(),
+                    ..NtfySettings::default()
+                },
+                ..NotifySettings::default()
+            }
+            .sanitized()
+            .ntfy
+            .server
+        };
+        assert_eq!(server("ntfy.example.com/"), "https://ntfy.example.com");
+        assert_eq!(server("http://local:80"), "http://local:80");
+        assert_eq!(server("ftp://x"), "ftp://x"); // kept, rejected when sending
+        assert!(is_sound_file("/a/b/Chime.MP3"));
+        assert!(!is_sound_file("/home/u/.claude/.credentials.json"));
+        assert!(!is_sound_file("/a/noext"));
     }
 }

@@ -128,13 +128,10 @@
     }
   }
 
+  /** Rust saves the picked file (and selects it); the page reloads on the
+   *  `settings-changed` event. */
   async function chooseSoundFile() {
-    const path = await pickSoundFile();
-    if (path)
-      await saveNotify((n) => {
-        n.sound.customFile = path;
-        n.sound.choice = "custom";
-      });
+    await pickSoundFile();
   }
 
   async function save(change: (s: Settings) => void) {
