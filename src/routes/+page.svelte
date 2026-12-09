@@ -23,11 +23,11 @@
     setMiniMode,
     type Settings,
     type Snapshot,
-  } from "$lib/api";
+  } from "#lib/api.ts";
   import { Minimize2, Pin, PinOff, WandSparkles } from "@lucide/svelte";
-  import CountdownRing from "$lib/components/CountdownRing.svelte";
-  import AccountCard from "$lib/components/AccountCard.svelte";
-  import SessionRing from "$lib/components/SessionRing.svelte";
+  import CountdownRing from "#lib/components/CountdownRing.svelte";
+  import AccountCard from "#lib/components/AccountCard.svelte";
+  import SessionRing from "#lib/components/SessionRing.svelte";
 
   const appWindow = getCurrentWindow();
   /** Each half of the full/mini switch (keep in sync with the CSS). */

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { LimitWindow } from "$lib/api";
+  import type { LimitWindow } from "#lib/api.ts";
   import RollingText from "./RollingText.svelte";
   import {
     describeProjection,
@@ -9,7 +9,7 @@
     formatWhen,
     level,
     projection,
-  } from "$lib/format";
+  } from "#lib/format.ts";
 
   interface Props {
     label: string;

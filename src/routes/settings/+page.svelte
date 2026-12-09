@@ -11,7 +11,7 @@
     type AccountInfo,
     type Settings,
     type SettingsView,
-  } from "$lib/api";
+  } from "#lib/api.ts";
 
   const INTERVALS = [
     { secs: 30, label: "30 seconds" },

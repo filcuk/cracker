@@ -1,3 +1,9 @@
+// Tauri doesn't have a Node.js server to do proper SSR
+// so we use adapter-static with a fallback to index.html to put the site in SPA mode
+// See: https://svelte.dev/docs/kit/single-page-apps
+// See: https://v2.tauri.app/start/frontend/sveltekit/ for more info
+import adapter from "@sveltejs/adapter-static";
+import { vitePreprocess } from "@sveltejs/vite-plugin-svelte";
 import { defineConfig } from "vite";
 import { sveltekit } from "@sveltejs/kit/vite";
 // @ts-expect-error type error without @types/node package
@@ -6,7 +12,18 @@ const host = process.env.TAURI_DEV_HOST;
 
 // https://vite.dev/config/
 export default defineConfig(() => ({
-  plugins: [sveltekit()],
+  plugins: [
+    sveltekit({
+      preprocess: vitePreprocess(),
+      // Inject each component's CSS from its JS instead of serving it as a separate
+      // virtual module. In dev those modules sometimes went stale (the webview asked
+      // for a component's CSS that the restarted/reloaded dev server hadn't
+      // compiled, and Vite served the raw .svelte source instead), leaving a
+      // component unstyled. Styles are tiny here, so injecting costs nothing.
+      emitCss: false,
+      adapter: adapter({ fallback: "index.html" }),
+    })
+  ],
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //

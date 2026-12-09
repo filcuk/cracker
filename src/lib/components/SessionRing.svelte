@@ -1,7 +1,7 @@
 <script lang="ts">
   // Mini-mode view of one account: its session usage as a ring with the % in
   // the middle, or the reset time once the session is used up.
-  import type { AccountUsage } from "$lib/api";
+  import type { AccountUsage } from "#lib/api.ts";
   import RollingText from "./RollingText.svelte";
   import {
     asOf,
@@ -13,7 +13,7 @@
     projection,
     SESSION_MS,
     time,
-  } from "$lib/format";
+  } from "#lib/format.ts";
 
   interface Props {
     account: AccountUsage;

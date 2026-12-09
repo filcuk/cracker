@@ -39,4 +39,5 @@ Open work and things that still need checking. See [AGENTS.md](AGENTS.md#todo) f
 
 ## To do
 
-- [ ] **SvelteKit advisories:** `npm audit` flags SvelteKit 2. The issues only affect a running server, which a Tauri app doesn't have, but consider upgrading to SvelteKit 3 (a breaking change).
+- [x] **SvelteKit advisories:** upgraded to SvelteKit 3.5.2 / adapter-static 4.0.1 (`npx sv migrate sveltekit-3`); `npm audit` now reports 0 vulnerabilities; `npm run check`, `npm run build` and the dev server (`/`, `/settings`) work.
+- [ ] **SvelteKit 3 in the app:** run `npm run tauri dev` and click through both windows once (styles, settings save, mini switch) to confirm nothing regressed; CI builds it on Windows.

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { AccountUsage } from "$lib/api";
+  import type { AccountUsage } from "#lib/api.ts";
   import {
     asOf,
     asOfExact,
@@ -8,7 +8,7 @@
     formatTimeLeft,
     SESSION_MS,
     WEEK_MS,
-  } from "$lib/format";
+  } from "#lib/format.ts";
   import RollingText from "./RollingText.svelte";
   import UsageBar from "./UsageBar.svelte";
 

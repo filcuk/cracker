@@ -1,7 +1,7 @@
 # Structure
 
 ```
-src/                     Frontend (SvelteKit in SPA mode, Svelte 5 + TS)
+src/                     Frontend (SvelteKit 3 in SPA mode, Svelte 5 + TS)
   routes/
     +layout.ts           Disables SSR (Tauri has no server)
     +layout.svelte       Global styles (src/app.css)
@@ -12,6 +12,7 @@ src/                     Frontend (SvelteKit in SPA mode, Svelte 5 + TS)
     format.ts            Percent / reset-time formatting, bar colour levels
     api.ts               Typed wrappers for Tauri commands and events
 static/                  Static assets served as-is
+vite.config.js           Vite + SvelteKit config (adapter, CSS injection, Tauri dev server)
 assets/                  Maintainer-supplied artwork
   icon-design.svg        Inkscape source of the app icon; edit this, not used by the app
   icon.svg               Plain SVG export: source for src-tauri/icons/
