@@ -63,6 +63,9 @@ impl fmt::Display for FetchError {
     }
 }
 
+/// Longest `Retry-After` honoured (a day); larger values are capped.
+const MAX_RETRY_AFTER_SECS: u64 = 24 * 60 * 60;
+
 pub fn client() -> reqwest::Client {
     reqwest::Client::builder()
         .user_agent(concat!("cracker/", env!("CARGO_PKG_VERSION")))
@@ -90,7 +93,7 @@ pub async fn fetch(client: &reqwest::Client, token: &str) -> Result<Usage, Fetch
                 .get(reqwest::header::RETRY_AFTER)
                 .and_then(|v| v.to_str().ok())
                 .and_then(|s| s.trim().parse::<u64>().ok())
-                .map(Duration::from_secs);
+                .map(|secs| Duration::from_secs(secs.min(MAX_RETRY_AFTER_SECS)));
             return Err(FetchError::RateLimited(retry));
         }
         _ => return Err(FetchError::Http(status)),

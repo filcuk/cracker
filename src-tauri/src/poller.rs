@@ -14,13 +14,13 @@ use tokio::sync::Notify;
 
 use crate::accounts::{self, Account, AccountOptions, Source};
 use crate::cache::{self, Cache, CachedAccount};
-use crate::credentials::{self, CredentialsError};
+use crate::credentials::{self, CredentialsError, capitalize};
 use crate::history::{FetchOutcome, History, Plan};
 use crate::sessions::{self, SessionCounts};
 use crate::usage::{self, FetchError, Usage};
 
 pub const EVENT: &str = "usage-updated";
-pub const DEFAULT_INTERVAL: Duration = Duration::from_secs(60);
+const DEFAULT_INTERVAL: Duration = Duration::from_secs(60);
 /// Background tick: session counts are local files, so they refresh much
 /// faster than usage; the same tick catches polls that came due during sleep.
 const TICK: Duration = Duration::from_secs(5);
@@ -32,6 +32,9 @@ const QUICK_RETRY: Duration = Duration::from_secs(15);
 const QUICK_RETRIES: u32 = 2;
 const MAX_BACKOFF: Duration = Duration::from_secs(15 * 60);
 const RETRY_SLACK: TimeDelta = TimeDelta::seconds(2);
+/// Longest wait honoured, from `Retry-After` or saved times (a clock that
+/// was ahead, then corrected, can leave times far in the future).
+const MAX_WAIT: TimeDelta = TimeDelta::hours(24);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -118,6 +121,11 @@ pub struct Poller {
     next_due: Mutex<Option<DateTime<Utc>>>,
     /// Where last figures and backoff are saved (`None`: not saved).
     cache_dir: Option<PathBuf>,
+    /// Held from updating the snapshot until it's published, by the poll
+    /// loop and the tick alike, so snapshots go out in the order they were
+    /// made (an older one published last showed stale session counts and
+    /// repeated "Claude finished" alerts).
+    publishing: Mutex<()>,
 }
 
 impl Poller {
@@ -129,6 +137,7 @@ impl Poller {
             manual: AtomicBool::new(false),
             next_due: Mutex::new(None),
             cache_dir,
+            publishing: Mutex::new(()),
         })
     }
 
@@ -155,6 +164,10 @@ impl Poller {
 struct Backoff {
     /// Last request to the usage endpoint, successful or not.
     fetched_at: Option<DateTime<Utc>>,
+    /// Last time the account was due but no request was made (logged out,
+    /// login expired, unreadable credentials); checked again an interval
+    /// later. Not saved.
+    checked_at: Option<DateTime<Utc>>,
     failures: u32,
     /// Don't poll before this (after errors or a rate limit).
     retry_at: Option<DateTime<Utc>>,
@@ -172,8 +185,62 @@ impl Backoff {
             return Some(at);
         }
         let interval = TimeDelta::from_std(interval).unwrap_or_default();
-        self.fetched_at.map(|t| t + interval).max(self.retry_at)
+        self.fetched_at
+            .max(self.checked_at)
+            .map(|t| t + interval)
+            .max(self.retry_at)
     }
+
+    /// Pull times from the future back to `now` (or `MAX_WAIT` ahead for
+    /// `retry_at`), so a clock that was ahead can't hold fetches back.
+    fn clamp_to(&mut self, now: DateTime<Utc>) {
+        self.fetched_at = self.fetched_at.map(|t| t.min(now));
+        self.checked_at = self.checked_at.map(|t| t.min(now));
+        self.retry_at = self.retry_at.map(|t| t.min(now + MAX_WAIT));
+    }
+
+    /// Record a request and its outcome; returns the retry delay after a
+    /// failure that backs off.
+    fn record(
+        &mut self,
+        at: DateTime<Utc>,
+        result: &Result<Usage, FetchError>,
+        interval: Duration,
+    ) -> Option<Duration> {
+        match result {
+            // A rejected login isn't retried sooner than usual: Claude Code
+            // has to refresh it, which the next interval's read will see.
+            Ok(_) | Err(FetchError::Unauthorized) => {
+                *self = Backoff {
+                    fetched_at: Some(at),
+                    ..Backoff::default()
+                };
+                None
+            }
+            Err(e) => {
+                self.fetched_at = Some(at);
+                self.failures += 1;
+                let delay = retry_delay(e, interval, self.failures);
+                self.retry_at = Some(later(at, delay));
+                self.rate_limited = matches!(e, FetchError::RateLimited(_));
+                Some(delay)
+            }
+        }
+    }
+
+    /// Due, but nothing was requested (see `checked_at`).
+    fn skipped(&mut self, at: DateTime<Utc>) {
+        self.checked_at = Some(at);
+        self.rate_limited = false;
+    }
+}
+
+/// `at + delay`, saturating instead of overflowing.
+fn later(at: DateTime<Utc>, delay: Duration) -> DateTime<Utc> {
+    TimeDelta::from_std(delay)
+        .ok()
+        .and_then(|d| at.checked_add_signed(d))
+        .unwrap_or(DateTime::<Utc>::MAX_UTC)
 }
 
 /// When the next poll pass should run: when the first account is due, at
@@ -247,15 +314,28 @@ pub async fn run(poller: Arc<Poller>, app: AppHandle) {
         *poller.next_due.lock().unwrap() = None;
         let config = poller.config.lock().unwrap().clone();
         let started = Utc::now();
-        let (mut snapshot, passes) =
-            poll_once(&poller, &client, &config, &mut backoffs, forced).await;
+        let (accounts, passes) = poll_once(&poller, &client, &config, &mut backoffs, forced).await;
+        let snapshot = {
+            let _publishing = poller.publishing.lock().unwrap();
+            let snapshot = {
+                let mut shared = poller.snapshot.lock().unwrap();
+                *shared = Snapshot {
+                    accounts,
+                    polled_at: Some(Utc::now()),
+                    next_fetch: next_fetch(backoffs.values(), config.interval),
+                };
+                // Counted now, not before the fetches: the tick may have
+                // published newer counts meanwhile.
+                count_sessions(&mut shared);
+                shared.clone()
+            };
+            publish(&app, &snapshot);
+            snapshot
+        };
         let history = app.state::<History>();
         record_history(&history, &snapshot, started, &passes);
         record_sessions(&history, &snapshot);
         scan_transcripts(&app, &snapshot);
-        snapshot.next_fetch = next_fetch(backoffs.values(), config.interval);
-        poller.snapshot.lock().unwrap().next_fetch = snapshot.next_fetch.clone();
-        publish(&app, &snapshot);
         if let Some(path) = &cache_path {
             let cache = to_cache(&snapshot, &backoffs);
             if cache != saved {
@@ -267,10 +347,12 @@ pub async fn run(poller: Arc<Poller>, app: AppHandle) {
         let now = Utc::now();
         let due = next_due(backoffs.values(), config.interval, now);
         *poller.next_due.lock().unwrap() = Some(due);
-        forced = tokio::select! {
-            _ = tokio::time::sleep(wait_until(due, now)) => false,
-            _ = poller.wake.notified() => poller.manual.swap(false, Ordering::Relaxed),
-        };
+        tokio::select! {
+            _ = tokio::time::sleep(wait_until(due, now)) => {}
+            _ = poller.wake.notified() => {}
+        }
+        // Either way: a refresh asked for as the timer fired still counts.
+        forced = poller.manual.swap(false, Ordering::Relaxed);
     }
 }
 
@@ -371,32 +453,31 @@ async fn tick(poller: Arc<Poller>, app: AppHandle) {
         if due {
             poller.wake.notify_one();
         }
-        // Read the files outside the lock.
-        let counts: HashMap<String, SessionCounts> = poller
-            .snapshot()
-            .accounts
-            .iter()
-            .map(|a| (a.id.clone(), sessions::count(Path::new(&a.dir))))
-            .collect();
         let updated = {
-            let mut snapshot = poller.snapshot.lock().unwrap();
-            apply_session_counts(&mut snapshot, &counts).then(|| snapshot.clone())
+            let _publishing = poller.publishing.lock().unwrap();
+            let updated = {
+                let mut snapshot = poller.snapshot.lock().unwrap();
+                count_sessions(&mut snapshot).then(|| snapshot.clone())
+            };
+            if let Some(snapshot) = &updated {
+                publish(&app, snapshot);
+            }
+            updated
         };
         if let Some(snapshot) = updated {
             record_sessions(&app.state::<History>(), &snapshot);
-            publish(&app, &snapshot);
         }
     }
 }
 
-/// Updates counts in place; true if any changed.
-fn apply_session_counts(snapshot: &mut Snapshot, counts: &HashMap<String, SessionCounts>) -> bool {
+/// Re-counts each account's sessions (a few small local files; done under
+/// the snapshot lock so counts never go backwards); true if any changed.
+fn count_sessions(snapshot: &mut Snapshot) -> bool {
     let mut changed = false;
     for a in &mut snapshot.accounts {
-        if let Some(c) = counts.get(&a.id)
-            && a.sessions != *c
-        {
-            a.sessions = *c;
+        let c = sessions::count(Path::new(&a.dir));
+        if a.sessions != c {
+            a.sessions = c;
             changed = true;
         }
     }
@@ -432,12 +513,14 @@ fn restore(
     let mut backoffs = HashMap::new();
     for (id, c) in &cache.accounts {
         let rate_limited = c.rate_limited && c.retry_at.is_some_and(|t| t > now);
-        let backoff = Backoff {
+        let mut backoff = Backoff {
             fetched_at: c.fetched_at.or(c.updated_at),
+            checked_at: None,
             failures: c.failures,
             retry_at: c.retry_at,
             rate_limited,
         };
+        backoff.clamp_to(now);
         // `updated_at` is set just after `fetched_at` on a successful fetch.
         let last_ok = c.failures == 0 && c.updated_at.is_some() && c.updated_at >= c.fetched_at;
         let live = last_ok && backoff.due(interval).is_some_and(|t| t > now);
@@ -494,10 +577,10 @@ async fn poll_once(
     config: &PollConfig,
     backoffs: &mut HashMap<String, Backoff>,
     forced: bool,
-) -> (Snapshot, Vec<AccountPass>) {
+) -> (Vec<AccountUsage>, Vec<AccountPass>) {
     let Some(home) = dirs::home_dir() else {
         log::error!("no home directory; can't find Claude config folders");
-        return (Snapshot::default(), Vec::new());
+        return (Vec::new(), Vec::new());
     };
     let env_dir = std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from);
     let accounts: Vec<Account> = accounts::resolve(&home, env_dir.as_deref(), &config.accounts)
@@ -536,14 +619,7 @@ async fn poll_once(
         passes.push(pass);
     }
     backoffs.retain(|id, _| accounts.iter().any(|a| &a.id == id));
-
-    let snapshot = Snapshot {
-        accounts: out,
-        polled_at: Some(Utc::now()),
-        next_fetch: None,
-    };
-    *poller.snapshot.lock().unwrap() = snapshot.clone();
-    (snapshot, passes)
+    (out, passes)
 }
 
 async fn poll_account(
@@ -570,7 +646,6 @@ async fn poll_account(
     });
     entry.label = account.label.clone();
     entry.source = account.source;
-    entry.sessions = sessions::count(&account.dir);
     // Read every pass (a cheap local file), so the plan shows even when the
     // account isn't due for a fetch. The token is only used if it is.
     let creds = credentials::read(&account.dir);
@@ -580,68 +655,70 @@ async fn poll_account(
         rate_limit_tier: c.rate_limit_tier.clone(),
     });
 
+    let now = Utc::now();
+    backoff.clamp_to(now);
     // Slack: the poll timer can fire a moment before the due time.
     if !forced
         && backoff
             .due(interval)
-            .is_some_and(|at| Utc::now() + RETRY_SLACK < at)
+            .is_some_and(|at| now + RETRY_SLACK < at)
     {
         return entry;
     }
 
+    // No request on these paths: check again an interval later, and they
+    // aren't rate limits.
     let creds = match creds {
         Ok(c) => c,
-        Err(CredentialsError::Missing) => {
-            entry.status = Status::LoggedOut;
-            entry.message = Some("Not logged in".into());
-            entry.usage = None;
-            return entry;
-        }
         Err(e) => {
-            entry.status = Status::Error;
-            entry.message = Some(capitalize(&e.to_string()));
+            backoff.skipped(now);
+            entry.rate_limited = false;
+            if matches!(e, CredentialsError::Missing) {
+                entry.status = Status::LoggedOut;
+                entry.message = Some("Not logged in".into());
+                entry.usage = None;
+            } else {
+                entry.status = Status::Error;
+                entry.message = Some(capitalize(&e.to_string()));
+            }
             return entry;
         }
     };
-    if creds.is_expired(Utc::now()) {
-        pass.fetch = Some((Utc::now(), FetchOutcome::Expired));
+    if creds.is_expired(now) {
+        backoff.skipped(now);
+        pass.fetch = Some((now, FetchOutcome::Expired));
+        entry.rate_limited = false;
         entry.status = Status::Stale;
         entry.message = Some("Login expired; open Claude Code to refresh".into());
         return entry;
     }
 
     let result = usage::fetch(client, &creds.access_token).await;
-    backoff.fetched_at = Some(Utc::now());
-    pass.fetch = backoff.fetched_at.map(|at| (at, FetchOutcome::of(&result)));
+    let at = Utc::now();
+    pass.fetch = Some((at, FetchOutcome::of(&result)));
+    let retry = backoff.record(at, &result, interval);
+    entry.rate_limited = backoff.rate_limited;
+    let name = log_name(account);
     match result {
         Ok(u) => {
             log::info!(
-                "{}: session {} · week {}",
-                account.label,
+                "{name}: session {} · week {}",
                 fmt_pct(u.session.as_ref().map(|w| w.percent)),
                 fmt_pct(u.week.as_ref().map(|w| w.percent)),
             );
-            *backoff = Backoff {
-                fetched_at: backoff.fetched_at,
-                ..Backoff::default()
-            };
             entry.status = Status::Ok;
-            entry.rate_limited = false;
             entry.message = None;
             entry.usage = Some(u);
             entry.updated_at = Some(Utc::now());
         }
         Err(FetchError::Unauthorized) => {
+            log::warn!("{name}: login rejected");
             entry.status = Status::Stale;
             entry.message = Some("Login rejected; open Claude Code to refresh".into());
         }
         Err(e) => {
-            backoff.failures += 1;
-            let delay = retry_delay(&e, interval, backoff.failures);
-            backoff.retry_at = Some(Utc::now() + TimeDelta::from_std(delay).unwrap_or_default());
-            backoff.rate_limited = matches!(e, FetchError::RateLimited(_));
-            entry.rate_limited = backoff.rate_limited;
-            log::warn!("{}: {e}; retrying in {}s", account.label, delay.as_secs());
+            let delay = retry.unwrap_or_default();
+            log::warn!("{name}: {e}; retrying in {}s", delay.as_secs());
             entry.status = Status::Error;
             entry.message = Some(capitalize(&e.to_string()));
         }
@@ -649,15 +726,17 @@ async fn poll_account(
     entry
 }
 
-fn fmt_pct(p: Option<f64>) -> String {
-    p.map_or_else(|| "n/a".into(), |p| format!("{p:.0}%"))
+/// The account as named in the log: its folder name, not the label (which
+/// defaults to the account's email address).
+fn log_name(account: &Account) -> String {
+    account.dir.file_name().map_or_else(
+        || "account".to_owned(),
+        |n| n.to_string_lossy().into_owned(),
+    )
 }
 
-fn capitalize(s: &str) -> String {
-    let mut c = s.chars();
-    c.next()
-        .map(|f| f.to_uppercase().chain(c).collect())
-        .unwrap_or_default()
+fn fmt_pct(p: Option<f64>) -> String {
+    p.map_or_else(|| "n/a".into(), |p| format!("{p:.0}%"))
 }
 
 #[cfg(test)]
@@ -791,6 +870,7 @@ mod tests {
         let now = Utc::now();
         let b = Backoff {
             fetched_at: Some(now),
+            checked_at: None,
             failures: 1,
             retry_at: Some(now + TimeDelta::seconds(15)),
             rate_limited: false,
@@ -859,10 +939,21 @@ mod tests {
 
     #[test]
     fn session_counts_update_only_on_change() {
+        let tmp = tempfile::tempdir().unwrap();
+        let busy_dir = tmp.path().join("a");
+        let sessions = busy_dir.join("sessions");
+        std::fs::create_dir_all(&sessions).unwrap();
+        // This test process stands in for a running Claude Code session.
+        let pid = std::process::id();
+        std::fs::write(
+            sessions.join(format!("{pid}.json")),
+            format!(r#"{{"pid":{pid},"status":"busy"}}"#),
+        )
+        .unwrap();
         let entry = |id: &str| AccountUsage {
             id: id.into(),
             label: String::new(),
-            dir: String::new(),
+            dir: tmp.path().join(id).to_string_lossy().into_owned(),
             source: Source::Detected,
             status: Status::Ok,
             message: None,
@@ -877,17 +968,80 @@ mod tests {
             polled_at: None,
             next_fetch: None,
         };
-        let busy = SessionCounts { active: 1, idle: 2 };
-        let counts = HashMap::from([("a".into(), busy), ("gone".into(), busy)]);
-        assert!(apply_session_counts(&mut snapshot, &counts));
-        assert_eq!(snapshot.accounts[0].sessions, busy);
+        assert!(count_sessions(&mut snapshot));
+        assert_eq!(
+            snapshot.accounts[0].sessions,
+            SessionCounts { active: 1, idle: 0 }
+        );
         assert_eq!(snapshot.accounts[1].sessions, SessionCounts::default());
-        assert!(!apply_session_counts(&mut snapshot, &counts));
+        assert!(!count_sessions(&mut snapshot));
     }
 
     #[test]
     fn capitalize_first_letter() {
         assert_eq!(capitalize("login expired"), "Login expired");
         assert_eq!(capitalize(""), "");
+    }
+
+    #[test]
+    fn skipped_accounts_wait_an_interval() {
+        let now = Utc::now();
+        // Fetched long ago, then the login expired: due, but not every pass.
+        let mut b = Backoff {
+            fetched_at: Some(now - TimeDelta::hours(3)),
+            ..Backoff::default()
+        };
+        assert!(b.due(MIN).unwrap() < now);
+        b.skipped(now);
+        assert_eq!(b.due(MIN), Some(now + TimeDelta::minutes(1)));
+        assert!(!b.rate_limited);
+    }
+
+    #[test]
+    fn rejected_login_resets_the_backoff() {
+        let now = Utc::now();
+        // An earlier network error left a retry time that's now past.
+        let mut b = Backoff {
+            fetched_at: Some(now - TimeDelta::minutes(5)),
+            failures: 1,
+            retry_at: Some(now - TimeDelta::minutes(4)),
+            ..Backoff::default()
+        };
+        assert_eq!(b.record(now, &Err(FetchError::Unauthorized), MIN), None);
+        assert_eq!((b.failures, b.retry_at), (0, None));
+        assert_eq!(b.due(MIN), Some(now + TimeDelta::minutes(1)));
+    }
+
+    #[test]
+    fn record_outcomes() {
+        let now = Utc::now();
+        let mut b = Backoff::default();
+        let limited = Err(FetchError::RateLimited(Some(Duration::from_secs(600))));
+        assert_eq!(b.record(now, &limited, MIN), Some(Duration::from_secs(600)));
+        assert!(b.rate_limited && b.failures == 1);
+        // A different error clears the rate limit flag.
+        let delay = b.record(now, &Err(FetchError::Network("x".into())), MIN);
+        assert_eq!(delay, Some(QUICK_RETRY));
+        assert!(!b.rate_limited && b.failures == 2);
+        assert_eq!(b.due(MIN), Some(now + TimeDelta::seconds(15)));
+        // Success resets everything but the fetch time.
+        assert_eq!(b.record(now, &Ok(Usage::default()), MIN), None);
+        assert_eq!((b.failures, b.retry_at, b.rate_limited), (0, None, false));
+        assert_eq!(b.fetched_at, Some(now));
+    }
+
+    #[test]
+    fn future_times_are_clamped() {
+        let now = Utc::now();
+        let mut b = Backoff {
+            fetched_at: Some(now + TimeDelta::days(2)),
+            failures: 1,
+            retry_at: Some(now + TimeDelta::days(30)),
+            ..Backoff::default()
+        };
+        b.clamp_to(now);
+        assert_eq!(b.fetched_at, Some(now));
+        assert_eq!(b.retry_at, Some(now + MAX_WAIT));
+        assert_eq!(later(now, Duration::MAX), DateTime::<Utc>::MAX_UTC);
     }
 }

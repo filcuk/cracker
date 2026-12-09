@@ -102,6 +102,14 @@ pub fn parse(text: &str) -> Result<Credentials, CredentialsError> {
     })
 }
 
+/// First letter in upper case, for showing messages and unknown names.
+pub(crate) fn capitalize(s: &str) -> String {
+    let mut c = s.chars();
+    c.next()
+        .map(|f| f.to_uppercase().chain(c).collect())
+        .unwrap_or_default()
+}
+
 /// Plan name from `subscriptionType` (`pro`, `max`, `team`, …), with the Max
 /// tier from `rateLimitTier` (e.g. `default_claude_max_20x`). Both fields are
 /// undocumented, so unknown values are shown capitalised rather than dropped.
@@ -116,12 +124,7 @@ fn plan_label(subscription: Option<&str>, tier: Option<&str>) -> Option<String> 
         "team" => "Team".to_owned(),
         "enterprise" => "Enterprise".to_owned(),
         "free" => "Free".to_owned(),
-        _ => {
-            let mut c = sub.chars();
-            c.next()
-                .map(|f| f.to_uppercase().chain(c).collect())
-                .unwrap_or_default()
-        }
+        _ => capitalize(sub),
     };
     if label == "Max"
         && let Some(x) = tier.and_then(|t| ["20x", "5x"].into_iter().find(|x| t.contains(x)))
