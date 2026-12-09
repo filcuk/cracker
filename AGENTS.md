@@ -22,6 +22,7 @@ Guidance for AI agents working on **cracker**, a Tauri 2 desktop app (Rust + Sve
 - Rust: `cargo fmt` and `cargo clippy` clean; unit tests next to the code (`#[cfg(test)]`). Use temp dirs in tests, never real `~/.claude`.
 - Frontend: Svelte 5 runes, TypeScript strict; `npm run check` clean. Shared code goes in `src/lib/`, imported as `#lib/<file>` with its extension (SvelteKit 3; there's no `$lib`).
 - The frontend talks to Rust through typed wrappers in `src/lib/api.ts`.
+- Lucide icons: import each from its own path (`import Pin from "@lucide/svelte/icons/pin"`), never from `"@lucide/svelte"`. The index makes the build compile all ~1,700 icons.
 - When adding a plugin or API use, also add the matching permission in `src-tauri/capabilities/`.
 - Pinned toolchains: `rust-toolchain.toml`, `.nvmrc`. Don't bump them casually.
 

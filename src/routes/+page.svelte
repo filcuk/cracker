@@ -30,7 +30,12 @@
     type Snapshot,
   } from "#lib/api.ts";
   import { playSound } from "#lib/sound.ts";
-  import { ChevronsDownUp, Minimize2, Pin, PinOff, WandSparkles } from "@lucide/svelte";
+  // Deep imports: the package index pulls every icon into the build.
+  import ChevronsDownUp from "@lucide/svelte/icons/chevrons-down-up";
+  import Minimize2 from "@lucide/svelte/icons/minimize-2";
+  import Pin from "@lucide/svelte/icons/pin";
+  import PinOff from "@lucide/svelte/icons/pin-off";
+  import WandSparkles from "@lucide/svelte/icons/wand-sparkles";
   import { formatCountdown, time } from "#lib/format.ts";
   import CountdownRing from "#lib/components/CountdownRing.svelte";
   import AccountCard from "#lib/components/AccountCard.svelte";
