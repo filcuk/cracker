@@ -38,7 +38,8 @@ const RETRY_SLACK: TimeDelta = TimeDelta::seconds(2);
 pub enum Status {
     /// Not fetched yet.
     Loading,
-    /// Figures saved by a previous run; not fetched yet in this one.
+    /// Figures saved by a previous run whose next fetch was due (or whose
+    /// last fetch failed) at start; not fetched yet in this one.
     Cached,
     Ok,
     /// Token expired or rejected; Claude Code must refresh it.
@@ -237,7 +238,8 @@ pub async fn run(poller: Arc<Poller>, app: AppHandle) {
     let client = usage::client();
     let cache_path = poller.cache_dir.as_ref().map(|d| d.join(cache::FILE));
     let mut saved = cache_path.as_deref().map(cache::load).unwrap_or_default();
-    let (seed, mut backoffs) = restore(&saved, Utc::now());
+    let interval = poller.config.lock().unwrap().interval;
+    let (seed, mut backoffs) = restore(&saved, interval, Utc::now());
     poller.snapshot.lock().unwrap().accounts = seed;
     // Not forced: accounts restored as fresh or rate limited wait their turn.
     let mut forced = false;
@@ -418,21 +420,28 @@ async fn run_demo(poller: Arc<Poller>, app: AppHandle, path: PathBuf) {
 }
 
 /// Snapshot entries and fetch timing from the saved cache, so a restart
-/// doesn't fetch an account again before it's due.
-fn restore(cache: &Cache, now: DateTime<Utc>) -> (Vec<AccountUsage>, HashMap<String, Backoff>) {
+/// doesn't fetch an account again before it's due. An account whose last
+/// fetch succeeded and whose next one isn't due yet is restored as `Ok`: its
+/// figures are as current as if the app had kept running.
+fn restore(
+    cache: &Cache,
+    interval: Duration,
+    now: DateTime<Utc>,
+) -> (Vec<AccountUsage>, HashMap<String, Backoff>) {
     let mut entries = Vec::new();
     let mut backoffs = HashMap::new();
     for (id, c) in &cache.accounts {
         let rate_limited = c.rate_limited && c.retry_at.is_some_and(|t| t > now);
-        backoffs.insert(
-            id.clone(),
-            Backoff {
-                fetched_at: c.fetched_at.or(c.updated_at),
-                failures: c.failures,
-                retry_at: c.retry_at,
-                rate_limited,
-            },
-        );
+        let backoff = Backoff {
+            fetched_at: c.fetched_at.or(c.updated_at),
+            failures: c.failures,
+            retry_at: c.retry_at,
+            rate_limited,
+        };
+        // `updated_at` is set just after `fetched_at` on a successful fetch.
+        let last_ok = c.failures == 0 && c.updated_at.is_some() && c.updated_at >= c.fetched_at;
+        let live = last_ok && backoff.due(interval).is_some_and(|t| t > now);
+        backoffs.insert(id.clone(), backoff);
         if c.usage.is_none() && !rate_limited {
             continue;
         }
@@ -443,6 +452,8 @@ fn restore(cache: &Cache, now: DateTime<Utc>) -> (Vec<AccountUsage>, HashMap<Str
             source: Source::Detected,
             status: if rate_limited {
                 Status::Error
+            } else if live && c.usage.is_some() {
+                Status::Ok
             } else {
                 Status::Cached
             },
@@ -697,7 +708,7 @@ mod tests {
                 ("expired-limit".into(), cached(Some(600), Some(-5), true)),
             ]),
         };
-        let (entries, backoffs) = restore(&cache, now);
+        let (entries, backoffs) = restore(&cache, MIN, now);
 
         let due = |id: &str| backoffs[id].due(MIN).is_some_and(|t| t > now);
         assert!(due("fresh") && !backoffs["fresh"].rate_limited);
@@ -706,9 +717,31 @@ mod tests {
         assert!(!due("expired-limit") && !backoffs["expired-limit"].rate_limited);
 
         let status = |id: &str| entries.iter().find(|e| e.id == id).unwrap().status;
-        assert_eq!(status("fresh"), Status::Cached);
+        assert_eq!(status("fresh"), Status::Ok);
+        assert_eq!(status("old"), Status::Cached);
         assert_eq!(status("limited"), Status::Error);
         assert_eq!(status("expired-limit"), Status::Cached);
+    }
+
+    #[test]
+    fn restore_keeps_cached_after_a_failed_fetch() {
+        let now = Utc::now();
+        // Last fetch 10s ago was rejected (no failure count): older figures.
+        let rejected = CachedAccount {
+            fetched_at: Some(now - TimeDelta::seconds(10)),
+            ..cached(Some(600), None, false)
+        };
+        // Network error 10s ago, retry not due yet.
+        let failed = CachedAccount {
+            fetched_at: Some(now - TimeDelta::seconds(10)),
+            failures: 1,
+            ..cached(Some(600), Some(5), false)
+        };
+        let cache = Cache {
+            accounts: HashMap::from([("rejected".into(), rejected), ("failed".into(), failed)]),
+        };
+        let (entries, _) = restore(&cache, MIN, now);
+        assert!(entries.iter().all(|e| e.status == Status::Cached));
     }
 
     #[test]
@@ -717,7 +750,7 @@ mod tests {
         let cache = Cache {
             accounts: HashMap::from([("a".into(), cached(Some(600), Some(300), true))]),
         };
-        let (accounts, backoffs) = restore(&cache, now);
+        let (accounts, backoffs) = restore(&cache, MIN, now);
         let snapshot = Snapshot {
             accounts,
             polled_at: None,
@@ -733,7 +766,7 @@ mod tests {
         let cache = Cache {
             accounts: HashMap::from([("a".into(), c.clone())]),
         };
-        let (_, backoffs) = restore(&cache, Utc::now());
+        let (_, backoffs) = restore(&cache, MIN, Utc::now());
         assert_eq!(backoffs["a"].fetched_at, c.updated_at);
     }
 
