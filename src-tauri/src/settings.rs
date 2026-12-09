@@ -18,10 +18,8 @@ pub const EVENT: &str = "settings-changed";
 const FILE: &str = "settings.json";
 pub const MIN_INTERVAL_SECS: u64 = 30;
 pub const MAX_INTERVAL_SECS: u64 = 3600;
+/// Longest auto-minimise or collapse delay offered in Settings.
 pub const MAX_AUTO_MINI_DELAY_SECS: u64 = 300;
-/// The delay choices offered in Settings (seconds), shared by auto-minimise
-/// and collapsing idle accounts.
-pub const DELAY_OPTIONS_SECS: [u64; 9] = [0, 5, 10, 15, 30, 60, 120, 180, 300];
 /// 100 years; keeps the cutoff date in range.
 pub const MAX_HISTORY_RETENTION_DAYS: u32 = 36_500;
 
@@ -38,15 +36,18 @@ pub struct Settings {
     pub always_on_top: bool,
     /// Compact one-line widget showing session rings only.
     pub mini_mode: bool,
-    /// Switch to mini mode when the last Claude Code session ends and back
-    /// to the full view when one starts.
-    pub auto_mini: bool,
+    /// What happens when no Claude Code session is working (see [`AutoMode`]).
+    /// Older files stored a bool as `autoMini`.
+    #[serde(alias = "autoMini", deserialize_with = "auto_mode_lenient")]
+    pub auto_mode: AutoMode,
     /// Wait after the last session stops before auto-minimising (0: at once).
     pub auto_mini_delay_secs: u64,
-    /// With auto-minimise on, collapse an idle account's card this long after
-    /// its last working session stops; `None` = never. Kept shorter than
-    /// `auto_mini_delay_secs` (see [`Settings::sanitized`]).
-    pub collapse_idle_delay_secs: Option<u64>,
+    /// With [`AutoMode::Collapse`] or [`AutoMode::Mini`], collapse an idle
+    /// account's card this long after its last working session stops. Not
+    /// tied to `auto_mini_delay_secs`: if it's longer, the widget just goes
+    /// mini first. Older files used `null` for "never" (read as the maximum).
+    #[serde(deserialize_with = "collapse_delay_lenient")]
+    pub collapse_idle_delay_secs: u64,
     /// Days of usage history to keep (`history.rs`); 0 = forever.
     pub history_retention_days: u32,
     /// Record usage endpoint figures, fetch results and plan changes.
@@ -68,9 +69,9 @@ impl Default for Settings {
             poll_interval_secs: 60,
             always_on_top: false,
             mini_mode: false,
-            auto_mini: false,
+            auto_mode: AutoMode::Off,
             auto_mini_delay_secs: 10,
-            collapse_idle_delay_secs: Some(0),
+            collapse_idle_delay_secs: 0,
             history_retention_days: 90,
             track_usage: true,
             track_sessions: true,
@@ -80,6 +81,32 @@ impl Default for Settings {
     }
 }
 
+/// Auto-minimise level, picked from the widget's wand (and its hover menu)
+/// or in Settings.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AutoMode {
+    #[default]
+    Off,
+    /// Collapse idle accounts in the full view; never go mini.
+    Collapse,
+    /// Collapse idle accounts, and go mini when no session is working.
+    Mini,
+}
+
+/// Accepts the level name or the old `autoMini` bool; anything else is `Off`.
+fn auto_mode_lenient<'de, D: serde::Deserializer<'de>>(d: D) -> Result<AutoMode, D::Error> {
+    Ok(match serde_json::Value::deserialize(d)? {
+        serde_json::Value::Bool(true) => AutoMode::Mini,
+        v => serde_json::from_value(v).unwrap_or_default(),
+    })
+}
+
+/// Accepts seconds or the old `null` ("never"), read as the longest delay.
+fn collapse_delay_lenient<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
+    Ok(Option::<u64>::deserialize(d)?.unwrap_or(MAX_AUTO_MINI_DELAY_SECS))
+}
+
 impl Settings {
     /// Normalise user input: clamp the interval, drop blanks and duplicates.
     pub fn sanitized(mut self) -> Self {
@@ -87,9 +114,7 @@ impl Settings {
             .poll_interval_secs
             .clamp(MIN_INTERVAL_SECS, MAX_INTERVAL_SECS);
         self.auto_mini_delay_secs = self.auto_mini_delay_secs.min(MAX_AUTO_MINI_DELAY_SECS);
-        self.collapse_idle_delay_secs = self
-            .collapse_idle_delay_secs
-            .map(|c| collapse_delay_within(c, self.auto_mini_delay_secs));
+        self.collapse_idle_delay_secs = self.collapse_idle_delay_secs.min(MAX_AUTO_MINI_DELAY_SECS);
         self.history_retention_days = self.history_retention_days.min(MAX_HISTORY_RETENTION_DAYS);
         self.notifications = self.notifications.sanitized();
 
@@ -123,19 +148,6 @@ impl Settings {
             },
         }
     }
-}
-
-/// Collapsing must happen before auto-minimise: a delay that isn't shorter
-/// becomes the longest offered option that is (or 0 if none is).
-fn collapse_delay_within(collapse: u64, auto_mini: u64) -> u64 {
-    if collapse < auto_mini {
-        return collapse;
-    }
-    DELAY_OPTIONS_SECS
-        .into_iter()
-        .filter(|&o| o < auto_mini)
-        .max()
-        .unwrap_or(0)
 }
 
 pub struct SettingsStore {
@@ -225,7 +237,7 @@ fn apply_changes(app: &AppHandle, old: &Settings, new: &Settings) {
         app.state::<crate::history::History>()
             .set_tracking(new.track_usage, new.track_sessions);
     }
-    if old.auto_mini != new.auto_mini {
+    if old.auto_mode != new.auto_mode {
         crate::widget::cancel_pending(app);
     }
     let config = new.poll_config();
@@ -257,7 +269,8 @@ mod tests {
         assert!(s.transparent, "transparency is on by default");
         assert_eq!(s.auto_mini_delay_secs, 10);
         assert_eq!(s.history_retention_days, 90);
-        assert_eq!(s.collapse_idle_delay_secs, Some(0));
+        assert_eq!(s.collapse_idle_delay_secs, 0);
+        assert_eq!(s.auto_mode, AutoMode::Off);
         assert!(
             s.track_usage && s.track_sessions,
             "tracking is on by default"
@@ -275,9 +288,9 @@ mod tests {
             poll_interval_secs: 120,
             always_on_top: true,
             mini_mode: true,
-            auto_mini: true,
+            auto_mode: AutoMode::Collapse,
             auto_mini_delay_secs: 30,
-            collapse_idle_delay_secs: None,
+            collapse_idle_delay_secs: 60,
             history_retention_days: 0,
             track_usage: false,
             track_sessions: false,
@@ -300,9 +313,9 @@ mod tests {
             poll_interval_secs: 1,
             always_on_top: false,
             mini_mode: false,
-            auto_mini: false,
+            auto_mode: AutoMode::Off,
             auto_mini_delay_secs: 10,
-            collapse_idle_delay_secs: Some(0),
+            collapse_idle_delay_secs: 0,
             history_retention_days: 90,
             track_usage: true,
             track_sessions: true,
@@ -329,21 +342,20 @@ mod tests {
         .sanitized();
         assert_eq!(s.auto_mini_delay_secs, MAX_AUTO_MINI_DELAY_SECS);
 
-        // Collapse delay stays below the auto-minimise delay.
-        let collapse = |collapse, auto_mini| {
-            Settings {
-                collapse_idle_delay_secs: collapse,
-                auto_mini_delay_secs: auto_mini,
-                ..Settings::default()
-            }
-            .sanitized()
-            .collapse_idle_delay_secs
-        };
-        assert_eq!(collapse(Some(5), 10), Some(5));
-        assert_eq!(collapse(Some(30), 10), Some(5));
-        assert_eq!(collapse(Some(10), 10), Some(5));
-        assert_eq!(collapse(Some(60), 0), Some(0));
-        assert_eq!(collapse(None, 10), None);
+        // The collapse delay is clamped on its own, not to the minimise delay.
+        let s = Settings {
+            collapse_idle_delay_secs: 9999,
+            ..Settings::default()
+        }
+        .sanitized();
+        assert_eq!(s.collapse_idle_delay_secs, MAX_AUTO_MINI_DELAY_SECS);
+        let s = Settings {
+            collapse_idle_delay_secs: 60,
+            auto_mini_delay_secs: 10,
+            ..Settings::default()
+        }
+        .sanitized();
+        assert_eq!(s.collapse_idle_delay_secs, 60);
 
         let s = Settings {
             history_retention_days: u32::MAX,
@@ -351,5 +363,21 @@ mod tests {
         }
         .sanitized();
         assert_eq!(s.history_retention_days, MAX_HISTORY_RETENTION_DAYS);
+    }
+
+    #[test]
+    fn reads_old_auto_mini_fields() {
+        let parse = |json: &str| serde_json::from_str::<Settings>(json).unwrap();
+        let s = parse(r#"{"autoMini": true, "collapseIdleDelaySecs": null}"#);
+        assert_eq!(s.auto_mode, AutoMode::Mini);
+        assert_eq!(s.collapse_idle_delay_secs, MAX_AUTO_MINI_DELAY_SECS);
+        let s = parse(r#"{"autoMini": false, "collapseIdleDelaySecs": 5}"#);
+        assert_eq!(s.auto_mode, AutoMode::Off);
+        assert_eq!(s.collapse_idle_delay_secs, 5);
+        assert_eq!(
+            parse(r#"{"autoMode": "collapse"}"#).auto_mode,
+            AutoMode::Collapse
+        );
+        assert_eq!(parse(r#"{"autoMode": "bogus"}"#).auto_mode, AutoMode::Off);
     }
 }

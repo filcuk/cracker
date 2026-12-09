@@ -62,7 +62,9 @@ export const onAlwaysOnTopChanged = (cb: (on: boolean) => void): Promise<Unliste
 export const getMiniMode = () => invoke<boolean>("get_mini_mode");
 export const setMiniMode = (on: boolean) => invoke<void>("set_mini_mode", { on });
 
-export const setAutoMini = (on: boolean) => invoke<void>("set_auto_mini", { on });
+/** Auto-minimise level: off, collapse idle accounts only, or collapse and go mini. */
+export type AutoMode = "off" | "collapse" | "mini";
+export const setAutoMode = (mode: AutoMode) => invoke<void>("set_auto_mode", { mode });
 
 /** Auto-minimise countdown: `{ ms }` when it starts, `null` when it ends. */
 export const onAutoMiniPending = (
@@ -84,13 +86,14 @@ export interface Settings {
   alwaysOnTop: boolean;
   /** Compact one-line widget showing session rings only. */
   miniMode: boolean;
-  /** Go mini when no Claude Code sessions run, full view when one starts. */
-  autoMini: boolean;
+  /** `collapse`: collapse idle accounts; `mini`: also go mini when no Claude
+   *  Code session is working, and back to full when one starts. */
+  autoMode: AutoMode;
   /** Wait after the last session stops before auto-minimising (0: at once). */
   autoMiniDelaySecs: number;
-  /** With auto-minimise on, collapse idle accounts this long after their last
-   *  working session stops; null = never. Always shorter than autoMiniDelaySecs. */
-  collapseIdleDelaySecs: number | null;
+  /** Unless autoMode is `off`, collapse idle accounts this long after their
+   *  last working session stops. Independent of autoMiniDelaySecs. */
+  collapseIdleDelaySecs: number;
   /** Days of usage history to keep; 0 = forever. */
   historyRetentionDays: number;
   /** Record usage figures, fetch results and plan changes (default on). */

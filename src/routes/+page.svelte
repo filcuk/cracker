@@ -21,7 +21,8 @@
     openSettings,
     refreshNow,
     setAlwaysOnTop,
-    setAutoMini,
+    setAutoMode,
+    type AutoMode,
     setMiniMode,
     type Settings,
     type Snapshot,
@@ -44,9 +45,9 @@
   let switching = $state(false);
   let switchTimer: ReturnType<typeof setTimeout> | undefined;
   let transparent = $state(true);
-  let autoMini = $state(false);
-  /** Collapse idle accounts this long after they stop working; null = never. */
-  let collapseDelaySecs = $state<number | null>(0);
+  let autoMode = $state<AutoMode>("off");
+  /** Collapse idle accounts this long after they stop working. */
+  let collapseDelaySecs = $state(0);
   let version = $state("");
   /** Auto-minimise countdown; `id` restarts the ring animation. */
   let pending = $state<{ ms: number; id: number } | null>(null);
@@ -117,7 +118,7 @@
 
   function applySettings(s: Settings) {
     transparent = s.transparent;
-    autoMini = s.autoMini;
+    autoMode = s.autoMode;
     collapseDelaySecs = s.collapseIdleDelaySecs;
   }
 
@@ -221,12 +222,11 @@
   });
   $effect(() => () => settleTimers.forEach(clearTimeout));
 
-  /** Show an account as one line: auto-minimise on, collapsing enabled, idle
-   *  for longer than the collapse delay, and not expanded by a click. */
+  /** Show an account as one line: auto-minimise not off, idle for longer
+   *  than the collapse delay, and not expanded by a click. */
   function isCompact(a: { id: string; sessions: { active: number } }) {
     return (
-      autoMini &&
-      collapseDelaySecs !== null &&
+      autoMode !== "off" &&
       a.sessions.active === 0 &&
       !settling.has(a.id) &&
       !expanded.has(a.id)
@@ -282,13 +282,13 @@
       </button>
       <button
         class="icon"
-        class:active={autoMini}
-        title={autoMini
+        class:active={autoMode === "mini"}
+        title={autoMode === "mini"
           ? "Auto-minimise is on: mini when no Claude Code session is working, full view when one starts"
           : "Auto-minimise: mini when no Claude Code session is working, full view when one starts"}
         aria-label="Auto-minimise"
-        aria-pressed={autoMini}
-        onclick={() => setAutoMini(!autoMini)}
+        aria-pressed={autoMode === "mini"}
+        onclick={() => setAutoMode(autoMode === "mini" ? "off" : "mini")}
       >
         <WandSparkles size={14} />
         {#if pending}
@@ -324,7 +324,7 @@
       <p class="empty">No Claude accounts found. Log in with Claude Code first.</p>
     {:else}
       {#each snapshot.accounts as account (account.id)}
-        <!-- With auto-minimise on, idle accounts collapse to one line; click to expand. -->
+        <!-- Unless auto-minimise is off, idle accounts collapse to one line; click to expand. -->
         {@const compact = isCompact(account)}
         <AccountCard
           {account}

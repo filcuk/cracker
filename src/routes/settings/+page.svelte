@@ -11,6 +11,7 @@
     setAutostart,
     testNotification,
     type AccountInfo,
+    type AutoMode,
     type Channel,
     type NotifySettings,
     type Settings,
@@ -288,21 +289,33 @@
         />
         Mini mode (one line of session rings)
       </label>
-      <label class="field" title="Switch to mini mode when no Claude Code session is working">
-        <span>Auto-minimise after</span>
-        <!-- Never = off; a delay turns it on (the widget's wand toggles the same setting). -->
+      <label class="field" title="What the widget does when no Claude Code session is working">
+        <span>Auto-minimise</span>
+        <!-- Same setting as the widget's wand and its hover menu. -->
         <select
           class="select"
-          value={view.settings.autoMini ? view.settings.autoMiniDelaySecs : "never"}
+          value={view.settings.autoMode}
           onchange={(e) => {
-            const v = e.currentTarget.value;
-            save((s) => {
-              s.autoMini = v !== "never";
-              if (v !== "never") s.autoMiniDelaySecs = Number(v);
-            });
+            const v = e.currentTarget.value as AutoMode;
+            save((s) => (s.autoMode = v));
           }}
         >
-          <option value="never">Never</option>
+          <option value="off">Off</option>
+          <option value="collapse">Collapse idle accounts</option>
+          <option value="mini">Collapse and minimise</option>
+        </select>
+      </label>
+      <label class="field" title="Switch to mini mode this long after the last Claude Code session stops working">
+        <span>Minimise after</span>
+        <select
+          class="select"
+          disabled={view.settings.autoMode !== "mini"}
+          value={view.settings.autoMiniDelaySecs}
+          onchange={(e) => {
+            const v = Number(e.currentTarget.value);
+            save((s) => (s.autoMiniDelaySecs = v));
+          }}
+        >
           {#each AUTO_MINI_DELAYS as opt (opt.secs)}
             <option value={opt.secs}>{opt.label}</option>
           {/each}
@@ -311,26 +324,26 @@
           {/if}
         </select>
       </label>
-      <label class="field">
+      <label
+        class="field"
+        title="With auto-minimise, a delay not shorter than Minimise after is never seen: the widget goes mini first"
+      >
         <span>Collapse idle accounts after</span>
-        <!-- Only delays shorter than auto-minimise's make sense; Rust also clamps on save. -->
         <select
           class="select"
-          disabled={!view.settings.autoMini}
-          value={view.settings.collapseIdleDelaySecs ?? "never"}
+          disabled={view.settings.autoMode === "off"}
+          value={view.settings.collapseIdleDelaySecs}
           onchange={(e) => {
-            const v = e.currentTarget.value;
-            save((s) => (s.collapseIdleDelaySecs = v === "never" ? null : Number(v)));
+            const v = Number(e.currentTarget.value);
+            save((s) => (s.collapseIdleDelaySecs = v));
           }}
         >
-          <option value="never">Never</option>
           {#each AUTO_MINI_DELAYS as opt (opt.secs)}
-            <option
-              value={opt.secs}
-              disabled={opt.secs >= view.settings.autoMiniDelaySecs &&
-                opt.secs !== view.settings.collapseIdleDelaySecs}>{opt.label}</option
-            >
+            <option value={opt.secs}>{opt.label}</option>
           {/each}
+          {#if !AUTO_MINI_DELAYS.some((o) => o.secs === view?.settings.collapseIdleDelaySecs)}
+            <option value={view.settings.collapseIdleDelaySecs}>{view.settings.collapseIdleDelaySecs} seconds</option>
+          {/if}
         </select>
       </label>
       <label class="check">

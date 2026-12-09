@@ -7,6 +7,8 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
+use crate::settings::AutoMode;
+
 pub const WINDOW: &str = "main";
 pub const ON_TOP_EVENT: &str = "always-on-top-changed";
 pub const MINI_EVENT: &str = "mini-mode-changed";
@@ -96,21 +98,23 @@ pub fn apply_mini_mode(app: &AppHandle, on: bool) {
     crate::tray::refresh(app);
 }
 
-/// User toggle for auto-minimise (widget button): persisted via settings.
-/// Turning it on applies it right away if sessions have been counted;
-/// either way any countdown is cancelled.
-pub fn set_auto_mini(app: &AppHandle, on: bool) {
+/// User choice of auto-minimise level (widget wand and its menu): persisted
+/// via settings. Choosing [`AutoMode::Mini`] applies it right away if
+/// sessions have been counted; either way any countdown is cancelled.
+pub fn set_auto_mode(app: &AppHandle, mode: AutoMode) {
     cancel_pending(app);
     let busy = *app.state::<WidgetState>().sessions.lock().unwrap();
     crate::settings::update(app, |s| {
-        s.auto_mini = on;
-        if on && let Some(busy) = busy {
+        s.auto_mode = mode;
+        if mode == AutoMode::Mini
+            && let Some(busy) = busy
+        {
             s.mini_mode = !busy;
         }
     });
 }
 
-/// A new snapshot: with auto-minimise on, go mini when no session is working
+/// A new snapshot: with [`AutoMode::Mini`], go mini when no session is working
 /// any more (after the configured delay) and back to the full view at once
 /// when one starts working.
 pub fn on_sessions(app: &AppHandle, busy: bool) {
@@ -125,7 +129,7 @@ pub fn on_sessions(app: &AppHandle, busy: bool) {
     };
     let id = cancel_pending(app);
     let settings = app.state::<crate::settings::SettingsStore>().get();
-    if !settings.auto_mini || settings.mini_mode == mini {
+    if settings.auto_mode != AutoMode::Mini || settings.mini_mode == mini {
         return;
     }
     let delay = auto_mini_delay(prev, settings.auto_mini_delay_secs);
@@ -152,7 +156,7 @@ pub fn on_sessions(app: &AppHandle, busy: bool) {
         }
         emit_pending(&app, None);
         let settings = app.state::<crate::settings::SettingsStore>().get();
-        if settings.auto_mini && !settings.mini_mode {
+        if settings.auto_mode == AutoMode::Mini && !settings.mini_mode {
             set_mini_mode(&app, true);
         }
     });
