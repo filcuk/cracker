@@ -91,21 +91,20 @@ export function elapsedShare(
   return Math.min(1, Math.max(0, (now.getTime() - start) / durationMs));
 }
 
-/** Linear projection of a window's usage to its reset (see DESIGN.md). */
+/** Linear projection of a window's usage to its reset (see DESIGN.md);
+ *  null once the window is used up, as there's nothing left to project. */
 export function projection(
   window: LimitWindow | null,
   durationMs: number,
   now: Date,
 ): Projection | null {
   const elapsed = elapsedShare(window, durationMs, now);
-  if (!window?.resetsAt || window.percent <= 0 || elapsed === null) return null;
+  if (!window?.resetsAt || window.percent <= 0 || window.percent >= 100 || elapsed === null)
+    return null;
   if (elapsed < MIN_ELAPSED) return null;
   const start = new Date(window.resetsAt).getTime() - durationMs;
   const projected = window.percent / elapsed;
-  const runsOutAt =
-    projected > 100 && window.percent < 100
-      ? new Date(start + durationMs * (100 / projected))
-      : null;
+  const runsOutAt = projected > 100 ? new Date(start + durationMs * (100 / projected)) : null;
   return { percent: Math.min(projected, 100), runsOutAt };
 }
 
