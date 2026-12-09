@@ -12,6 +12,9 @@
     type Settings,
     type SettingsView,
   } from "#lib/api.ts";
+  import { latestRelease } from "#lib/changelog.ts";
+
+  const release = latestRelease();
 
   const INTERVALS = [
     { secs: 30, label: "30 seconds" },
@@ -277,6 +280,15 @@
   {:else}
     <p class="hint">Loading…</p>
   {/if}
+
+  {#if release}
+    <section class="changelog">
+      <h2>What's new in v{release.version}</h2>
+      <ul>
+        {#each release.notes as note, i (i)}<li>{note}</li>{/each}
+      </ul>
+    </section>
+  {/if}
 </main>
 
 <style>
@@ -310,6 +322,18 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
+  }
+  .changelog {
+    margin-top: auto; /* stays at the bottom when the window is taller */
+    padding-top: 12px;
+    border-top: 1px solid var(--track);
+  }
+  .changelog ul {
+    margin: 0;
+    padding-left: 16px;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.4;
   }
   .hint {
     margin: 0;

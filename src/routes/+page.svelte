@@ -4,6 +4,7 @@
   // buttons, and resized to fit its content.
   import { onMount, tick, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
+  import { getVersion } from "@tauri-apps/api/app";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { LogicalSize } from "@tauri-apps/api/dpi";
   import {
@@ -42,6 +43,7 @@
   let switchTimer: ReturnType<typeof setTimeout> | undefined;
   let transparent = $state(true);
   let autoMini = $state(false);
+  let version = $state("");
   /** Auto-minimise countdown; `id` restarts the ring animation. */
   let pending = $state<{ ms: number; id: number } | null>(null);
   let now = $state(new Date());
@@ -77,6 +79,7 @@
     getAlwaysOnTop().then((v) => (onTop = v));
     getMiniMode().then((v) => showMode(v, false));
     getSettings().then(applySettings);
+    getVersion().then((v) => (version = v));
     const unlisten = [
       onUsageUpdated((s) => {
         snapshot = s;
@@ -221,7 +224,7 @@
     >
   {:else}
     <header>
-      <span class="title">Cracker</span>
+      <span class="title">Cracker{#if version} <span class="version">v{version}</span>{/if}</span>
       <button
         class="icon"
         class:active={onTop}
@@ -337,6 +340,13 @@
     letter-spacing: 0.04em;
     text-transform: uppercase;
     color: var(--muted);
+  }
+  .version {
+    margin-left: 4px;
+    font-weight: 400;
+    letter-spacing: normal;
+    text-transform: none;
+    opacity: 0.7;
   }
   button {
     border: none;

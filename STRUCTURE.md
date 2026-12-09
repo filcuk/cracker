@@ -11,6 +11,7 @@ src/                     Frontend (SvelteKit 3 in SPA mode, Svelte 5 + TS)
     components/          AccountCard, UsageBar, SessionRing (mini mode), CountdownRing (button timers), RollingText (odometer-style % changes)
     format.ts            Percent / reset-time formatting, bar colour levels
     api.ts               Typed wrappers for Tauri commands and events
+    changelog.ts         Newest release notes from CHANGELOG.md (shown in Settings)
 static/                  Static assets served as-is
 vite.config.js           Vite + SvelteKit config (adapter, CSS injection, Tauri dev server)
 assets/                  Maintainer-supplied artwork
@@ -41,6 +42,7 @@ demo/                    Example demo-mode files (see DEVELOPMENT.md)
 rust-toolchain.toml      Pinned Rust version
 .nvmrc                   Pinned Node major version
 TODO.md                  Open work and unverified items (see AGENTS.md)
+CHANGELOG.md             Release notes, newest first; Settings shows only the newest release
 ```
 
 ## Layout rules

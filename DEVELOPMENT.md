@@ -133,8 +133,9 @@ Output: `src-tauri/target/release/bundle/`. On Linux, AppImageLauncher intercept
 
 ### Releasing
 
-1. Bump `version` in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`.
-2. Commit, then tag and push: `git tag v0.2.0 && git push origin v0.2.0`.
-3. Check the draft release on GitHub and publish it.
+1. Bump `version` in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`. The widget title shows the `tauri.conf.json` one.
+2. Add a `## [x.y.z] - YYYY-MM-DD` section at the top of `CHANGELOG.md` with a few short bullets (rename `[Unreleased]` if you kept one). Settings shows only this newest section, so keep it brief.
+3. Commit, then tag and push: `git tag v0.2.0 && git push origin v0.2.0`.
+4. Check the draft release on GitHub and publish it.
 
 Linux builds run on Ubuntu 22.04 so the packages work on older distros (glibc compatibility).
