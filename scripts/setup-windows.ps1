@@ -46,11 +46,19 @@ try {
     fnm use
 } finally { Pop-Location }
 
-# Hook fnm into the PowerShell profile so `cd` into the repo picks the pinned version
-$hook = 'fnm env --use-on-cd --shell powershell | Out-String | Invoke-Expression'
-if (-not (Test-Path $PROFILE) -or -not (Select-String -Path $PROFILE -SimpleMatch $hook -Quiet)) {
-    New-Item -ItemType File -Force -Path $PROFILE | Out-Null
-    Add-Content -Path $PROFILE -Value "`n$hook"
+# Hook fnm into the PowerShell profile so `cd` into the repo picks the pinned version.
+# Guarded so shells whose PATH predates the install (e.g. editor terminals) don't error.
+$oldHook = 'fnm env --use-on-cd --shell powershell | Out-String | Invoke-Expression'
+$hook = "if (Get-Command fnm -ErrorAction SilentlyContinue) { $oldHook }"
+if (-not (Test-Path $PROFILE)) { New-Item -ItemType File -Force -Path $PROFILE | Out-Null }
+$profileText = Get-Content -Raw -Path $PROFILE
+if (-not $profileText -or -not $profileText.Contains($hook)) {
+    if ($profileText -and $profileText.Contains($oldHook)) {
+        # Upgrade the unguarded hook written by earlier versions of this script
+        Set-Content -Path $PROFILE -Value $profileText.Replace($oldHook, $hook) -NoNewline
+    } else {
+        Add-Content -Path $PROFILE -Value "`n$hook"
+    }
 }
 
 # 4. Project dependencies (local to the repo)
@@ -59,4 +67,4 @@ if (Test-Path (Join-Path $Root 'package.json')) {
     Push-Location $Root; try { npm ci; if ($LASTEXITCODE) { npm install } } finally { Pop-Location }
 }
 
-Step 'Done. Open a new terminal, then: npm run tauri dev'
+Step 'Done. Open a new terminal (restart your editor if you use its built-in terminal), then: npm run tauri dev'

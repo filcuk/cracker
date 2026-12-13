@@ -27,7 +27,7 @@ scripts/setup-linux.sh --skip-system   # user-local parts only
 .\scripts\setup-windows.ps1   # VS Build Tools, rustup, fnm + Node, npm deps
 ```
 
-Open a new shell afterwards so the toolchains are on `PATH`.
+Open a new shell afterwards so the toolchains are on `PATH`. An editor's built-in terminal (Zed, VS Code) inherits the editor's `PATH`, so restart the editor itself. Otherwise `cargo` (`program not found` from `cargo metadata`) or `fnm` isn't found.
 
 ### Project dependencies only
 
