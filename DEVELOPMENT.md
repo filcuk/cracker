@@ -29,10 +29,21 @@ scripts/setup-linux.sh --skip-system   # user-local parts only
 
 Open a new shell afterwards so the toolchains are on `PATH`.
 
+### Project dependencies only
+
+If the toolchains are already installed (e.g. on a fresh clone, or after `package-lock.json` changes), install just the npm packages:
+
+```bash
+npm ci
+```
+
+If `npm run tauri dev` fails with `'tauri' is not recognized` (Windows) or `tauri: not found` (Linux), `node_modules/` is missing or incomplete; run `npm ci`.
+
 ## Commands
 
 | Command | Purpose |
 |---|---|
+| `npm ci` | Install npm dependencies exactly as locked (`node_modules/`) |
 | `npm run tauri dev` | Run the app with hot reload |
 | `npm run demo [-- file.json]` | Run with dummy accounts instead of real ones (see [Demo mode](#demo-mode)) |
 | `npm run tauri build` | Release build + installers (`src-tauri/target/release/bundle/`) |
