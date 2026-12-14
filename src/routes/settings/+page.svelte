@@ -29,6 +29,7 @@
   import { INTERVALS } from "#lib/options.ts";
   import Segmented, { type SegmentOption } from "#lib/components/Segmented.svelte";
   import ViewPreview from "#lib/components/ViewPreview.svelte";
+  import AnchorPicker from "#lib/components/AnchorPicker.svelte";
   import { playSound, SOUNDS } from "#lib/sound.ts";
 
   const release = latestRelease();
@@ -401,25 +402,16 @@
           },
         ] satisfies SegmentOption<OnTop>[]}
       />
-      <label
-        class="field"
-        title="The point of the widget that stays put when it changes size, e.g. when minimising or collapsing an account. Not on Wayland."
-      >
-        <span>Anchor to</span>
-        <select
-          class="select"
-          value={view.settings.widgetAnchor}
-          onchange={(e) => {
-            const v = e.currentTarget.value as Anchor;
-            save((s) => (s.widgetAnchor = v));
-          }}
-        >
-          {#each ANCHORS as opt (opt.value)}
-            <option value={opt.value}>{opt.label}</option>
-          {/each}
-        </select>
-      </label>
-      <p class="hint">The part of the widget that stays put when it resizes.</p>
+      <span class="group-label">Anchor to</span>
+      <AnchorPicker
+        options={ANCHORS}
+        value={view.settings.widgetAnchor}
+        onselect={(v) => save((s) => (s.widgetAnchor = v))}
+      />
+      <p class="hint">
+        The point of the widget that stays put when it changes size, e.g. when it minimises or an account
+        collapses. Not on Wayland.
+      </p>
       <label class="check">
         <input
           type="checkbox"
@@ -1060,15 +1052,6 @@
     display: flex;
     align-items: center;
     gap: 10px;
-  }
-  /* A setting that doesn't apply right now (e.g. a delay with auto-minimise
-     off): dim it with its hint, like a disabled button. */
-  .field:has(select:disabled),
-  .field:has(select:disabled) + .hint {
-    opacity: 0.5;
-  }
-  select:disabled {
-    cursor: default;
   }
   .error {
     margin: 0;
