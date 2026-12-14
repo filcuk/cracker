@@ -8,6 +8,7 @@ Format: a `## [x.y.z] - YYYY-MM-DD` heading per release, then `- ` bullets in pl
 
 - Settings that fail to save now say which setting was wrong
 - Save errors float at the top of the Settings window
+- New defaults for new installs: keep on top and auto-minimise on, refresh every 2 minutes, usage and session history off (saved settings are kept)
 
 ## [0.1.0] - 2026-12-09
 

@@ -20,7 +20,7 @@ use crate::sessions::{self, SessionCounts};
 use crate::usage::{self, FetchError, Usage};
 
 pub const EVENT: &str = "usage-updated";
-const DEFAULT_INTERVAL: Duration = Duration::from_secs(60);
+const DEFAULT_INTERVAL: Duration = Duration::from_secs(120);
 /// Background tick: session counts are local files, so they refresh much
 /// faster than usage; the same tick catches polls that came due during sleep.
 const TICK: Duration = Duration::from_secs(5);

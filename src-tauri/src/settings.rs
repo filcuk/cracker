@@ -71,15 +71,16 @@ impl Default for Settings {
             manual_dirs: Vec::new(),
             labels: HashMap::new(),
             hidden: Vec::new(),
-            poll_interval_secs: 60,
-            always_on_top: false,
+            poll_interval_secs: 120,
+            always_on_top: true,
             mini_mode: false,
-            auto_mode: AutoMode::Off,
+            auto_mode: AutoMode::Mini,
             auto_mini_delay_secs: 10,
             collapse_idle_delay_secs: 0,
             history_retention_days: 90,
-            track_usage: true,
-            track_sessions: true,
+            // Local history is opt-in.
+            track_usage: false,
+            track_sessions: false,
             transparent: true,
             check_for_updates: true,
             widget_anchor: Anchor::TopLeft,
@@ -387,19 +388,20 @@ mod tests {
     fn partial_file_fills_defaults() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(FILE);
-        std::fs::write(&path, r#"{"alwaysOnTop": true, "unknown": 1}"#).unwrap();
+        std::fs::write(&path, r#"{"alwaysOnTop": false, "unknown": 1}"#).unwrap();
         let s = read(&path);
-        assert!(s.always_on_top);
-        assert_eq!(s.poll_interval_secs, 60);
+        assert!(!s.always_on_top, "saved value wins over the default");
+        assert_eq!(s.poll_interval_secs, 120);
         assert!(s.transparent, "transparency is on by default");
         assert_eq!(s.auto_mini_delay_secs, 10);
         assert_eq!(s.history_retention_days, 90);
         assert_eq!(s.collapse_idle_delay_secs, 0);
-        assert_eq!(s.auto_mode, AutoMode::Off);
+        assert_eq!(s.auto_mode, AutoMode::Mini);
         assert!(
-            s.track_usage && s.track_sessions,
-            "tracking is on by default"
+            !s.track_usage && !s.track_sessions,
+            "tracking is off by default"
         );
+        assert!(Settings::default().always_on_top);
     }
 
     #[test]

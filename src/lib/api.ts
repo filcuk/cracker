@@ -128,9 +128,9 @@ export interface Settings {
   collapseIdleDelaySecs: number;
   /** Days of usage history to keep; 0 = forever. */
   historyRetentionDays: number;
-  /** Record usage figures, fetch results and plan changes (default on). */
+  /** Record usage figures, fetch results and plan changes (default off). */
   trackUsage: boolean;
-  /** Record transcript token use and session activity (default on). */
+  /** Record transcript token use and session activity (default off). */
   trackSessions: boolean;
   /** Translucent widget background (default on). */
   transparent: boolean;
