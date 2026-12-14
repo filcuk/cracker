@@ -67,6 +67,9 @@ export const setMiniMode = (on: boolean) => invoke<void>("set_mini_mode", { on }
 export type AutoMode = "off" | "collapse" | "mini";
 export const setAutoMode = (mode: AutoMode) => invoke<void>("set_auto_mode", { mode });
 
+/** Auto-refresh every `secs`, or `null` to turn it off (*Refresh now* only). */
+export const setPollInterval = (secs: number | null) => invoke<void>("set_poll_interval", { secs });
+
 /** Auto-minimise countdown: total `ms`, how far it got, and whether it's
  *  paused (pointer over the widget). */
 export interface AutoMiniPending {
@@ -115,6 +118,8 @@ export interface Settings {
   labels: Record<string, string>;
   hidden: string[];
   pollIntervalSecs: number;
+  /** Fetch every pollIntervalSecs; off: only on *Refresh now* (default on). */
+  autoRefresh: boolean;
   alwaysOnTop: boolean;
   /** Compact one-line widget showing session rings only. */
   miniMode: boolean;

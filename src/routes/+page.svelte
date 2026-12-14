@@ -29,6 +29,7 @@
     type AutoMiniPending,
     type AutoMode,
     setMiniMode,
+    setPollInterval,
     type Settings,
     type Snapshot,
   } from "#lib/api.ts";
@@ -43,6 +44,7 @@
   import SettingsIcon from "@lucide/svelte/icons/settings";
   import X from "@lucide/svelte/icons/x";
   import HoverMenu from "#lib/components/HoverMenu.svelte";
+  import { INTERVALS } from "#lib/options.ts";
   import { formatCountdown, time } from "#lib/format.ts";
   import CountdownRing from "#lib/components/CountdownRing.svelte";
   import AccountCard from "#lib/components/AccountCard.svelte";
@@ -61,6 +63,8 @@
   let switchTimer: ReturnType<typeof setTimeout> | undefined;
   let transparent = $state(true);
   let autoMode = $state<AutoMode>("off");
+  let autoRefresh = $state(true);
+  let pollIntervalSecs = $state(0);
   /** Collapse idle accounts this long after they stop working. */
   let collapseDelaySecs = $state(0);
   let version = $state("");
@@ -89,16 +93,22 @@
         ? "Refresh now (the last fetch was rate limited)"
         : "Refresh now",
   );
-  // Next automatic refresh, appended to the tooltip. Computed when the pointer
-  // enters ↻, which is just before the native tooltip reads `title`.
+  // The refresh menu's note: a problem with the last fetch, then the next
+  // automatic refresh. Timed from when the pointer enters ↻ (menu opening).
   let refreshHoverAt = $state(Date.now());
-  const refreshTip = $derived.by(() => {
-    if (!nextAt) return refreshTitle;
-    const left = Date.parse(nextAt) - refreshHoverAt;
-    const when = time(new Date(nextAt));
-    return left > 0
-      ? `${refreshTitle}\nNext refresh in ${formatCountdown(left)} (${when})`
-      : `${refreshTitle}\nNext refresh due now`;
+  const refreshNote = $derived.by(() => {
+    const lines: string[] = [];
+    if (fetchTone === "crit") lines.push("Last refresh failed");
+    if (fetchTone === "warn") lines.push("Last refresh rate limited");
+    if (!autoRefresh) {
+      lines.push("Off: click to refresh");
+    } else if (nextAt) {
+      const left = Date.parse(nextAt) - refreshHoverAt;
+      lines.push(
+        left > 0 ? `Next in ${formatCountdown(left)} (${time(new Date(nextAt))})` : "Next due now",
+      );
+    }
+    return lines.join("\n");
   });
   const fetchRing = $derived.by(() => {
     if (!nextFrom || !nextAt) return null;
@@ -154,6 +164,8 @@
 
   function applySettings(s: Settings) {
     transparent = s.transparent;
+    autoRefresh = s.autoRefresh;
+    pollIntervalSecs = s.pollIntervalSecs;
     autoMode = s.autoMode;
     collapseDelaySecs = s.collapseIdleDelaySecs;
   }
@@ -402,18 +414,37 @@
             </button>
           {/snippet}
         </HoverMenu>
-        <button
-          class="icon tone {fetchTone ?? ''}"
-          title={refreshTip}
-          aria-label={refreshTitle}
-          onmouseenter={() => (refreshHoverAt = Date.now())}
-          onclick={refresh}
+        <!-- Click: refresh now. Hover: the auto-refresh interval, or off. -->
+        <HoverMenu
+          heading="Auto-refresh"
+          subheading={refreshNote}
+          onroom={(px) => (menuRoom = px)}
+          items={[
+            { label: "Off", active: !autoRefresh, onclick: () => setPollInterval(null) },
+            ...INTERVALS.map((o) => ({
+              label: o.label,
+              active: autoRefresh && pollIntervalSecs === o.secs,
+              onclick: () => setPollInterval(o.secs),
+            })),
+          ]}
         >
-          <span class="glyph" class:spin={refreshing}><RefreshCw size={14} /></span>
-          {#if fetchRing && !refreshing}
-            {#key fetchRing.key}<CountdownRing durationMs={fetchRing.durationMs} elapsedMs={fetchRing.elapsedMs} />{/key}
-          {/if}
-        </button>
+          {#snippet trigger()}
+            <button
+              class="icon tone {fetchTone ?? ''}"
+              aria-label={refreshTitle}
+              onpointerenter={() => (refreshHoverAt = Date.now())}
+              onclick={refresh}
+            >
+              <span class="glyph" class:spin={refreshing}><RefreshCw size={14} /></span>
+              {#if fetchRing && !refreshing}
+                {#key fetchRing.key}<CountdownRing
+                    durationMs={fetchRing.durationMs}
+                    elapsedMs={fetchRing.elapsedMs}
+                  />{/key}
+              {/if}
+            </button>
+          {/snippet}
+        </HoverMenu>
         <button
           class="icon"
           title={update ? `Settings · Cracker v${update.version} is available` : "Settings"}

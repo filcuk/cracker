@@ -95,6 +95,8 @@ pub struct FetchWindow {
 #[derive(Debug, Clone, PartialEq)]
 pub struct PollConfig {
     pub interval: Duration,
+    /// Fetch automatically; off: only when forced or never fetched.
+    pub auto: bool,
     pub accounts: AccountOptions,
 }
 
@@ -102,6 +104,7 @@ impl Default for PollConfig {
     fn default() -> Self {
         Self {
             interval: DEFAULT_INTERVAL,
+            auto: true,
             accounts: AccountOptions::default(),
         }
     }
@@ -274,6 +277,18 @@ fn next_fetch<'a>(
         .min_by_key(|w| w.at)
 }
 
+/// Whether an account is due for an automatic fetch. With auto-refresh off,
+/// only one never fetched or checked is (so it shows something at all).
+fn fetch_due(backoff: &Backoff, config: &PollConfig, now: DateTime<Utc>) -> bool {
+    if !config.auto {
+        return backoff.fetched_at.is_none() && backoff.checked_at.is_none();
+    }
+    // Slack: the poll timer can fire a moment before the due time.
+    backoff
+        .due(config.interval)
+        .is_none_or(|at| at <= now + RETRY_SLACK)
+}
+
 /// Timer length until `due` (at least `MIN_WAIT`, so an overdue time can't spin).
 fn wait_until(due: DateTime<Utc>, now: DateTime<Utc>) -> Duration {
     (due - now).to_std().unwrap_or_default().max(MIN_WAIT)
@@ -322,7 +337,10 @@ pub async fn run(poller: Arc<Poller>, app: AppHandle) {
                 *shared = Snapshot {
                     accounts,
                     polled_at: Some(Utc::now()),
-                    next_fetch: next_fetch(backoffs.values(), config.interval),
+                    next_fetch: config
+                        .auto
+                        .then(|| next_fetch(backoffs.values(), config.interval))
+                        .flatten(),
                 };
                 // Counted now, not before the fetches: the tick may have
                 // published newer counts meanwhile.
@@ -351,11 +369,17 @@ pub async fn run(poller: Arc<Poller>, app: AppHandle) {
         }
         crate::tray::refresh(&app);
         let now = Utc::now();
-        let due = next_due(backoffs.values(), config.interval, now);
-        *poller.next_due.lock().unwrap() = Some(due);
-        tokio::select! {
-            _ = tokio::time::sleep(wait_until(due, now)) => {}
-            _ = poller.wake.notified() => {}
+        // Auto-refresh off: wait for *Refresh now* or a settings change.
+        let due = config
+            .auto
+            .then(|| next_due(backoffs.values(), config.interval, now));
+        *poller.next_due.lock().unwrap() = due;
+        match due {
+            Some(due) => tokio::select! {
+                _ = tokio::time::sleep(wait_until(due, now)) => {}
+                _ = poller.wake.notified() => {}
+            },
+            None => poller.wake.notified().await,
         }
         // Either way: a refresh asked for as the timer fired still counts.
         forced = poller.manual.swap(false, Ordering::Relaxed);
@@ -614,18 +638,7 @@ async fn poll_once(
             id: account.id.clone(),
             ..AccountPass::default()
         };
-        out.push(
-            poll_account(
-                account,
-                prev,
-                backoff,
-                client,
-                config.interval,
-                forced,
-                &mut pass,
-            )
-            .await,
-        );
+        out.push(poll_account(account, prev, backoff, client, config, forced, &mut pass).await);
         passes.push(pass);
     }
     backoffs.retain(|id, _| accounts.iter().any(|a| &a.id == id));
@@ -637,10 +650,11 @@ async fn poll_account(
     prev: Option<AccountUsage>,
     backoff: &mut Backoff,
     client: &reqwest::Client,
-    interval: Duration,
+    config: &PollConfig,
     forced: bool,
     pass: &mut AccountPass,
 ) -> AccountUsage {
+    let interval = config.interval;
     let mut entry = prev.unwrap_or_else(|| AccountUsage {
         id: account.id.clone(),
         label: String::new(),
@@ -667,12 +681,7 @@ async fn poll_account(
 
     let now = Utc::now();
     backoff.clamp_to(now);
-    // Slack: the poll timer can fire a moment before the due time.
-    if !forced
-        && backoff
-            .due(interval)
-            .is_some_and(|at| now + RETRY_SLACK < at)
-    {
+    if !forced && !fetch_due(backoff, config, now) {
         return entry;
     }
 
@@ -921,6 +930,43 @@ mod tests {
             ..Backoff::default()
         };
         assert_eq!(next_due(&[limited], MIN, now), now + secs(60));
+    }
+
+    #[test]
+    fn fetch_due_follows_auto_refresh() {
+        let now = Utc::now();
+        let secs = TimeDelta::seconds;
+        let auto = PollConfig {
+            interval: MIN,
+            ..PollConfig::default()
+        };
+        let manual = PollConfig {
+            auto: false,
+            ..auto.clone()
+        };
+        let fetched = |ago: i64| Backoff {
+            fetched_at: Some(now - secs(ago)),
+            ..Backoff::default()
+        };
+        // Auto: due an interval after the last fetch (with slack), or never fetched.
+        assert!(fetch_due(&fetched(60), &auto, now));
+        assert!(!fetch_due(&fetched(10), &auto, now));
+        assert!(fetch_due(&Backoff::default(), &auto, now));
+        // Manual: only never fetched or checked, however long ago the last fetch.
+        assert!(!fetch_due(&fetched(3600), &manual, now));
+        assert!(fetch_due(&Backoff::default(), &manual, now));
+        let checked = Backoff {
+            checked_at: Some(now - secs(3600)),
+            ..Backoff::default()
+        };
+        assert!(!fetch_due(&checked, &manual, now));
+        let failed = Backoff {
+            failures: 1,
+            retry_at: Some(now - secs(1)),
+            ..fetched(30)
+        };
+        assert!(fetch_due(&failed, &auto, now));
+        assert!(!fetch_due(&failed, &manual, now), "no retries when manual");
     }
 
     #[test]

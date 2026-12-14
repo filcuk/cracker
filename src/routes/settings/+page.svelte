@@ -26,18 +26,11 @@
     type SettingsView,
   } from "#lib/api.ts";
   import { latestRelease } from "#lib/changelog.ts";
+  import { INTERVALS } from "#lib/options.ts";
   import { playSound, SOUNDS } from "#lib/sound.ts";
 
   const release = latestRelease();
 
-  const INTERVALS = [
-    { secs: 30, label: "30 seconds" },
-    { secs: 60, label: "1 minute" },
-    { secs: 120, label: "2 minutes" },
-    { secs: 300, label: "5 minutes" },
-    { secs: 600, label: "10 minutes" },
-    { secs: 1800, label: "30 minutes" },
-  ];
 
   const ANCHORS: { value: Anchor; label: string }[] = [
     { value: "top-left", label: "Top left" },
@@ -265,7 +258,10 @@
         <input
           type="checkbox"
           checked={view.settings.miniMode}
-          onchange={(e) => save((s) => (s.miniMode = e.currentTarget.checked))}
+          onchange={(e) => {
+            const v = e.currentTarget.checked;
+            save((s) => (s.miniMode = v));
+          }}
         />
         Mini mode
       </label>
@@ -334,7 +330,10 @@
         <input
           type="checkbox"
           checked={view.settings.alwaysOnTop}
-          onchange={(e) => save((s) => (s.alwaysOnTop = e.currentTarget.checked))}
+          onchange={(e) => {
+            const v = e.currentTarget.checked;
+            save((s) => (s.alwaysOnTop = v));
+          }}
         />
         Keep on top of other windows
       </label>
@@ -361,7 +360,10 @@
         <input
           type="checkbox"
           checked={view.settings.transparent}
-          onchange={(e) => save((s) => (s.transparent = e.currentTarget.checked))}
+          onchange={(e) => {
+            const v = e.currentTarget.checked;
+            save((s) => (s.transparent = v));
+          }}
         />
         Transparent background
       </label>
@@ -435,7 +437,10 @@
           type="text"
           placeholder="https://ntfy.sh"
           value={view.settings.notifications.ntfy.server}
-          onchange={(e) => saveNotify((n) => (n.ntfy.server = e.currentTarget.value))}
+          onchange={(e) => {
+            const v = e.currentTarget.value;
+            saveNotify((n) => (n.ntfy.server = v));
+          }}
         />
       </label>
       <label class="field kv">
@@ -444,7 +449,10 @@
           type="text"
           placeholder="Not set (off)"
           value={view.settings.notifications.ntfy.topic}
-          onchange={(e) => saveNotify((n) => (n.ntfy.topic = e.currentTarget.value))}
+          onchange={(e) => {
+            const v = e.currentTarget.value;
+            saveNotify((n) => (n.ntfy.topic = v));
+          }}
         />
       </label>
       <label class="field kv">
@@ -453,7 +461,10 @@
           type="password"
           placeholder="Optional"
           value={view.settings.notifications.ntfy.token ?? ""}
-          onchange={(e) => saveNotify((n) => (n.ntfy.token = e.currentTarget.value || null))}
+          onchange={(e) => {
+            const v = e.currentTarget.value || null;
+            saveNotify((n) => (n.ntfy.token = v));
+          }}
         />
       </label>
       {@render test("ntfy", !view.settings.notifications.ntfy.topic)}
@@ -465,7 +476,10 @@
           type="text"
           placeholder="http://host:8000/notify/<key>"
           value={view.settings.notifications.apprise.url}
-          onchange={(e) => saveNotify((n) => (n.apprise.url = e.currentTarget.value))}
+          onchange={(e) => {
+            const v = e.currentTarget.value;
+            saveNotify((n) => (n.apprise.url = v));
+          }}
         />
       </label>
       <label class="field kv">
@@ -474,7 +488,10 @@
           type="text"
           placeholder="Optional, for stateless /notify"
           value={view.settings.notifications.apprise.urls}
-          onchange={(e) => saveNotify((n) => (n.apprise.urls = e.currentTarget.value))}
+          onchange={(e) => {
+            const v = e.currentTarget.value;
+            saveNotify((n) => (n.apprise.urls = v));
+          }}
         />
       </label>
       {@render test("apprise", !view.settings.notifications.apprise.url)}
@@ -565,7 +582,10 @@
                     type="checkbox"
                     aria-label="{ev.label} via {ch.label}"
                     checked={view.settings.notifications[ev.key][ch.key]}
-                    onchange={(e) => saveNotify((n) => (n[ev.key][ch.key] = e.currentTarget.checked))}
+                    onchange={(e) => {
+            const v = e.currentTarget.checked;
+            saveNotify((n) => (n[ev.key][ch.key] = v));
+          }}
                   />
                 </td>
               {/each}
@@ -583,16 +603,24 @@
       <h2>General</h2>
       <label class="field">
         <span>Refresh every</span>
+        <!-- "off" keeps the interval, for turning auto-refresh back on. -->
         <select
           class="select"
-          value={view.settings.pollIntervalSecs}
-          onchange={(e) => save((s) => (s.pollIntervalSecs = Number(e.currentTarget.value)))}
+          value={view.settings.autoRefresh ? String(view.settings.pollIntervalSecs) : "off"}
+          onchange={(e) => {
+            const v = e.currentTarget.value;
+            save((s) => {
+              s.autoRefresh = v !== "off";
+              if (v !== "off") s.pollIntervalSecs = Number(v);
+            });
+          }}
         >
+          <option value="off">Off (Refresh now only)</option>
           {#each INTERVALS as opt (opt.secs)}
-            <option value={opt.secs}>{opt.label}</option>
+            <option value={String(opt.secs)}>{opt.label}</option>
           {/each}
           {#if !INTERVALS.some((o) => o.secs === view?.settings.pollIntervalSecs)}
-            <option value={view.settings.pollIntervalSecs}>{view.settings.pollIntervalSecs} seconds</option>
+            <option value={String(view.settings.pollIntervalSecs)}>{view.settings.pollIntervalSecs} seconds</option>
           {/if}
         </select>
       </label>
@@ -608,7 +636,10 @@
         <input
           type="checkbox"
           checked={view.settings.checkForUpdates}
-          onchange={(e) => save((s) => (s.checkForUpdates = e.currentTarget.checked))}
+          onchange={(e) => {
+            const v = e.currentTarget.checked;
+            save((s) => (s.checkForUpdates = v));
+          }}
         />
         Check for updates
       </label>
@@ -640,7 +671,10 @@
         <input
           type="checkbox"
           checked={view.settings.trackUsage}
-          onchange={(e) => save((s) => (s.trackUsage = e.currentTarget.checked))}
+          onchange={(e) => {
+            const v = e.currentTarget.checked;
+            save((s) => (s.trackUsage = v));
+          }}
         />
         Track usage
       </label>
@@ -649,7 +683,10 @@
         <input
           type="checkbox"
           checked={view.settings.trackSessions}
-          onchange={(e) => save((s) => (s.trackSessions = e.currentTarget.checked))}
+          onchange={(e) => {
+            const v = e.currentTarget.checked;
+            save((s) => (s.trackSessions = v));
+          }}
         />
         Track sessions
       </label>

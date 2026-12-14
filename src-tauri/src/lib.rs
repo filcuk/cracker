@@ -74,6 +74,19 @@ fn set_hovered(app: AppHandle, on: bool) {
     widget::set_hovered(&app, on);
 }
 
+/// Auto-refresh every `secs` (clamped to the allowed range), or off (`None`):
+/// the widget's refresh menu.
+#[tauri::command]
+fn set_poll_interval(app: AppHandle, secs: Option<u64>) {
+    settings::update(&app, |s| match secs {
+        Some(secs) => {
+            s.auto_refresh = true;
+            s.poll_interval_secs = secs;
+        }
+        None => s.auto_refresh = false,
+    });
+}
+
 #[tauri::command]
 fn set_auto_mode(app: AppHandle, mode: settings::AutoMode) {
     widget::set_auto_mode(&app, mode);
@@ -145,6 +158,7 @@ pub fn run() {
             get_mini_mode,
             set_mini_mode,
             set_auto_mode,
+            set_poll_interval,
             set_hovered,
             fit_widget,
             updates::get_update,

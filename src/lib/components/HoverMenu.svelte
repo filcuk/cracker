@@ -15,13 +15,13 @@
   // (after a short delay, so passing over doesn't flash it) or keyboard
   // focus. No native `title` on the trigger or items: native tooltips open
   // below the pointer, over the menu, and can't be moved.
-  import type { Snippet } from "svelte";
+  import { tick, type Snippet } from "svelte";
 
   interface Props {
     /** The header button; it keeps its own click action. */
     trigger: Snippet;
     heading: string;
-    /** Optional muted line under the heading (e.g. the next refresh). */
+    /** Optional muted note under the heading (e.g. the next refresh); `\n` breaks lines. */
     subheading?: string;
     items: HoverMenuItem[];
     /** The window needs to reach `bottom` px (from the top of the window) to
@@ -35,9 +35,20 @@
   const id = $props.id();
   let wrapper: HTMLElement;
   let drop: HTMLElement;
+  /** Px the menu is moved left from centred under the button, so it stays
+   *  inside the window (buttons near the right edge). */
+  let shift = $state(0);
+  /** Gap kept to the window edges. */
+  const EDGE = 4;
 
-  function open() {
-    onroom?.(Math.ceil(drop.getBoundingClientRect().bottom + window.scrollY));
+  async function open() {
+    await tick(); // the note may have just changed (e.g. the next refresh time)
+    const r = drop.getBoundingClientRect();
+    const left = r.left + shift;
+    const right = r.right + shift;
+    const over = right - (document.documentElement.clientWidth - EDGE);
+    shift = Math.max(0, Math.min(over, left - EDGE));
+    onroom?.(Math.ceil(r.bottom + window.scrollY));
   }
 
   // Removed while open (e.g. its click switched to mini mode): give the room back.
@@ -60,7 +71,7 @@
   onfocusout={() => queueMicrotask(close)}
 >
   {@render trigger()}
-  <div class="drop" bind:this={drop}>
+  <div class="drop" bind:this={drop} style:translate={shift ? `${-shift}px 0` : null}>
     <div class="pill" role="group" aria-labelledby="{id}-heading">
       <span class="heading" id="{id}-heading">{heading}</span>
       {#if subheading}<span class="sub">{subheading}</span>{/if}
@@ -133,7 +144,7 @@
     margin-top: -2px;
     padding: 0 8px 2px;
     font-size: 11px;
-    white-space: nowrap;
+    white-space: pre;
     color: var(--muted);
   }
   .item {

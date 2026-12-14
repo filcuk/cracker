@@ -33,6 +33,10 @@ pub struct Settings {
     /// Hidden account ids.
     pub hidden: Vec<String>,
     pub poll_interval_secs: u64,
+    /// Fetch every `poll_interval_secs`; off: only on *Refresh now* (and
+    /// once for an account never fetched). The interval is kept for turning
+    /// it back on.
+    pub auto_refresh: bool,
     pub always_on_top: bool,
     /// Compact one-line widget showing session rings only.
     pub mini_mode: bool,
@@ -72,6 +76,7 @@ impl Default for Settings {
             labels: HashMap::new(),
             hidden: Vec::new(),
             poll_interval_secs: 120,
+            auto_refresh: true,
             always_on_top: true,
             mini_mode: false,
             auto_mode: AutoMode::Mini,
@@ -188,6 +193,7 @@ impl Settings {
     pub fn poll_config(&self) -> PollConfig {
         PollConfig {
             interval: Duration::from_secs(self.poll_interval_secs),
+            auto: self.auto_refresh,
             accounts: AccountOptions {
                 manual_dirs: self.manual_dirs.clone(),
                 labels: self.labels.clone(),
@@ -413,6 +419,7 @@ mod tests {
             labels: HashMap::from([("/a".into(), "Work".into())]),
             hidden: vec!["/b".into()],
             poll_interval_secs: 120,
+            auto_refresh: false,
             always_on_top: true,
             mini_mode: true,
             auto_mode: AutoMode::Collapse,
@@ -440,6 +447,7 @@ mod tests {
             labels: HashMap::from([("/a".into(), "  Work ".into()), ("/b".into(), "  ".into())]),
             hidden: vec!["/x".into(), "/x".into()],
             poll_interval_secs: 1,
+            auto_refresh: true,
             always_on_top: false,
             mini_mode: false,
             auto_mode: AutoMode::Off,
