@@ -137,7 +137,7 @@ export interface Settings {
   trackUsage: boolean;
   /** Record transcript token use and session activity (default off). */
   trackSessions: boolean;
-  /** Translucent widget background (default on). */
+  /** Translucent widget background (default off). */
   transparent: boolean;
   /** Look for a newer release on GitHub daily (default on). */
   checkForUpdates: boolean;

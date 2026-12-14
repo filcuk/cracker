@@ -61,7 +61,7 @@
   /** The view is faded out mid-switch (see `showMode`). */
   let switching = $state(false);
   let switchTimer: ReturnType<typeof setTimeout> | undefined;
-  let transparent = $state(true);
+  let transparent = $state(false);
   let autoMode = $state<AutoMode>("off");
   let autoRefresh = $state(true);
   let pollIntervalSecs = $state(0);

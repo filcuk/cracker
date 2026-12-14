@@ -8,7 +8,7 @@ Format: a `## [x.y.z] - YYYY-MM-DD` heading per release, then `- ` bullets in pl
 
 - Settings that fail to save now say which setting was wrong
 - Save errors float at the top of the Settings window
-- New defaults for new installs: keep on top and auto-minimise on, refresh every 2 minutes, usage and session history off (saved settings are kept)
+- New defaults for new installs: keep on top and auto-minimise on, refresh every 2 minutes, solid background, usage and session history off (saved settings are kept)
 - Auto-minimise moved from the wand button to a hover menu on the minimise button
 - Hover the refresh button to change the refresh interval or turn auto-refresh off
 - Fixed Settings checkboxes, text fields and the refresh interval not saving ("invalid args" on Windows)

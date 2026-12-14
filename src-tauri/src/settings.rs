@@ -86,7 +86,7 @@ impl Default for Settings {
             // Local history is opt-in.
             track_usage: false,
             track_sessions: false,
-            transparent: true,
+            transparent: false,
             check_for_updates: true,
             widget_anchor: Anchor::TopLeft,
             notifications: NotifySettings::default(),
@@ -398,7 +398,7 @@ mod tests {
         let s = read(&path);
         assert!(!s.always_on_top, "saved value wins over the default");
         assert_eq!(s.poll_interval_secs, 120);
-        assert!(s.transparent, "transparency is on by default");
+        assert!(!s.transparent, "transparency is off by default");
         assert_eq!(s.auto_mini_delay_secs, 10);
         assert_eq!(s.history_retention_days, 90);
         assert_eq!(s.collapse_idle_delay_secs, 0);
@@ -573,9 +573,9 @@ mod tests {
         let mut base = base;
         base["historyRetentionDays"] = serde_json::json!("x");
         let mut edited = base.clone();
-        edited["transparent"] = serde_json::json!(false);
+        edited["transparent"] = serde_json::json!(true);
         let merged = merge_edits(&current, &base, &edited).unwrap();
-        assert!(!merged.transparent);
+        assert!(merged.transparent);
         assert_eq!(merged.history_retention_days, 90);
         assert!(merge_edits(&current, &serde_json::json!(1), &edited).is_err());
     }
