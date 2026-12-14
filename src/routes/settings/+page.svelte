@@ -87,14 +87,13 @@
   let update = $state<Update | null>(null);
 
   // One page per section, picked from the tabs at the top.
-  type Page = "widget" | "accounts" | "notifications" | "general" | "history" | "about";
+  type Page = "widget" | "accounts" | "notifications" | "general" | "history";
   const PAGES: { id: Page; label: string }[] = [
     { id: "widget", label: "Widget" },
     { id: "accounts", label: "Accounts" },
     { id: "notifications", label: "Alerts" },
     { id: "general", label: "General" },
     { id: "history", label: "History" },
-    { id: "about", label: "About" },
   ];
   let page = $state<Page>("widget");
 
@@ -314,7 +313,7 @@
       }}
     >
       {p.label}
-      {#if p.id === "about" && update}<span class="dot" aria-label="(update available)"></span>{/if}
+      {#if p.id === "general" && update}<span class="dot" aria-label="(update available)"></span>{/if}
     </button>
   {/each}
 </div>
@@ -689,6 +688,43 @@
         Start at login
       </label>
     </section>
+    <section>
+      {#if update}
+        <p class="update banner" role="status">
+          Cracker v{update.version} is available.
+          <button class="link" onclick={() => openReleasePage().catch((e) => (error = String(e)))}
+            >View release</button
+          >
+        </p>
+      {/if}
+      <label class="check">
+        <input
+          type="checkbox"
+          checked={view.settings.checkForUpdates}
+          onchange={(e) => {
+            const v = e.currentTarget.checked;
+            save((s) => (s.checkForUpdates = v));
+          }}
+        />
+        Check for updates
+      </label>
+      <p class="hint">
+        Once a day, asks GitHub for the latest release. Nothing is downloaded.
+        <button class="text-link" onclick={() => openReleasePage().catch((e) => (error = String(e)))}
+          >See releases</button
+        >
+      </p>
+    </section>
+    {#if release}
+      <section class="changelog">
+        <h2>
+          What's new in v{release.version}{#if release.date}<span class="date">{release.date}</span>{/if}
+        </h2>
+        <ul>
+          {#each release.notes as note, i (i)}<li>{note}</li>{/each}
+        </ul>
+      </section>
+    {/if}
     {/if}
 
     {#if page === "history"}
@@ -732,46 +768,6 @@
       </label>
       <p class="hint">Token use from Claude Code transcripts and session activity.</p>
     </section>
-    {/if}
-
-    {#if page === "about"}
-    <section>
-      {#if update}
-        <p class="update banner" role="status">
-          Cracker v{update.version} is available.
-          <button class="link" onclick={() => openReleasePage().catch((e) => (error = String(e)))}
-            >View release</button
-          >
-        </p>
-      {/if}
-      <label class="check">
-        <input
-          type="checkbox"
-          checked={view.settings.checkForUpdates}
-          onchange={(e) => {
-            const v = e.currentTarget.checked;
-            save((s) => (s.checkForUpdates = v));
-          }}
-        />
-        Check for updates
-      </label>
-      <p class="hint">
-        Once a day, asks GitHub for the latest release. Nothing is downloaded.
-        <button class="text-link" onclick={() => openReleasePage().catch((e) => (error = String(e)))}
-          >See releases</button
-        >
-      </p>
-    </section>
-    {#if release}
-      <section class="changelog">
-        <h2>
-          What's new in v{release.version}{#if release.date}<span class="date">{release.date}</span>{/if}
-        </h2>
-        <ul>
-          {#each release.notes as note, i (i)}<li>{note}</li>{/each}
-        </ul>
-      </section>
-    {/if}
     {/if}
   {:else}
     <p class="hint">Loading…</p>
@@ -822,7 +818,7 @@
     outline: 2px solid var(--ok);
     outline-offset: -2px;
   }
-  /* Update available, on the About tab. */
+  /* Update available, on the General tab. */
   .dot {
     position: absolute;
     top: 5px;
