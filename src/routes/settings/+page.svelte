@@ -82,6 +82,19 @@
 
   let update = $state<Update | null>(null);
 
+  // One page per section, picked from the tabs at the top.
+  type Page = "widget" | "accounts" | "notifications" | "general" | "history" | "about";
+  const PAGES: { id: Page; label: string }[] = [
+    { id: "widget", label: "Widget" },
+    { id: "accounts", label: "Accounts" },
+    { id: "notifications", label: "Alerts" },
+    { id: "general", label: "General" },
+    { id: "history", label: "History" },
+    { id: "about", label: "About" },
+  ];
+  let page = $state<Page>("widget");
+  let pageEl: HTMLElement;
+
   /** Transition length, or 0 for reduced motion. */
   function motion(ms: number) {
     return matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : ms;
@@ -233,15 +246,26 @@
   </div>
 {/snippet}
 
-<main>
-  {#if update}
-    <p class="update banner" role="status">
-      Cracker v{update.version} is available.
-      <button class="link" onclick={() => openReleasePage().catch((e) => (error = String(e)))}
-        >View release</button
-      >
-    </p>
-  {/if}
+<div class="tabs" role="tablist" aria-label="Settings pages">
+  {#each PAGES as p (p.id)}
+    <button
+      role="tab"
+      id="tab-{p.id}"
+      aria-selected={page === p.id}
+      aria-controls="page"
+      class:selected={page === p.id}
+      onclick={() => {
+        page = p.id;
+        pageEl.scrollTop = 0;
+      }}
+    >
+      {p.label}
+      {#if p.id === "about" && update}<span class="dot" aria-label="(update available)"></span>{/if}
+    </button>
+  {/each}
+</div>
+
+<div class="page" id="page" bind:this={pageEl} role="tabpanel" aria-labelledby="tab-{page}">
   {#if error}
     <!-- Fixed to the window's top edge, so it's seen however far down the change was made. -->
     <div class="toast" role="alert" transition:fly={{ y: -12, duration: motion(160) }}>
@@ -252,8 +276,8 @@
     </div>
   {/if}
   {#if view}
+    {#if page === "widget"}
     <section>
-      <h2>Widget</h2>
       <label class="check">
         <input
           type="checkbox"
@@ -368,9 +392,10 @@
         Transparent background
       </label>
     </section>
+    {/if}
 
+    {#if page === "accounts"}
     <section>
-      <h2>Accounts</h2>
       <p class="hint">
         Each account is a Claude config folder. <code>~/.claude</code> and <code>~/.claude-*</code> are found
         automatically; use <code>CLAUDE_CONFIG_DIR=…&nbsp;claude</code> to log in another account.
@@ -422,9 +447,10 @@
       </form>
       {#if addError}<p class="error">{addError}</p>{/if}
     </section>
+    {/if}
 
+    {#if page === "notifications"}
     <section>
-      <h2>Notifications</h2>
       <p class="hint">
         Alerts include the account label (by default its email address). ntfy.sh topics are public: pick a
         hard-to-guess topic or use a token.
@@ -598,9 +624,10 @@
         resets, if it reached the threshold.
       </p>
     </section>
+    {/if}
 
+    {#if page === "general"}
     <section>
-      <h2>General</h2>
       <label class="field">
         <span>Refresh every</span>
         <!-- "off" keeps the interval, for turning auto-refresh back on. -->
@@ -632,27 +659,11 @@
         />
         Start at login
       </label>
-      <label class="check">
-        <input
-          type="checkbox"
-          checked={view.settings.checkForUpdates}
-          onchange={(e) => {
-            const v = e.currentTarget.checked;
-            save((s) => (s.checkForUpdates = v));
-          }}
-        />
-        Check for updates
-      </label>
-      <p class="hint">
-        Once a day, asks GitHub for the latest release. Nothing is downloaded.
-        <button class="text-link" onclick={() => openReleasePage().catch((e) => (error = String(e)))}
-          >See releases</button
-        >
-      </p>
     </section>
+    {/if}
 
+    {#if page === "history"}
     <section>
-      <h2>History</h2>
       <label class="field">
         <span>Keep usage history for</span>
         <input
@@ -692,36 +703,113 @@
       </label>
       <p class="hint">Token use from Claude Code transcripts and session activity.</p>
     </section>
+    {/if}
 
+    {#if page === "about"}
+    <section>
+      {#if update}
+        <p class="update banner" role="status">
+          Cracker v{update.version} is available.
+          <button class="link" onclick={() => openReleasePage().catch((e) => (error = String(e)))}
+            >View release</button
+          >
+        </p>
+      {/if}
+      <label class="check">
+        <input
+          type="checkbox"
+          checked={view.settings.checkForUpdates}
+          onchange={(e) => {
+            const v = e.currentTarget.checked;
+            save((s) => (s.checkForUpdates = v));
+          }}
+        />
+        Check for updates
+      </label>
+      <p class="hint">
+        Once a day, asks GitHub for the latest release. Nothing is downloaded.
+        <button class="text-link" onclick={() => openReleasePage().catch((e) => (error = String(e)))}
+          >See releases</button
+        >
+      </p>
+    </section>
+    {#if release}
+      <section class="changelog">
+        <h2>
+          What's new in v{release.version}{#if release.date}<span class="date">{release.date}</span>{/if}
+        </h2>
+        <ul>
+          {#each release.notes as note, i (i)}<li>{note}</li>{/each}
+        </ul>
+      </section>
+    {/if}
+    {/if}
   {:else}
     <p class="hint">Loading…</p>
   {/if}
-
-  {#if release}
-    <section class="changelog">
-      <h2>
-        What's new in v{release.version}{#if release.date}<span class="date">{release.date}</span>{/if}
-      </h2>
-      <ul>
-        {#each release.notes as note, i (i)}<li>{note}</li>{/each}
-      </ul>
-    </section>
-  {/if}
-</main>
+</div>
 
 <style>
   :global(html) {
     color-scheme: dark; /* dark native controls (select, checkbox) */
   }
+  /* Tabs stay put; only the page below them scrolls. */
   :global(html),
   :global(body) {
+    height: 100%;
     background: var(--bg-opaque);
-    overflow: auto;
+    overflow: hidden;
+  }
+  :global(body) {
+    display: flex;
+    flex-direction: column;
+  }
+  .tabs {
+    flex-shrink: 0;
+    display: flex;
+    gap: 2px;
+    padding: 8px 10px 0;
+    border-bottom: 1px solid var(--track);
+  }
+  .tabs button {
+    position: relative;
+    flex: 1;
+    padding: 6px 4px 7px;
+    border: 0;
+    border-radius: 6px 6px 0 0;
+    background: none;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .tabs button:hover {
+    color: var(--text);
+    background: rgba(255, 255, 255, 0.06);
+  }
+  .tabs button.selected {
+    color: var(--text);
+    box-shadow: inset 0 -2px 0 var(--ok);
+  }
+  .tabs button:focus-visible {
+    outline: 2px solid var(--ok);
+    outline-offset: -2px;
+  }
+  /* Update available, on the About tab. */
+  .dot {
+    position: absolute;
+    top: 5px;
+    right: 6px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--warn);
   }
   input[type="checkbox"] {
     accent-color: var(--ok);
   }
-  main {
+  .page {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
     padding: 16px 18px;
     display: flex;
     flex-direction: column;
@@ -742,7 +830,6 @@
     gap: 10px;
   }
   .changelog {
-    margin-top: auto; /* stays at the bottom when the window is taller */
     padding-top: 12px;
     border-top: 1px solid var(--track);
   }
@@ -949,7 +1036,7 @@
   /* Errors float over the page at the top of the window. */
   .toast {
     position: fixed;
-    top: 8px;
+    top: 44px; /* just under the tabs */
     left: 12px;
     right: 12px;
     z-index: 10;
