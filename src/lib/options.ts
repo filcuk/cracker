@@ -1,7 +1,7 @@
 // Choices shared by the widget's menus and the Settings window.
 
-/** Auto-refresh intervals offered (Rust accepts 30 s – 30 min, so an older
- *  saved 30 s or 1 min still works and shows as a custom value in Settings). */
+/** Auto-refresh intervals offered (Rust accepts 1 – 30 min, so an older
+ *  saved 1 min still works and shows as a custom value in Settings). */
 export const INTERVALS = [
   { secs: 120, label: "2 minutes", short: "2 min" },
   { secs: 300, label: "5 minutes", short: "5 min" },

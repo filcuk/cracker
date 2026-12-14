@@ -31,6 +31,10 @@ const MIN_WAIT: Duration = Duration::from_secs(1);
 const QUICK_RETRY: Duration = Duration::from_secs(15);
 const QUICK_RETRIES: u32 = 2;
 const MAX_BACKOFF: Duration = Duration::from_secs(15 * 60);
+/// After a rate limit, successful fetches stay spaced out: the next ones
+/// wait 4×, 2×, then 1× the interval, so one success doesn't
+/// bring back the pace that got the account rate limited.
+const COOLDOWN_STEPS: u32 = 3;
 const RETRY_SLACK: TimeDelta = TimeDelta::seconds(2);
 /// Longest wait honoured, from `Retry-After` or saved times (a clock that
 /// was ahead, then corrected, can leave times far in the future).
@@ -175,9 +179,23 @@ struct Backoff {
     /// Don't poll before this (after errors or a rate limit).
     retry_at: Option<DateTime<Utc>>,
     rate_limited: bool,
+    /// Rate-limit cooldown: set to `COOLDOWN_STEPS` by a 429, lowered by one
+    /// per success; the interval is doubled this many times (see `interval`).
+    penalty: u32,
 }
 
 impl Backoff {
+    /// The interval after a successful fetch, stretched by the rate-limit
+    /// cooldown (never past `MAX_BACKOFF`, unless the interval itself is).
+    fn interval(&self, interval: Duration) -> Duration {
+        if self.penalty == 0 {
+            return interval;
+        }
+        interval
+            .saturating_mul(1u32 << self.penalty.min(10))
+            .min(MAX_BACKOFF.max(interval))
+    }
+
     /// When the next automatic fetch may happen; `None`: now. After a failed
     /// fetch the backoff decides (it can be shorter than the interval, see
     /// [`retry_delay`]); otherwise one interval after the last fetch.
@@ -187,7 +205,7 @@ impl Backoff {
         {
             return Some(at);
         }
-        let interval = TimeDelta::from_std(interval).unwrap_or_default();
+        let interval = TimeDelta::from_std(self.interval(interval)).unwrap_or_default();
         self.fetched_at
             .max(self.checked_at)
             .map(|t| t + interval)
@@ -213,9 +231,15 @@ impl Backoff {
         match result {
             // A rejected login isn't retried sooner than usual: Claude Code
             // has to refresh it, which the next interval's read will see.
+            // Only a success steps the rate-limit cooldown down.
             Ok(_) | Err(FetchError::Unauthorized) => {
+                let penalty = match result {
+                    Ok(_) => self.penalty.saturating_sub(1),
+                    Err(_) => self.penalty,
+                };
                 *self = Backoff {
                     fetched_at: Some(at),
+                    penalty,
                     ..Backoff::default()
                 };
                 None
@@ -226,6 +250,9 @@ impl Backoff {
                 let delay = retry_delay(e, interval, self.failures);
                 self.retry_at = Some(later(at, delay));
                 self.rate_limited = matches!(e, FetchError::RateLimited(_));
+                if self.rate_limited {
+                    self.penalty = COOLDOWN_STEPS;
+                }
                 Some(delay)
             }
         }
@@ -296,10 +323,14 @@ fn wait_until(due: DateTime<Utc>, now: DateTime<Utc>) -> Duration {
 
 /// Wait after the `failures`-th failed fetch in a row. Network errors first
 /// retry quickly (the network may just not be back after a resume); other
-/// errors, and network errors after that, back off from the interval.
+/// errors, and network errors after that, back off from the interval. A rate
+/// limit starts one step further (2× the interval): retrying after one
+/// interval mostly got another 429.
 fn retry_delay(error: &FetchError, interval: Duration, failures: u32) -> Duration {
     match error {
-        FetchError::RateLimited(retry_after) => backoff_delay(interval, failures, *retry_after),
+        FetchError::RateLimited(retry_after) => {
+            backoff_delay(interval, failures.saturating_add(1), *retry_after)
+        }
         FetchError::Network(_) if failures <= QUICK_RETRIES => QUICK_RETRY.min(interval),
         FetchError::Network(_) => backoff_delay(interval, failures - QUICK_RETRIES, None),
         _ => backoff_delay(interval, failures, None),
@@ -556,6 +587,7 @@ fn restore(
             failures: c.failures,
             retry_at: c.retry_at,
             rate_limited,
+            penalty: c.penalty.min(COOLDOWN_STEPS),
         };
         backoff.clamp_to(now);
         // `updated_at` is set just after `fetched_at` on a successful fetch.
@@ -601,6 +633,7 @@ fn to_cache(snapshot: &Snapshot, backoffs: &HashMap<String, Backoff>) -> Cache {
                 retry_at: b.and_then(|b| b.retry_at),
                 failures: b.map_or(0, |b| b.failures),
                 rate_limited: b.is_some_and(|b| b.rate_limited),
+                penalty: b.map_or(0, |b| b.penalty),
             };
             (a.id.clone(), entry)
         })
@@ -795,6 +828,7 @@ mod tests {
             retry_at: retry_in.map(|s| now + TimeDelta::seconds(s)),
             failures: u32::from(rate_limited),
             rate_limited,
+            penalty: if rate_limited { COOLDOWN_STEPS } else { 0 },
         }
     }
 
@@ -885,6 +919,31 @@ mod tests {
         assert_eq!(retry_delay(&FetchError::Http(500), MIN, 1), MIN);
         let ra = Duration::from_secs(600);
         assert_eq!(retry_delay(&FetchError::RateLimited(Some(ra)), MIN, 1), ra);
+        // Rate limits start at twice the interval.
+        assert_eq!(retry_delay(&FetchError::RateLimited(None), MIN, 1), 2 * MIN);
+        assert_eq!(retry_delay(&FetchError::RateLimited(None), MIN, 2), 4 * MIN);
+    }
+
+    #[test]
+    fn rate_limit_cooldown_steps_down_per_success() {
+        let now = Utc::now();
+        let mut b = Backoff::default();
+        b.record(now, &Err(FetchError::RateLimited(None)), MIN);
+        assert_eq!(b.due(MIN), Some(now + TimeDelta::minutes(2)));
+        // Successes: 4×, 2×, then back to 1× the interval.
+        for mins in [4, 2, 1, 1] {
+            b.record(now, &Ok(Usage::default()), MIN);
+            assert_eq!(b.due(MIN), Some(now + TimeDelta::minutes(mins)));
+        }
+        // Network errors and rejected logins leave the cooldown alone.
+        b.record(now, &Err(FetchError::RateLimited(None)), MIN);
+        b.record(now, &Err(FetchError::Network("x".into())), MIN);
+        b.record(now, &Err(FetchError::Unauthorized), MIN);
+        assert_eq!(b.penalty, COOLDOWN_STEPS);
+        // Capped at MAX_BACKOFF, unless the interval is longer.
+        assert_eq!(b.interval(Duration::from_secs(300)), MAX_BACKOFF);
+        let long = Duration::from_secs(30 * 60);
+        assert_eq!(b.interval(long), long);
     }
 
     #[test]
@@ -896,6 +955,7 @@ mod tests {
             failures: 1,
             retry_at: Some(now + TimeDelta::seconds(15)),
             rate_limited: false,
+            penalty: 0,
         };
         assert_eq!(b.due(MIN), Some(now + TimeDelta::seconds(15)));
     }
@@ -1080,16 +1140,18 @@ mod tests {
         let mut b = Backoff::default();
         let limited = Err(FetchError::RateLimited(Some(Duration::from_secs(600))));
         assert_eq!(b.record(now, &limited, MIN), Some(Duration::from_secs(600)));
-        assert!(b.rate_limited && b.failures == 1);
+        assert!(b.rate_limited && b.failures == 1 && b.penalty == COOLDOWN_STEPS);
         // A different error clears the rate limit flag.
         let delay = b.record(now, &Err(FetchError::Network("x".into())), MIN);
         assert_eq!(delay, Some(QUICK_RETRY));
         assert!(!b.rate_limited && b.failures == 2);
         assert_eq!(b.due(MIN), Some(now + TimeDelta::seconds(15)));
-        // Success resets everything but the fetch time.
+        // Success resets everything but the fetch time, and steps the
+        // rate-limit cooldown down.
         assert_eq!(b.record(now, &Ok(Usage::default()), MIN), None);
         assert_eq!((b.failures, b.retry_at, b.rate_limited), (0, None, false));
         assert_eq!(b.fetched_at, Some(now));
+        assert_eq!(b.penalty, COOLDOWN_STEPS - 1);
     }
 
     #[test]
