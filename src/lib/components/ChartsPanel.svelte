@@ -9,7 +9,7 @@
   // history (`get_charts`), reloaded after a poll at most once a minute.
   import { onMount, untrack } from "svelte";
   import { getCharts, type Charts } from "#lib/api.ts";
-  import { CHART_H, formatDay, formatTokens } from "#lib/chart.ts";
+  import { CALENDAR_COLS, CHART_H, formatDay, formatTokens } from "#lib/chart.ts";
   import TokenBars from "#lib/components/charts/TokenBars.svelte";
   import CalendarGrid from "#lib/components/charts/CalendarGrid.svelte";
   import HourHeatmap from "#lib/components/charts/HourHeatmap.svelte";
@@ -38,7 +38,7 @@
     { id: "activity", title: "Working and waiting", needs: "sessions" },
     { id: "projects", title: "Top projects", needs: "sessions" },
     { id: "perPercent", title: "Tokens per 1% of session", needs: "sessions" },
-    { id: "cache", title: "Cache hits", needs: "sessions" },
+    { id: "cache", title: "Cache misses", needs: "sessions" },
   ];
 
   let charts = $state<Charts | null>(null);
@@ -76,6 +76,11 @@
   }
 
   const chart = $derived(CHARTS[index]);
+  /** The calendar's latest weeks that fit the width (it starts on a Monday). */
+  const calendar = $derived.by(() => {
+    const days = charts?.calendar ?? [];
+    return days.slice(Math.max(0, Math.ceil(days.length / 7) - CALENDAR_COLS) * 7);
+  });
   const sum = (xs: { tokens: number }[]) => xs.reduce((n, d) => n + d.tokens, 0);
   /** Right side of the chart's title row. */
   const subtitle = $derived.by(() => {
@@ -84,7 +89,7 @@
       case "daily":
         return `30 days · ${formatTokens(sum(charts.daily))}`;
       case "calendar":
-        return `${charts.calendar.length} days · ${formatTokens(sum(charts.calendar))}`;
+        return `${calendar.length} days · ${formatTokens(sum(calendar))}`;
       case "heatmap":
         return "local time · 60 days";
       case "peaks":
@@ -100,7 +105,7 @@
         const last = [...charts.cache].reverse().find((d) => d.read + d.write + d.input > 0);
         if (!last) return "";
         const when = last === charts.cache[charts.cache.length - 1] ? "today" : formatDay(last.day);
-        return `${Math.round((last.read / (last.read + last.write + last.input)) * 100)}% read ${when}`;
+        return `${Math.round((last.read / (last.read + last.write + last.input)) * 100)}% hits ${when}`;
       }
       default:
         return "";
@@ -112,7 +117,7 @@
       case "daily":
         return charts.daily.some((d) => d.tokens > 0);
       case "calendar":
-        return charts.calendar.some((d) => d.tokens > 0);
+        return calendar.some((d) => d.tokens > 0);
       case "heatmap":
         return charts.heatmap.some((r) => r.some((v) => v > 0));
       case "peaks":
@@ -125,7 +130,7 @@
       case "perPercent":
         return charts.perPercent.some((p) => accounts.some((a) => a.id === p.account));
       case "cache":
-        return charts.cache.some((d) => d.read + d.write + d.input > 0);
+        return charts.cache.some((d) => d.write + d.input > 0);
       default:
         return false;
     }
@@ -155,7 +160,7 @@
     {:else if chart.id === "daily"}
       <TokenBars days={charts.daily} />
     {:else if chart.id === "calendar"}
-      <CalendarGrid days={charts.calendar} />
+      <CalendarGrid days={calendar} />
     {:else if chart.id === "heatmap"}
       <HourHeatmap cells={charts.heatmap} />
     {:else if chart.id === "peaks"}

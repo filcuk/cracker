@@ -21,6 +21,21 @@
   const yH = (v: number) => TOP + plotH * (1 - v / maxH);
   const yM = (v: number) => TOP + plotH * (1 - v / maxM);
   const cx = (i: number) => LEFT + (i + 0.5) * step;
+  /** Days with any session time; the waiting line skips the others (before
+   *  tracking began, or nothing ran), rather than dropping to 0. */
+  const runs = $derived.by(() => {
+    const out: number[][] = [];
+    let run: number[] = [];
+    days.forEach((d, i) => {
+      if (d.activeSecs > 0 || d.waitingSecs > 0) run.push(i);
+      else {
+        if (run.length) out.push(run);
+        run = [];
+      }
+    });
+    if (run.length) out.push(run);
+    return out;
+  });
   const round = (v: number) => (v >= 10 ? Math.round(v) : Math.round(v * 10) / 10);
   const span = (secs: number) =>
     secs >= 3600 ? `${Math.floor(secs / 3600)}h ${Math.round((secs % 3600) / 60)}m` : `${Math.round(secs / 60)}m`;
@@ -51,9 +66,11 @@
       {/if}
     </g>
   {/each}
-  <polyline class="line" points={minutes.map((m, i) => `${cx(i)},${yM(m)}`).join(" ")} fill="none" />
-  {#each minutes as m, i (i)}
-    {#if m > 0}<circle class="dot" cx={cx(i)} cy={yM(m)} r="2" />{/if}
+  {#each runs as run, r (r)}
+    <polyline class="line" points={run.map((i) => `${cx(i)},${yM(minutes[i])}`).join(" ")} fill="none" />
+    {#each run as i (i)}
+      <circle class="dot" cx={cx(i)} cy={yM(minutes[i])} r="2" />
+    {/each}
   {/each}
 </svg>
 

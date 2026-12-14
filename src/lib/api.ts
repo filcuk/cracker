@@ -64,7 +64,7 @@ export interface Charts {
   tracking: { usage: boolean; sessions: boolean };
   /** Last 30 days, oldest first. */
   daily: DayTokens[];
-  /** From the Monday on or before 59 days ago to today. */
+  /** 26 weeks from a Monday, to today (the widget shows as many as fit). */
   calendar: DayTokens[];
   /** Tokens by weekday (0 = Monday) and local hour, last 60 days. */
   heatmap: number[][];

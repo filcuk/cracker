@@ -1,13 +1,12 @@
 <script lang="ts">
   // Chart 3: tokens by weekday (rows, Monday first) and local hour (columns).
-  import { CHART_H, CHART_W, STEP_OPACITY, WEEKDAYS, formatTokens, step } from "#lib/chart.ts";
+  import { CHART_H, CHART_W, ROW_H, ROW_LABEL_W, ROW_STRIP_H, STEP_OPACITY, WEEKDAYS, formatTokens, step } from "#lib/chart.ts";
 
   let { cells }: { cells: number[][] } = $props();
 
-  const LEFT = 26;
-  const BOTTOM = 12;
+  const LEFT = ROW_LABEL_W;
   const cellW = (CHART_W - LEFT) / 24;
-  const cellH = (CHART_H - BOTTOM) / 7;
+  const cellH = ROW_H;
   const hour = (h: number) => `${String(h).padStart(2, "0")}:00`;
 
   const max = $derived(Math.max(0, ...cells.flat()));

@@ -16,8 +16,11 @@ use crate::poller::Poller;
 
 /// Days in the token bar chart, the cache chart and tokens per 1%.
 const DAILY_DAYS: i64 = 30;
-/// Days in the calendar grid (it starts on the Monday before) and heatmap.
-const CALENDAR_DAYS: i64 = 60;
+/// Weeks in the calendar grid (Monday to Sunday, the current one last); the
+/// widget shows as many of the latest as fit.
+const CALENDAR_WEEKS: i64 = 26;
+/// Days in the weekday × hour heatmap.
+const HEATMAP_DAYS: i64 = 60;
 const ACTIVITY_DAYS: i64 = 14;
 const TOP_PROJECTS: usize = 6;
 /// Closed weekly windows kept per account (plus the open one).
@@ -36,9 +39,9 @@ pub struct Charts {
     pub tracking: Tracking,
     /// Last `DAILY_DAYS` days, oldest first, zero-filled.
     pub daily: Vec<DayTokens>,
-    /// From the Monday on or before `CALENDAR_DAYS - 1` days ago to today.
+    /// `CALENDAR_WEEKS` weeks from a Monday, to today.
     pub calendar: Vec<DayTokens>,
-    /// Tokens by local weekday (0 = Monday) and hour, last `CALENDAR_DAYS` days.
+    /// Tokens by local weekday (0 = Monday) and hour, last `HEATMAP_DAYS` days.
     pub heatmap: Vec<[i64; 24]>,
     pub week_peaks: Vec<WeekPeak>,
     /// Last `ACTIVITY_DAYS` days, oldest first.
@@ -175,7 +178,8 @@ pub fn build<Tz: TimeZone>(
     let today = now.with_timezone(tz).date_naive();
     let days =
         |n: i64| -> Vec<NaiveDate> { (0..n).rev().map(|i| today - TimeDelta::days(i)).collect() };
-    let calendar_from = monday_on_or_before(today - TimeDelta::days(CALENDAR_DAYS - 1));
+    let calendar_from = monday_on_or_before(today) - TimeDelta::weeks(CALENDAR_WEEKS - 1);
+    let heatmap_from = today - TimeDelta::days(HEATMAP_DAYS - 1);
     let daily_from = today - TimeDelta::days(DAILY_DAYS - 1);
     let activity_from = today - TimeDelta::days(ACTIVITY_DAYS - 1);
     let calendar_days: Vec<NaiveDate> = calendar_from
@@ -209,7 +213,9 @@ pub fn build<Tz: TimeZone>(
         e.1 += t.input;
         e.2 += t.write;
         e.3 += t.read;
-        heatmap[at.weekday().num_days_from_monday() as usize][at.hour() as usize] += t.tokens();
+        if day >= heatmap_from {
+            heatmap[at.weekday().num_days_from_monday() as usize][at.hour() as usize] += t.tokens();
+        }
         if day >= daily_from
             && let Some(p) = &t.project
         {
@@ -740,7 +746,8 @@ mod tests {
         assert_eq!(today.day, "2026-12-14");
         // input + output + cache write, both messages, hidden account left out.
         assert_eq!(today.tokens, 100 + 15 + 200 + 15);
-        assert_eq!(charts.calendar.first().unwrap().day, "2026-10-12"); // a Monday
+        // 26 weeks, Mondays first, the current week last.
+        assert_eq!(charts.calendar.first().unwrap().day, "2026-06-22");
         assert_eq!(charts.calendar.last().unwrap().day, "2026-12-14");
         assert_eq!(charts.heatmap[0][1], 115);
         assert_eq!(charts.heatmap[0][10], 215);

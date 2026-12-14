@@ -4,6 +4,15 @@
 export const CHART_W = 260;
 export const CHART_H = 112;
 
+/** Weekday rows, shared by the calendar grid and the hour heatmap so their
+ *  labels line up: label column width, the strip for hour/month labels,
+ *  and the row height. */
+export const ROW_LABEL_W = 26;
+export const ROW_STRIP_H = 12;
+export const ROW_H = (CHART_H - ROW_STRIP_H) / 7;
+/** Calendar weeks (square cells, same pitch as the rows) that fit the width. */
+export const CALENDAR_COLS = Math.floor((CHART_W - ROW_LABEL_W + 1) / ROW_H);
+
 /** Line colours for per-account series, in snapshot order. */
 export const SERIES = ["#4fa3f7", "#c08cf2", "#4fc9a8", "#f07fb0", "#e8d45a"];
 

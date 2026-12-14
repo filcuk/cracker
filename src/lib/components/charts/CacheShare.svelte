@@ -1,6 +1,8 @@
 <script lang="ts">
-  // Chart 8: share of input tokens per day that were cache reads, cache
-  // writes and uncached input, as a 100% stacked area (gaps on days with none).
+  // Chart 8: cache misses per day: the split between cache writes and
+  // uncached input, as a 100% stacked area (gaps on days with neither).
+  // Cache reads (the hits, usually well over 90%) are left out of the area so
+  // the misses are readable; the panel subtitle and hover text give the hit rate.
   import type { Charts } from "#lib/api.ts";
   import { CHART_H, CHART_W, SERIES, formatDay, formatTokens } from "#lib/chart.ts";
 
@@ -13,7 +15,6 @@
   const plotH = CHART_H - TOP - BOTTOM;
   /** Bottom to top. */
   const LAYERS = [
-    { key: "read", label: "cache read", color: "var(--ok)" },
     { key: "write", label: "cache write", color: SERIES[1] },
     { key: "input", label: "uncached", color: "var(--warn)" },
   ] as const;
@@ -21,7 +22,9 @@
   const step = $derived((CHART_W - LEFT - RIGHT) / Math.max(1, days.length));
   const x = (i: number) => LEFT + (i + 0.5) * step;
   const y = (f: number) => TOP + plotH * (1 - f);
-  const total = (d: Charts["cache"][number]) => d.read + d.write + d.input;
+  /** Misses only (the area's 100%). */
+  const total = (d: Charts["cache"][number]) => d.write + d.input;
+  const all = (d: Charts["cache"][number]) => d.read + d.write + d.input;
   const pct = (v: number) => `${Math.round(v * 100)}%`;
 
   /** Runs of consecutive days with any input; each gets its own areas. */
@@ -54,9 +57,9 @@
   }
 </script>
 
-<svg width={CHART_W} height={CHART_H} viewBox="0 0 {CHART_W} {CHART_H}" role="img" aria-label="Cache reads, writes and uncached input per day">
+<svg width={CHART_W} height={CHART_H} viewBox="0 0 {CHART_W} {CHART_H}" role="img" aria-label="Cache misses per day: cache writes and uncached input">
   {#each LAYERS as l, i (l.key)}
-    <g transform="translate({LEFT + i * 74} 6)">
+    <g transform="translate({LEFT + i * 84} 6)">
       <rect x="0" y="-3" width="7" height="7" rx="1.5" fill={l.color} />
       <text class="legend" x="10" y="0" dominant-baseline="middle">{l.label}</text>
     </g>
@@ -73,7 +76,7 @@
   {#each days as d, i (d.day)}
     <g>
       {#if total(d) > 0}
-        <title>{formatDay(d.day)}: {pct(d.read / total(d))} cache reads ({formatTokens(d.read)}), {formatTokens(d.write)} written, {formatTokens(d.input)} uncached</title>
+        <title>{formatDay(d.day)}: {pct(d.write / total(d))} cache writes ({formatTokens(d.write)}), {pct(d.input / total(d))} uncached ({formatTokens(d.input)}); hit rate {pct(d.read / all(d))}</title>
       {:else}
         <title>{formatDay(d.day)}: no tokens</title>
       {/if}
