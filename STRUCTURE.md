@@ -10,7 +10,7 @@ src/                     Frontend (SvelteKit 3 in SPA mode, Svelte 5 + TS)
     +page.svelte         Widget window (route `/`)
     settings/+page.svelte Settings window (route `/settings`)
   lib/                   Shared UI code
-    components/          AccountCard, UsageBar, SessionRing (mini mode), CountdownRing (button timers), RollingText (odometer-style % changes), HoverMenu (header button with a drop-down menu)
+    components/          AccountCard, UsageBar, SessionRing (mini mode), CountdownRing (button timers), RollingText (odometer-style % changes), HoverMenu (header button with a drop-down menu), Segmented (Settings choice row with hover cards), ViewPreview (animated window-mode outline)
     format.ts            Percent / reset-time / countdown formatting, bar colour levels, burn trend and run-out estimate
     api.ts               Typed wrappers for Tauri commands and events
     changelog.ts         Newest release notes from CHANGELOG.md (shown in Settings)

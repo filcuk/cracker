@@ -83,8 +83,8 @@ impl Default for Settings {
             keep_on_top: OnTop::Always,
             mini_mode: false,
             auto_mode: AutoMode::Mini,
-            auto_mini_delay_secs: 10,
-            collapse_idle_delay_secs: 0,
+            auto_mini_delay_secs: 30,
+            collapse_idle_delay_secs: 15,
             history_retention_days: 90,
             // Local history is opt-in.
             track_usage: false,
@@ -444,9 +444,9 @@ mod tests {
         );
         assert_eq!(s.poll_interval_secs, 120);
         assert!(!s.transparent, "transparency is off by default");
-        assert_eq!(s.auto_mini_delay_secs, 10);
+        assert_eq!(s.auto_mini_delay_secs, 30);
         assert_eq!(s.history_retention_days, 90);
-        assert_eq!(s.collapse_idle_delay_secs, 0);
+        assert_eq!(s.collapse_idle_delay_secs, 15);
         assert_eq!(s.auto_mode, AutoMode::Mini);
         assert!(
             !s.track_usage && !s.track_sessions,

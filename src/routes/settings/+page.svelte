@@ -1,7 +1,7 @@
 <script lang="ts">
   // Settings window. Every change is saved immediately (no Save button).
   import { onMount } from "svelte";
-  import { fly } from "svelte/transition";
+  import { fly, slide } from "svelte/transition";
   // Deep import: the package index pulls every icon into the build.
   import X from "@lucide/svelte/icons/x";
   import {
@@ -19,7 +19,6 @@
     testNotification,
     type AccountInfo,
     type Anchor,
-    type AutoMode,
     type Channel,
     type NotifySettings,
     type OnTop,
@@ -28,6 +27,8 @@
   } from "#lib/api.ts";
   import { latestRelease } from "#lib/changelog.ts";
   import { INTERVALS } from "#lib/options.ts";
+  import Segmented, { type SegmentOption } from "#lib/components/Segmented.svelte";
+  import ViewPreview from "#lib/components/ViewPreview.svelte";
   import { playSound, SOUNDS } from "#lib/sound.ts";
 
   const release = latestRelease();
@@ -94,6 +95,51 @@
     { id: "about", label: "About" },
   ];
   let page = $state<Page>("widget");
+
+  // View: mini mode and auto-minimise as one choice. An auto level wins
+  // (it switches mini mode itself), otherwise mini mode decides.
+  type ViewMode = "full" | "mini" | "auto-collapse" | "auto-mini";
+  const VIEWS: { id: ViewMode; label: string; hint: string }[] = [
+    { id: "full", label: "Full", hint: "Every account in full." },
+    { id: "mini", label: "Mini", hint: "One line of session rings." },
+    {
+      id: "auto-collapse",
+      label: "Auto-collapse",
+      hint: "Accounts with no Claude Code session working collapse to one line. Never goes mini.",
+    },
+    {
+      id: "auto-mini",
+      label: "Auto-minimise",
+      hint: "Goes mini while no Claude Code session is working and back when one starts. Idle accounts collapse too.",
+    },
+  ];
+  const viewMode = $derived.by((): ViewMode => {
+    const s = view?.settings;
+    if (s?.autoMode === "mini") return "auto-mini";
+    if (s?.autoMode === "collapse") return "auto-collapse";
+    return s?.miniMode ? "mini" : "full";
+  });
+
+  /** Hover picture per window mode (snippets below the script). */
+  const previews = {
+    full: previewFull,
+    mini: previewMini,
+    "auto-collapse": previewAutoCollapse,
+    "auto-mini": previewAutoMini,
+  };
+
+  /** Both settings in one save. Auto-minimise sets mini mode from the
+   *  sessions itself (Rust), so it's left alone there. */
+  function setViewMode(mode: ViewMode) {
+    save((s) => {
+      if (mode === "auto-mini") {
+        s.autoMode = "mini";
+        return;
+      }
+      s.autoMode = mode === "auto-collapse" ? "collapse" : "off";
+      s.miniMode = mode === "mini";
+    });
+  }
   let pageEl: HTMLElement;
 
   /** Transition length, or 0 for reduced motion. */
@@ -236,6 +282,11 @@
   }
 </script>
 
+{#snippet previewFull()}<ViewPreview mode="full" />{/snippet}
+{#snippet previewMini()}<ViewPreview mode="mini" />{/snippet}
+{#snippet previewAutoCollapse()}<ViewPreview mode="auto-collapse" />{/snippet}
+{#snippet previewAutoMini()}<ViewPreview mode="auto-mini" />{/snippet}
+
 {#snippet test(channel: Channel, disabled: boolean)}
   <div class="row">
     <button class="small" {disabled} onclick={() => sendTest(channel)}
@@ -279,95 +330,77 @@
   {#if view}
     {#if page === "widget"}
     <section>
-      <label class="check">
-        <input
-          type="checkbox"
-          checked={view.settings.miniMode}
-          onchange={(e) => {
-            const v = e.currentTarget.checked;
-            save((s) => (s.miniMode = v));
-          }}
-        />
-        Mini mode
-      </label>
-      <p class="hint">One line of session rings.</p>
-      <label class="field">
-        <span>Auto-minimise</span>
-        <!-- Same setting as the hover menu on the widget's minimise button. -->
-        <select
-          class="select"
-          value={view.settings.autoMode}
-          onchange={(e) => {
-            const v = e.currentTarget.value as AutoMode;
-            save((s) => (s.autoMode = v));
-          }}
+      <!-- One control for mini mode and auto-minimise; the widget's minimise
+           button and its hover menu change the same settings. Hovering an
+           option shows an outline of it with two accounts. -->
+      <span class="group-label">Window mode</span>
+      <Segmented
+        label="Window mode"
+        value={viewMode}
+        onselect={setViewMode}
+        options={VIEWS.map((v) => ({ value: v.id, label: v.label, preview: previews[v.id] }))}
+      />
+      <p class="hint">{VIEWS.find((v) => v.id === viewMode)?.hint}</p>
+      {#if viewMode === "auto-mini"}
+        <label class="field" transition:slide={{ duration: motion(180) }}>
+          <span>Minimise widget after</span>
+          <select
+            class="select"
+            value={view.settings.autoMiniDelaySecs}
+            onchange={(e) => {
+              const v = Number(e.currentTarget.value);
+              save((s) => (s.autoMiniDelaySecs = v));
+            }}
+          >
+            {#each AUTO_MINI_DELAYS as opt (opt.secs)}
+              <option value={opt.secs}>{opt.label}</option>
+            {/each}
+            {#if !AUTO_MINI_DELAYS.some((o) => o.secs === view?.settings.autoMiniDelaySecs)}
+              <option value={view.settings.autoMiniDelaySecs}>{view.settings.autoMiniDelaySecs} seconds</option>
+            {/if}
+          </select>
+        </label>
+      {/if}
+      {#if viewMode === "auto-collapse" || viewMode === "auto-mini"}
+        <label
+          class="field"
+          title="With Auto-minimise, a delay not shorter than Minimise widget after is never seen: the widget goes mini first"
+          transition:slide={{ duration: motion(180) }}
         >
-          <option value="off">Off</option>
-          <option value="collapse">Collapse accounts</option>
-          <option value="mini">Minimise</option>
-        </select>
-      </label>
-      <p class="hint">
-        What the widget does while no Claude Code session is working. <em>Minimise</em> also collapses accounts.
-      </p>
-      <label class="field">
-        <span>Minimise widget after</span>
-        <select
-          class="select"
-          disabled={view.settings.autoMode !== "mini"}
-          value={view.settings.autoMiniDelaySecs}
-          onchange={(e) => {
-            const v = Number(e.currentTarget.value);
-            save((s) => (s.autoMiniDelaySecs = v));
-          }}
-        >
-          {#each AUTO_MINI_DELAYS as opt (opt.secs)}
-            <option value={opt.secs}>{opt.label}</option>
-          {/each}
-          {#if !AUTO_MINI_DELAYS.some((o) => o.secs === view?.settings.autoMiniDelaySecs)}
-            <option value={view.settings.autoMiniDelaySecs}>{view.settings.autoMiniDelaySecs} seconds</option>
-          {/if}
-        </select>
-      </label>
-      <label
-        class="field"
-        title="With auto-minimise, a delay not shorter than Minimise widget after is never seen: the widget goes mini first"
-      >
-        <span>Collapse idle accounts after</span>
-        <select
-          class="select"
-          disabled={view.settings.autoMode === "off"}
-          value={view.settings.collapseIdleDelaySecs}
-          onchange={(e) => {
-            const v = Number(e.currentTarget.value);
-            save((s) => (s.collapseIdleDelaySecs = v));
-          }}
-        >
-          {#each AUTO_MINI_DELAYS as opt (opt.secs)}
-            <option value={opt.secs}>{opt.label}</option>
-          {/each}
-          {#if !AUTO_MINI_DELAYS.some((o) => o.secs === view?.settings.collapseIdleDelaySecs)}
-            <option value={view.settings.collapseIdleDelaySecs}>{view.settings.collapseIdleDelaySecs} seconds</option>
-          {/if}
-        </select>
-      </label>
-      <label class="field">
-        <span>Keep on top</span>
-        <!-- Same setting as the widget's pin and its hover menu. -->
-        <select
-          class="select"
-          value={view.settings.keepOnTop}
-          onchange={(e) => {
-            const v = e.currentTarget.value as OnTop;
-            save((s) => (s.keepOnTop = v));
-          }}
-        >
-          <option value="off">Off</option>
-          <option value="always">Always</option>
-          <option value="working">While a session is working</option>
-        </select>
-      </label>
-      <p class="hint">Keeps the widget above other windows.</p>
+          <span>Collapse idle accounts after</span>
+          <select
+            class="select"
+            value={view.settings.collapseIdleDelaySecs}
+            onchange={(e) => {
+              const v = Number(e.currentTarget.value);
+              save((s) => (s.collapseIdleDelaySecs = v));
+            }}
+          >
+            {#each AUTO_MINI_DELAYS as opt (opt.secs)}
+              <option value={opt.secs}>{opt.label}</option>
+            {/each}
+            {#if !AUTO_MINI_DELAYS.some((o) => o.secs === view?.settings.collapseIdleDelaySecs)}
+              <option value={view.settings.collapseIdleDelaySecs}>{view.settings.collapseIdleDelaySecs} seconds</option>
+            {/if}
+          </select>
+        </label>
+      {/if}
+      <!-- Same setting as the widget's pin and its hover menu. -->
+      <span class="group-label">Keep on top</span>
+      <Segmented
+        label="Keep on top"
+        value={view.settings.keepOnTop}
+        onselect={(v) => save((s) => (s.keepOnTop = v))}
+        options={[
+          { value: "off", label: "Off", tip: "Other windows can cover the widget." },
+          { value: "always", label: "Always", tip: "The widget stays above other windows." },
+          {
+            value: "working",
+            label: "While working",
+            tip: "Above other windows only while a Claude Code session is working.",
+          },
+        ] satisfies SegmentOption<OnTop>[]}
+      />
       <label
         class="field"
         title="The point of the widget that stays put when it changes size, e.g. when minimising or collapsing an account. Not on Wayland."
@@ -534,30 +567,26 @@
       {@render test("desktop", false)}
 
       <h3>Sound</h3>
-      <label class="field kv">
-        <span>Sound</span>
-        <select
-          class="select"
+      <div class="row">
+        <Segmented
+          label="Sound"
           value={view.settings.notifications.sound.choice}
-          onchange={(e) => {
-            const v = e.currentTarget.value;
+          onselect={(v) => {
             if (v === "custom" && !view?.settings.notifications.sound.customFile) {
-              e.currentTarget.value = view?.settings.notifications.sound.choice ?? SOUNDS[0].id;
               chooseSoundFile();
               return;
             }
             saveNotify((n) => (n.sound.choice = v));
           }}
-        >
-          {#each SOUNDS as snd (snd.id)}
-            <option value={snd.id}>{snd.label}</option>
-          {/each}
-          <option value="custom">Custom file…</option>
-        </select>
+          options={[
+            ...SOUNDS.map((snd) => ({ value: snd.id, label: snd.label })),
+            { value: "custom", label: "Custom file…" },
+          ]}
+        />
         {#if view.settings.notifications.sound.choice === "custom"}
           <button class="small" onclick={chooseSoundFile}>Choose…</button>
         {/if}
-      </label>
+      </div>
       {#if view.settings.notifications.sound.choice === "custom" && view.settings.notifications.sound.customFile}
         <p class="hint path" title={view.settings.notifications.sound.customFile}>
           {view.settings.notifications.sound.customFile}
@@ -635,29 +664,29 @@
 
     {#if page === "general"}
     <section>
-      <label class="field">
-        <span>Refresh every</span>
-        <!-- "off" keeps the interval, for turning auto-refresh back on. -->
-        <select
-          class="select"
-          value={view.settings.autoRefresh ? String(view.settings.pollIntervalSecs) : "off"}
-          onchange={(e) => {
-            const v = e.currentTarget.value;
-            save((s) => {
-              s.autoRefresh = v !== "off";
-              if (v !== "off") s.pollIntervalSecs = Number(v);
-            });
-          }}
-        >
-          <option value="off">Off (Refresh now only)</option>
-          {#each INTERVALS as opt (opt.secs)}
-            <option value={String(opt.secs)}>{opt.label}</option>
-          {/each}
-          {#if !INTERVALS.some((o) => o.secs === view?.settings.pollIntervalSecs)}
-            <option value={String(view.settings.pollIntervalSecs)}>{view.settings.pollIntervalSecs} seconds</option>
-          {/if}
-        </select>
-      </label>
+      <!-- "Off" keeps the interval, for turning auto-refresh back on. -->
+      <span class="group-label">Refresh every</span>
+      <Segmented
+        label="Refresh every"
+        value={view.settings.autoRefresh ? String(view.settings.pollIntervalSecs) : "off"}
+        onselect={(v) =>
+          save((s) => {
+            s.autoRefresh = v !== "off";
+            if (v !== "off") s.pollIntervalSecs = Number(v);
+          })}
+        options={[
+          { value: "off", label: "Off", tip: "Only when you click ↻ in the widget." },
+          ...INTERVALS.map((o) => ({ value: String(o.secs), label: o.short })),
+          ...(INTERVALS.some((o) => o.secs === view?.settings.pollIntervalSecs)
+            ? []
+            : [
+                {
+                  value: String(view.settings.pollIntervalSecs),
+                  label: `${view.settings.pollIntervalSecs} s`,
+                },
+              ]),
+        ]}
+      />
       <label class="check">
         <input
           type="checkbox"
@@ -926,6 +955,17 @@
   input[type="range"]:focus-visible {
     outline: 2px solid var(--ok);
     outline-offset: 2px;
+  }
+  /* A segmented control sharing a row with a button (sound). */
+  .row > :global(.segmented) {
+    flex: 1;
+    min-width: 0;
+  }
+  /* Title above a control that isn't a labelled field (e.g. a segmented row). */
+  .group-label {
+    margin-bottom: -4px;
+    font-size: 12px;
+    color: var(--text);
   }
   .select {
     appearance: none;

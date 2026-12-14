@@ -8,10 +8,11 @@ Format: a `## [x.y.z] - YYYY-MM-DD` heading per release, then `- ` bullets in pl
 
 - Settings that fail to save now say which setting was wrong
 - Save errors float at the top of the Settings window
-- New defaults for new installs: keep on top and auto-minimise on, refresh every 2 minutes, solid background, usage and session history off (saved settings are kept)
+- New defaults for new installs: keep on top and auto-minimise on, refresh every 2 minutes, minimise after 30 seconds and collapse idle accounts after 15, solid background, usage and session history off (saved settings are kept)
 - Auto-minimise moved from the wand button to a hover menu on the minimise button
 - Hover the refresh button to change the refresh interval or turn auto-refresh off
 - Keep on top can be set to only while a Claude Code session is working (pin hover menu, tray, Settings)
+- Settings picks the window mode in one control (Full, Mini, Auto-collapse, Auto-minimise) with an animated preview on hover; keep on top, sound and refresh interval are button rows too
 - Settings has a tab per section and a fixed width; update checks and what's new are under About
 - Fixed Settings checkboxes, text fields and the refresh interval not saving ("invalid args" on Windows)
 
