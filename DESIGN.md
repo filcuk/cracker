@@ -70,6 +70,10 @@ The refresh token is single-use: refreshing it ourselves would log Claude Code o
   2. *Daily activity*: GitHub-style grid, a column per week (Monday on top), month names and a Less–More key.
   3. *Busiest hours*: weekday × local hour heatmap.
   4. *Weekly limit peaks*: a line per account over each closed week's peak, the current week as a hollow dot; shown once an account has two weeks.
+  5. *Working and waiting*: combo over 14 days: bars for hours working (left axis, `--ok`), a line for minutes waiting for the user (right axis, `--warn`, the waiting colour used elsewhere).
+  6. *Top projects*: horizontal bars with the short name (cut by length; SVG text doesn't ellipsise) and the total; the full folder on hover.
+  7. *Tokens per 1% of session*: a line per account over 30 days, broken where a day has no estimate; the subtitle says it's an estimate. Needs both toggles.
+  8. *Cache hits*: 100% stacked area per day of cache reads, cache writes and uncached input (bottom to top), broken on days with no tokens (a lone day is a narrow block); the subtitle gives the latest day's read share, `read ÷ (read + write + input)`.
 
 ## Settings
 

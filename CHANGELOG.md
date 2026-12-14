@@ -18,7 +18,7 @@ Format: a `## [x.y.z] - YYYY-MM-DD` heading per release, then `- ` bullets in pl
 - New alert: Claude needs input, when a session is waiting on a permission prompt or question (no more "Claude finished" for those)
 - Accounts with a session waiting for you get an orange outline and stay expanded, like working ones
 - After a rate limit, refreshes stay spaced out for a while instead of going straight back to full speed; the shortest refresh interval is now 1 minute
-- Charts under the accounts (chart button next to the pin): tokens per day, a daily activity grid, busiest hours and weekly limit peaks, switched by hovering the pills below
+- Charts under the accounts (chart button next to the pin): tokens per day, a daily activity grid, busiest hours, weekly limit peaks, working and waiting time, top projects, tokens per 1% of the session limit and cache hits, switched by hovering the pills below
 - Fixed Settings checkboxes, text fields and the refresh interval not saving ("invalid args" on Windows)
 
 ## [0.1.0] - 2026-12-09
