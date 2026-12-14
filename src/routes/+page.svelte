@@ -39,7 +39,6 @@
   import { playSound } from "#lib/sound.ts";
   // Deep imports: the package index pulls every icon into the build.
   import ChartColumn from "@lucide/svelte/icons/chart-column";
-  import ChevronsDownUp from "@lucide/svelte/icons/chevrons-down-up";
   import Maximize2 from "@lucide/svelte/icons/maximize-2";
   import Minimize2 from "@lucide/svelte/icons/minimize-2";
   import Pin from "@lucide/svelte/icons/pin";
@@ -315,11 +314,6 @@
     return manual.get(a.id) ?? autoCompact(a);
   }
 
-  /** Auto-minimise menu under the minimise button: pick a level, or turn off the current one. */
-  function pickAutoMode(mode: AutoMode) {
-    setAutoMode(autoMode === mode ? "off" : mode);
-  }
-
   /** Click on a card: flip it; back to automatic when that matches auto-minimise. */
   function toggleCompact(a: { id: string; sessions: SessionCounts }) {
     const compact = !isCompact(a);
@@ -389,13 +383,17 @@
         <!-- Click: keep on top off, or back to the last mode. Hover: pick the mode.
              Green while on top; dim green for "while working" with nothing working. -->
         <HoverMenu
-          heading="Keep on top"
           onroom={(px) => (menuRoom = px)}
-          items={ON_TOP.map((o) => ({
-            label: o.label,
-            active: keepOnTop === o.mode,
-            onclick: () => setKeepOnTop(o.mode),
-          }))}
+          sections={[
+            {
+              heading: "Keep on top",
+              items: ON_TOP.map((o) => ({
+                label: o.label,
+                active: keepOnTop === o.mode,
+                onclick: () => setKeepOnTop(o.mode),
+              })),
+            },
+          ]}
         >
           {#snippet trigger()}
             <button
@@ -410,24 +408,27 @@
             </button>
           {/snippet}
         </HoverMenu>
-        <!-- Click: mini mode now. Hover (or keyboard focus): the auto-minimise level;
-             the tint shows it (dimmer for collapse only), the ring its countdown. -->
+        <!-- Click: mini mode now. Hover (or keyboard focus): the same action at the top,
+             then the auto-minimise level; the tint shows the level (dimmer for
+             collapse only), the ring its countdown. -->
         <HoverMenu
-          heading="Auto-minimise"
-          subheading="Click the button to minimise now"
           onroom={(px) => (menuRoom = px)}
-          items={[
+          sections={[
             {
-              label: "Collapse accounts",
-              icon: ChevronsDownUp,
-              active: autoMode === "collapse",
-              onclick: () => pickAutoMode("collapse"),
+              heading: "Mini mode",
+              items: [{ label: "Minimise now", onclick: () => setMiniMode(true) }],
             },
             {
-              label: "Minimise",
-              icon: Minimize2,
-              active: autoMode === "mini",
-              onclick: () => pickAutoMode("mini"),
+              heading: "Auto-minimise",
+              items: [
+                { label: "Off", active: autoMode === "off", onclick: () => setAutoMode("off") },
+                {
+                  label: "Collapse accounts",
+                  active: autoMode === "collapse",
+                  onclick: () => setAutoMode("collapse"),
+                },
+                { label: "Minimise", active: autoMode === "mini", onclick: () => setAutoMode("mini") },
+              ],
             },
           ]}
         >
@@ -452,16 +453,20 @@
         </HoverMenu>
         <!-- Click: refresh now. Hover: the auto-refresh interval, or off. -->
         <HoverMenu
-          heading="Auto-refresh"
-          subheading={refreshNote}
           onroom={(px) => (menuRoom = px)}
-          items={[
-            { label: "Off", active: !autoRefresh, onclick: () => setPollInterval(null) },
-            ...INTERVALS.map((o) => ({
-              label: o.label,
-              active: autoRefresh && pollIntervalSecs === o.secs,
-              onclick: () => setPollInterval(o.secs),
-            })),
+          sections={[
+            {
+              heading: "Auto-refresh",
+              note: refreshNote,
+              items: [
+                { label: "Off", active: !autoRefresh, onclick: () => setPollInterval(null) },
+                ...INTERVALS.map((o) => ({
+                  label: o.label,
+                  active: autoRefresh && pollIntervalSecs === o.secs,
+                  onclick: () => setPollInterval(o.secs),
+                })),
+              ],
+            },
           ]}
         >
           {#snippet trigger()}

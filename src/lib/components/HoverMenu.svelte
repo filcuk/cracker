@@ -4,9 +4,17 @@
   export interface HoverMenuItem {
     label: string;
     icon?: Component<{ size?: number }>;
-    /** Highlighted as the current choice. */
-    active: boolean;
+    /** Highlighted as the current choice; leave out for an action. */
+    active?: boolean;
     onclick: () => void;
+  }
+
+  /** A headed group of items; a menu has one or more. */
+  export interface HoverMenuSection {
+    heading: string;
+    /** Optional muted note under the heading (e.g. the next refresh); `\n` breaks lines. */
+    note?: string;
+    items: HoverMenuItem[];
   }
 </script>
 
@@ -20,17 +28,14 @@
   interface Props {
     /** The header button; it keeps its own click action. */
     trigger: Snippet;
-    heading: string;
-    /** Optional muted note under the heading (e.g. the next refresh); `\n` breaks lines. */
-    subheading?: string;
-    items: HoverMenuItem[];
+    sections: HoverMenuSection[];
     /** The window needs to reach `bottom` px (from the top of the window) to
      *  show the open menu, or 0 once it's closed. The window is sized to its
      *  content, so a short widget would clip the menu otherwise. */
     onroom?: (bottom: number) => void;
   }
 
-  let { trigger, heading, subheading, items, onroom }: Props = $props();
+  let { trigger, sections, onroom }: Props = $props();
 
   const id = $props.id();
   let wrapper: HTMLElement;
@@ -72,13 +77,22 @@
 >
   {@render trigger()}
   <div class="drop" bind:this={drop} style:translate={shift ? `${-shift}px 0` : null}>
-    <div class="pill" role="group" aria-labelledby="{id}-heading">
-      <span class="heading" id="{id}-heading">{heading}</span>
-      {#if subheading}<span class="sub">{subheading}</span>{/if}
-      {#each items as item (item.label)}
-        <button class="item" class:active={item.active} aria-pressed={item.active} onclick={item.onclick}>
-          {#if item.icon}<item.icon size={14} />{/if}{item.label}
-        </button>
+    <div class="pill">
+      {#each sections as section, s (section.heading)}
+        <div class="section" class:divided={s > 0} role="group" aria-labelledby="{id}-{s}">
+          <span class="heading" id="{id}-{s}">{section.heading}</span>
+          {#if section.note}<span class="sub">{section.note}</span>{/if}
+          {#each section.items as item (item.label)}
+            <button
+              class="item"
+              class:active={item.active}
+              aria-pressed={item.active ?? undefined}
+              onclick={item.onclick}
+            >
+              {#if item.icon}<item.icon size={14} />{/if}{item.label}
+            </button>
+          {/each}
+        </div>
       {/each}
     </div>
   </div>
@@ -130,6 +144,17 @@
     border: 1px solid rgba(255, 255, 255, 0.08);
     background: var(--bg-opaque);
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+  }
+  .section {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  /* A later section: a thin rule and a little space above its heading. */
+  .section.divided {
+    margin-top: 2px;
+    padding-top: 4px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
   }
   .heading {
     padding: 2px 8px 1px;
