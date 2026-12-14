@@ -14,6 +14,7 @@ Format: a `## [x.y.z] - YYYY-MM-DD` heading per release, then `- ` bullets in pl
 - Keep on top can be set to only while a Claude Code session is working (pin hover menu, tray, Settings)
 - Settings picks the window mode in one control (Full, Mini, Auto-collapse, Auto-minimise) with an animated preview on hover; keep on top, sound and refresh interval are button rows too, and the anchor is picked on an outline of the widget
 - Settings has a tab per section and a fixed width; update checks and what's new are under About
+- Account cards count sessions waiting for your input (permission prompt or question) separately: working · waiting · idle
 - Fixed Settings checkboxes, text fields and the refresh interval not saving ("invalid args" on Windows)
 
 ## [0.1.0] - 2026-12-09

@@ -31,7 +31,7 @@ src-tauri/               Rust backend (Tauri 2)
     credentials.rs       Read token + expiry from .credentials.json
     updates.rs           Update notification: newer GitHub release, opens its page
     usage.rs             Usage endpoint client + lenient types
-    sessions.rs          Count live Claude Code sessions (busy/idle) per account
+    sessions.rs          Count live Claude Code sessions (busy/waiting/idle) per account
     poller.rs            Polling loop, backoff, state, events
     cache.rs             Last figures + backoff saved across restarts (usage.json)
     history.rs           Usage history log (SQLite, history.sqlite3) + retention

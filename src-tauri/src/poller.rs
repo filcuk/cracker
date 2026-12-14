@@ -1027,7 +1027,10 @@ mod tests {
         assert!(count_sessions(&mut snapshot));
         assert_eq!(
             snapshot.accounts[0].sessions,
-            SessionCounts { active: 1, idle: 0 }
+            SessionCounts {
+                active: 1,
+                ..SessionCounts::default()
+            }
         );
         assert_eq!(snapshot.accounts[1].sessions, SessionCounts::default());
         assert!(!count_sessions(&mut snapshot));

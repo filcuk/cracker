@@ -65,9 +65,11 @@
     {:else}
       <span
         class="sessions"
-        class:busy={account.sessions.active > 0}
-        title="Claude Code sessions on this computer: {account.sessions.active} working, {account.sessions.idle} idle"
-        >sessions {account.sessions.active} / {account.sessions.idle}</span
+        title={`Claude Code sessions on this computer: ${account.sessions.active} working, ` +
+          `${account.sessions.waiting} waiting for your input, ${account.sessions.idle} idle`}
+        >sessions <span class:busy={account.sessions.active > 0}>{account.sessions.active}</span>
+        · <span class:waiting={account.sessions.waiting > 0}>{account.sessions.waiting}</span>
+        · {account.sessions.idle}</span
       >
     {/if}
   </header>
@@ -175,8 +177,12 @@
   header .reset {
     flex: none;
   }
-  .sessions.busy {
+  .sessions .busy {
     color: var(--ok);
+  }
+  /* A session is blocked on a permission prompt or question. */
+  .sessions .waiting {
+    color: var(--warn);
   }
   /* Figures not from the latest poll: washed-out bars and values. */
   .dim :global(.track),

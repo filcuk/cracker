@@ -19,8 +19,9 @@ use crate::usage::{FetchError, Usage, Window};
 
 pub const FILE: &str = "history.sqlite3";
 /// Stored in `PRAGMA user_version`; bump with a migration when the schema changes.
-/// v2 only added tables, which `SCHEMA` creates on an older file.
-const SCHEMA_VERSION: i64 = 2;
+/// v2 only added tables, which `SCHEMA` creates on an older file; v3 added
+/// `session_counts.waiting` (see `migrate`).
+const SCHEMA_VERSION: i64 = 3;
 
 /// Window kinds for the session and weekly limits; extra windows use their
 /// field name in the usage response (e.g. `seven_day_opus`).
@@ -40,7 +41,7 @@ const SAME_WINDOW_MS: i64 = 60_000;
 /// - `window_peaks`: the highest % a window reached, written once it has reset.
 /// - `fetches`: the outcome of every request to the usage endpoint.
 /// - `plans`: the account's plan, written when it changes.
-/// - `session_counts`: working/idle Claude Code sessions, written on change.
+/// - `session_counts`: working/waiting/idle Claude Code sessions, written on change.
 /// - `tokens`: token counts per API message, from Claude Code's transcripts
 ///   (`transcripts.rs`); `transcript_files` remembers how far each was read.
 const SCHEMA: &str = "
@@ -99,7 +100,8 @@ const SCHEMA: &str = "
         account TEXT    NOT NULL,
         at      INTEGER NOT NULL,
         active  INTEGER NOT NULL,
-        idle    INTEGER NOT NULL
+        idle    INTEGER NOT NULL,
+        waiting INTEGER NOT NULL DEFAULT 0
     );
     CREATE INDEX IF NOT EXISTS session_counts_account_time ON session_counts (account, at);
     CREATE INDEX IF NOT EXISTS session_counts_time ON session_counts (at);
@@ -443,9 +445,15 @@ impl History {
             let tx = c.unchecked_transaction()?;
             for (id, counts) in &changed {
                 tx.execute(
-                    "INSERT INTO session_counts (account, at, active, idle)
-                     VALUES (?1, ?2, ?3, ?4)",
-                    params![id, at.timestamp_millis(), counts.active, counts.idle],
+                    "INSERT INTO session_counts (account, at, active, idle, waiting)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![
+                        id,
+                        at.timestamp_millis(),
+                        counts.active,
+                        counts.idle,
+                        counts.waiting
+                    ],
                 )?;
             }
             tx.commit()?;
@@ -706,8 +714,31 @@ fn open_db(path: &std::path::Path) -> Result<Connection, Box<dyn std::error::Err
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "synchronous", "NORMAL")?;
     conn.execute_batch(SCHEMA)?;
+    migrate(&conn, version)?;
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     Ok(conn)
+}
+
+/// Brings tables that `SCHEMA` found already there up to date (it only
+/// creates missing ones). Old rows get the column default.
+fn migrate(conn: &Connection, version: i64) -> rusqlite::Result<()> {
+    if version < 3 && !has_column(conn, "session_counts", "waiting")? {
+        conn.execute_batch(
+            "ALTER TABLE session_counts ADD COLUMN waiting INTEGER NOT NULL DEFAULT 0",
+        )?;
+    }
+    Ok(())
+}
+
+fn has_column(conn: &Connection, table: &str, column: &str) -> rusqlite::Result<bool> {
+    let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})"))?;
+    let names = stmt.query_map([], |r| r.get::<_, String>(1))?;
+    for name in names {
+        if name? == column {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 fn columns(w: Option<&Window>) -> (Option<f64>, Option<i64>) {
@@ -927,6 +958,49 @@ mod tests {
         assert_eq!(tables, 2);
     }
 
+    #[test]
+    fn adds_waiting_to_a_version_2_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE);
+        {
+            let c = Connection::open(&path).unwrap();
+            c.execute_batch(
+                "CREATE TABLE session_counts (account TEXT NOT NULL, at INTEGER NOT NULL,
+                    active INTEGER NOT NULL, idle INTEGER NOT NULL);
+                 INSERT INTO session_counts VALUES ('/a', 1, 2, 3);
+                 PRAGMA user_version = 2;",
+            )
+            .unwrap();
+        }
+        let h = History::open(Some(dir.path().into()), 0);
+        h.set_tracking(false, true);
+        let c = SessionCounts {
+            active: 1,
+            waiting: 1,
+            idle: 0,
+        };
+        h.record_sessions(Utc::now(), [("/a", c)]);
+
+        let c = Connection::open(&path).unwrap();
+        let version: i64 = c
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, SCHEMA_VERSION);
+        let mut stmt = c
+            .prepare("SELECT active, idle, waiting FROM session_counts ORDER BY rowid")
+            .unwrap();
+        let rows: Vec<(u32, u32, u32)> = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(
+            rows,
+            [(2, 3, 0), (1, 0, 1)],
+            "old row kept, new one has waiting"
+        );
+    }
+
     fn fetches(dir: &std::path::Path) -> Vec<(String, Option<u16>, Option<i64>)> {
         let conn = Connection::open(dir.join(FILE)).unwrap();
         let mut stmt = conn
@@ -1042,7 +1116,11 @@ mod tests {
     fn records_session_counts_on_change() {
         let dir = tempfile::tempdir().unwrap();
         let h = History::open(Some(dir.path().into()), 90);
-        let c = |active, idle| SessionCounts { active, idle };
+        let c = |active, idle| SessionCounts {
+            active,
+            idle,
+            ..SessionCounts::default()
+        };
         let now = Utc::now();
         h.record_sessions(now, [("/a", c(0, 0)), ("/b", c(1, 0))]);
         h.record_sessions(now, [("/a", c(0, 0)), ("/b", c(1, 0))]);
@@ -1052,23 +1130,34 @@ mod tests {
         h.record_sessions(now, [("/a", c(2, 0))]);
         h.set_tracking(true, true);
         h.record_sessions(now, [("/a", c(1, 1))]);
+        h.record_sessions(
+            now,
+            [(
+                "/a",
+                SessionCounts {
+                    waiting: 1,
+                    ..c(1, 1)
+                },
+            )],
+        );
 
         let conn = Connection::open(dir.path().join(FILE)).unwrap();
         let mut stmt = conn
-            .prepare("SELECT account, active, idle FROM session_counts ORDER BY rowid")
+            .prepare("SELECT account, active, idle, waiting FROM session_counts ORDER BY rowid")
             .unwrap();
-        let rows: Vec<(String, u32, u32)> = stmt
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        let rows: Vec<(String, u32, u32, u32)> = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
             .unwrap()
             .map(Result::unwrap)
             .collect();
         assert_eq!(
             rows,
             [
-                ("/a".into(), 0, 0),
-                ("/b".into(), 1, 0),
-                ("/a".into(), 1, 1),
-                ("/a".into(), 1, 1)
+                ("/a".into(), 0, 0, 0),
+                ("/b".into(), 1, 0, 0),
+                ("/a".into(), 1, 1, 0),
+                ("/a".into(), 1, 1, 0),
+                ("/a".into(), 1, 1, 1)
             ]
         );
     }
@@ -1102,7 +1191,10 @@ mod tests {
         let now = Utc::now();
         let h = History::open(Some(dir.path().into()), 1);
         // Only session data, no usage fetches (e.g. *Track usage* off).
-        let busy = SessionCounts { active: 1, idle: 0 };
+        let busy = SessionCounts {
+            active: 1,
+            ..SessionCounts::default()
+        };
         h.record_sessions(now - TimeDelta::days(5), [("/a", busy)]);
         let count = || -> i64 {
             Connection::open(dir.path().join(FILE))

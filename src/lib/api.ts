@@ -21,7 +21,9 @@ export interface Usage {
 export interface SessionCounts {
   /** Claude Code sessions currently working. */
   active: number;
-  /** Running sessions waiting for input. */
+  /** Sessions blocked on the user (permission prompt, question, other dialog). */
+  waiting: number;
+  /** Running sessions at the prompt. */
   idle: number;
 }
 

@@ -596,7 +596,10 @@ mod tests {
             updated_at: None,
             plan: None,
             rate_limited: false,
-            sessions: SessionCounts { active, idle: 0 },
+            sessions: SessionCounts {
+                active,
+                ..SessionCounts::default()
+            },
         }
     }
 
