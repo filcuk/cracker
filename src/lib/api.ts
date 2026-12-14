@@ -81,6 +81,7 @@ export interface Charts {
 }
 
 export const getCharts = () => invoke<Charts>("get_charts");
+export const setShowCharts = (on: boolean) => invoke<void>("set_show_charts", { on });
 export const refreshNow = () => invoke<void>("refresh_now");
 
 export const onUsageUpdated = (cb: (s: Snapshot) => void): Promise<UnlistenFn> =>
@@ -176,6 +177,8 @@ export interface Settings {
   trackSessions: boolean;
   /** Translucent widget background (default off). */
   transparent: boolean;
+  /** Charts panel below the accounts (default off). */
+  showCharts: boolean;
   /** Look for a newer release on GitHub daily (default on). */
   checkForUpdates: boolean;
   /** The point of the widget that stays put when it resizes (default top-left). */

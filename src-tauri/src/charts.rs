@@ -455,7 +455,8 @@ fn per_day<Tz: TimeZone>(spans: &[(i64, i64)], tz: &Tz) -> HashMap<NaiveDate, i6
 /// Tokens per 1% of the session limit per account and day: tokens used
 /// while the session % rose, over how far it rose. Within one 5-hour window,
 /// tokens since the last rise count towards the next one; a new window
-/// starts over. Days with less than `MIN_DAY_PERCENT` of growth are left out.
+/// starts over. Days with less than `MIN_DAY_PERCENT` of growth, or no
+/// tokens on this computer, are left out.
 fn per_percent(
     usage: &HashMap<String, Vec<SessionPoint>>,
     tokens: &[Tok],
@@ -497,7 +498,9 @@ fn per_percent(
     }
     let mut out: Vec<DayPerPercent> = days
         .into_iter()
-        .filter(|(_, (_, percent))| *percent >= MIN_DAY_PERCENT)
+        // No tokens here while the % rose: used from elsewhere (another
+        // computer, claude.ai), so there's nothing to estimate from.
+        .filter(|(_, (used, percent))| *percent >= MIN_DAY_PERCENT && *used > 0)
         .map(|((day, account), (used, percent))| DayPerPercent {
             day: day.to_string(),
             account: account.to_owned(),
@@ -525,34 +528,34 @@ fn top_projects(projects: HashMap<&str, i64>) -> Vec<ProjectTokens> {
     out
 }
 
-/// Project folders without the dashed prefix they all share
-/// (`C--Users-me-GitHub-app` → `app`), cut at a `-`. A name that would be
-/// empty is kept whole.
+/// Short project names: each folder without the longest dashed prefix it
+/// shares with another project folder, cut at a `-`
+/// (`C--Users-me-GitHub-app` → `app` when `C--Users-me-GitHub-web` is there
+/// too), and without leading or trailing dashes. A folder that shares
+/// nothing (or would be left empty) keeps its whole name.
 fn short_names(folders: &[&str]) -> Vec<String> {
-    let Some(first) = folders.first() else {
-        return Vec::new();
-    };
-    let mut common = first.len();
-    for f in &folders[1..] {
-        common = common.min(
-            first
-                .bytes()
-                .zip(f.bytes())
-                .take_while(|(a, b)| a == b)
-                .count(),
-        );
-    }
-    // Back to just after the last `-` in the shared part (ASCII, so a char
-    // boundary).
-    let cut = first.as_bytes()[..common]
-        .iter()
-        .rposition(|&b| b == b'-')
-        .map_or(0, |i| i + 1);
     folders
         .iter()
-        .map(|f| match &f[cut..] {
-            "" => (*f).to_owned(),
-            rest => rest.to_owned(),
+        .enumerate()
+        .map(|(i, f)| {
+            let shared = folders
+                .iter()
+                .enumerate()
+                .filter(|(j, _)| *j != i)
+                .map(|(_, g)| f.bytes().zip(g.bytes()).take_while(|(a, b)| a == b).count())
+                .max()
+                .unwrap_or(0);
+            // Back to just after the last `-` in the shared part (ASCII, so a
+            // char boundary).
+            let cut = f.as_bytes()[..shared]
+                .iter()
+                .rposition(|&b| b == b'-')
+                .map_or(0, |i| i + 1);
+            match f[cut..].trim_matches('-') {
+                "" => f.trim_matches('-'),
+                rest => rest,
+            }
+            .to_owned()
         })
         .collect()
 }
@@ -580,9 +583,14 @@ mod tests {
             "C--Users-me-GitHub-cracker",
         ]);
         assert_eq!(names, ["orbit", "terrarium-climate-control", "cracker"]);
-        // A lone project keeps its last part; nothing shared keeps it whole.
-        assert_eq!(short_names(&["C--Users-me-app"]), ["app"]);
-        assert_eq!(short_names(&["abc", "xyz"]), ["abc", "xyz"]);
+        // Sharing nothing with the rest: whole, without edge dashes.
+        let names = short_names(&[
+            "C--Users-me-GitHub-orbit",
+            "C--Users-me-GitHub-app",
+            "--nas1-docker-",
+        ]);
+        assert_eq!(names, ["orbit", "app", "nas1-docker"]);
+        assert_eq!(short_names(&["C--Users-me-app"]), ["C--Users-me-app"]);
         // Shared prefix that isn't cut at a dash.
         assert_eq!(short_names(&["a-app", "a-apple"]), ["app", "apple"]);
         assert!(short_names(&[]).is_empty());

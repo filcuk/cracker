@@ -88,6 +88,12 @@ fn set_poll_interval(app: AppHandle, secs: Option<u64>) {
     });
 }
 
+/// Charts panel on or off (the widget's chart button).
+#[tauri::command]
+fn set_show_charts(app: AppHandle, on: bool) {
+    settings::update(&app, |s| s.show_charts = on);
+}
+
 #[tauri::command]
 fn set_auto_mode(app: AppHandle, mode: settings::AutoMode) {
     widget::set_auto_mode(&app, mode);
@@ -159,6 +165,7 @@ pub fn run() {
             get_mini_mode,
             set_mini_mode,
             set_auto_mode,
+            set_show_charts,
             set_poll_interval,
             set_hovered,
             fit_widget,

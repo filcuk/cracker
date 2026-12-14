@@ -31,12 +31,14 @@
     type AutoMode,
     setMiniMode,
     setPollInterval,
+    setShowCharts,
     type SessionCounts,
     type Settings,
     type Snapshot,
   } from "#lib/api.ts";
   import { playSound } from "#lib/sound.ts";
   // Deep imports: the package index pulls every icon into the build.
+  import ChartColumn from "@lucide/svelte/icons/chart-column";
   import ChevronsDownUp from "@lucide/svelte/icons/chevrons-down-up";
   import Maximize2 from "@lucide/svelte/icons/maximize-2";
   import Minimize2 from "@lucide/svelte/icons/minimize-2";
@@ -49,6 +51,7 @@
   import { formatCountdown, time } from "#lib/format.ts";
   import CountdownRing from "#lib/components/CountdownRing.svelte";
   import AccountCard from "#lib/components/AccountCard.svelte";
+  import ChartsPanel from "#lib/components/ChartsPanel.svelte";
   import SessionRing from "#lib/components/SessionRing.svelte";
 
   const appWindow = getCurrentWindow();
@@ -67,6 +70,7 @@
   let switching = $state(false);
   let switchTimer: ReturnType<typeof setTimeout> | undefined;
   let transparent = $state(false);
+  let showCharts = $state(false);
   let autoMode = $state<AutoMode>("off");
   let autoRefresh = $state(true);
   let pollIntervalSecs = $state(0);
@@ -161,6 +165,7 @@
 
   function applySettings(s: Settings) {
     transparent = s.transparent;
+    showCharts = s.showCharts;
     keepOnTop = s.keepOnTop;
     if (s.keepOnTop !== "off") lastOnTop = s.keepOnTop;
     autoRefresh = s.autoRefresh;
@@ -370,6 +375,17 @@
     {:else}
       <header>
         <span class="title">Cracker{#if version} <span class="version">v{version}</span>{/if}</span>
+        <!-- Charts panel under the accounts (hidden while every account is collapsed). -->
+        <button
+          class="icon"
+          class:active={showCharts}
+          title={showCharts ? "Hide charts" : "Show charts"}
+          aria-label="Charts"
+          aria-pressed={showCharts}
+          onclick={() => setShowCharts(!showCharts)}
+        >
+          <ChartColumn size={14} />
+        </button>
         <!-- Click: keep on top off, or back to the last mode. Hover: pick the mode.
              Green while on top; dim green for "while working" with nothing working. -->
         <HoverMenu
@@ -493,6 +509,10 @@
             onToggle={() => toggleCompact(account)}
           />
         {/each}
+        <!-- Hidden along with the accounts when auto-minimise has collapsed them all. -->
+        {#if showCharts && snapshot.accounts.some((a) => !isCompact(a))}
+          <ChartsPanel accounts={snapshot.accounts} polledAt={snapshot.polledAt} />
+        {/if}
       {/if}
     {/if}
   </main>

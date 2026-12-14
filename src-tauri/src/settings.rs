@@ -63,6 +63,8 @@ pub struct Settings {
     pub track_sessions: bool,
     /// Translucent widget background; off = opaque.
     pub transparent: bool,
+    /// Charts panel below the accounts in the full view.
+    pub show_charts: bool,
     /// Look for a newer release on GitHub daily (`updates.rs`).
     pub check_for_updates: bool,
     /// The point of the widget that stays put when its size changes.
@@ -90,6 +92,7 @@ impl Default for Settings {
             track_usage: false,
             track_sessions: false,
             transparent: false,
+            show_charts: false,
             check_for_updates: true,
             widget_anchor: Anchor::TopLeft,
             notifications: NotifySettings::default(),
@@ -474,6 +477,7 @@ mod tests {
             track_usage: false,
             track_sessions: false,
             transparent: false,
+            show_charts: true,
             check_for_updates: false,
             widget_anchor: Anchor::BottomRight,
             notifications: NotifySettings {
@@ -502,6 +506,7 @@ mod tests {
             track_usage: true,
             track_sessions: true,
             transparent: true,
+            show_charts: false,
             check_for_updates: true,
             widget_anchor: Anchor::TopLeft,
             notifications: NotifySettings::default(),
