@@ -182,6 +182,8 @@ export interface NotifySettings {
   sound: SoundSettings;
   /** A Claude Code turn finished. */
   turnDone: Channels;
+  /** A Claude Code session is waiting for the user (permission prompt, question). */
+  needsInput: Channels;
   /** The 5-hour window reset after reaching sessionResetPercent. */
   sessionReset: Channels;
   /** The 7-day window reset after reaching weekResetPercent. */

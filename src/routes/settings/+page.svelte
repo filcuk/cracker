@@ -66,10 +66,11 @@
     { key: "sound", label: "Sound" },
   ];
 
-  type EventKey = "turnDone" | "sessionReset" | "weekReset";
+  type EventKey = "turnDone" | "needsInput" | "sessionReset" | "weekReset";
   type PercentKey = "sessionResetPercent" | "weekResetPercent";
   const EVENTS: { key: EventKey; label: string; percent?: PercentKey }[] = [
     { key: "turnDone", label: "Claude finished" },
+    { key: "needsInput", label: "Claude needs input" },
     { key: "sessionReset", label: "Session reset", percent: "sessionResetPercent" },
     { key: "weekReset", label: "Weekly reset", percent: "weekResetPercent" },
   ];

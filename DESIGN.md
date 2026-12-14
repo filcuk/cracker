@@ -73,7 +73,8 @@ The refresh token is single-use: refreshing it ourselves would log Claude Code o
 Owned by `notify.rs`; settings under `notifications` in `settings.json`.
 
 - **Events:**
-  - **Claude finished:** an account's working session count (`sessions.active`) drops, i.e. a Claude Code turn ended (session went idle or closed). One alert per account per drop. Not on the first snapshot after start.
+  - **Claude finished:** an account's working session count (`sessions.active`) drops by more than its waiting count rose, i.e. a Claude Code turn ended (session went idle or closed), not just stopped for a prompt. One alert per account per drop. Not on the first snapshot after start.
+  - **Claude needs input:** an account's waiting session count (`sessions.waiting`) rises, i.e. a session is blocked on a permission prompt, question or other dialog. One alert per account per rise. Not on the first snapshot after start.
   - **Session reset / Weekly reset:** when a window reaches its threshold (`sessionResetPercent` / `weekResetPercent`, default 90, 1–100), a reminder is armed for its `resets_at` and fires once when that time passes, with the highest % seen. Reset times within 60s are the same window (jitter, as in the history). A 5s wall-clock check fires it, so a reset during sleep is announced right after resume. If the threshold is raised before the reset, the reminder is dropped. Armed reminders are kept in memory only: they're re-armed from the cached figures after a restart, but a reset that passed while the app wasn't running isn't announced.
 - **Detection** hooks into `poller::publish` (every published snapshot, demo mode included) and is pure logic (`Tracker`), unit-tested without I/O.
 - **Channels**, chosen per event (all off by default; an unconfigured channel is skipped):

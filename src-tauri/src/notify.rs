@@ -1,4 +1,5 @@
-//! Alerts: a Claude Code turn finished, or a session/weekly limit reset after
+//! Alerts: a Claude Code turn finished, a session needs the user's input, or
+//! a session/weekly limit reset after
 //! reaching a threshold. Sent to ntfy, an Apprise API server, a native
 //! desktop popup and/or a sound (played by the widget webview); each event
 //! picks its channels. See DESIGN.md ("Notifications").
@@ -14,6 +15,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_notification::NotificationExt;
 
 use crate::poller::Snapshot;
+use crate::sessions::SessionCounts;
 use crate::settings::SettingsStore;
 
 /// How often armed reset reminders are checked against the wall clock
@@ -46,6 +48,9 @@ pub struct NotifySettings {
     pub sound: SoundSettings,
     /// A Claude Code session finished working (went idle or ended).
     pub turn_done: Channels,
+    /// A Claude Code session is blocked on the user (permission prompt,
+    /// question or other dialog).
+    pub needs_input: Channels,
     /// The 5-hour window reset after reaching `session_reset_percent`.
     pub session_reset: Channels,
     /// The 7-day window reset after reaching `week_reset_percent`.
@@ -63,6 +68,7 @@ impl Default for NotifySettings {
             apprise: AppriseSettings::default(),
             sound: SoundSettings::default(),
             turn_done: Channels::default(),
+            needs_input: Channels::default(),
             session_reset: Channels::default(),
             week_reset: Channels::default(),
             session_reset_percent: 90,
@@ -182,6 +188,10 @@ enum Event {
         label: String,
         still_working: u32,
     },
+    NeedsInput {
+        label: String,
+        waiting: u32,
+    },
     Reset {
         window: Window,
         label: String,
@@ -193,6 +203,7 @@ impl Event {
     fn channels(&self, s: &NotifySettings) -> Channels {
         match self {
             Self::TurnDone { .. } => s.turn_done,
+            Self::NeedsInput { .. } => s.needs_input,
             Self::Reset {
                 window: Window::Session,
                 ..
@@ -214,6 +225,10 @@ impl Event {
                 label,
                 still_working,
             } => format!("{label}: Claude finished ({still_working} still working)"),
+            Self::NeedsInput { label, waiting: 1 } => format!("{label}: Claude needs your input"),
+            Self::NeedsInput { label, waiting } => {
+                format!("{label}: Claude needs your input ({waiting} sessions waiting)")
+            }
             Self::Reset {
                 window,
                 label,
@@ -232,6 +247,7 @@ impl Event {
     fn kind(&self) -> &'static str {
         match self {
             Self::TurnDone { .. } => "info",
+            Self::NeedsInput { .. } => "warning",
             Self::Reset { .. } => "success",
         }
     }
@@ -249,33 +265,44 @@ struct Armed {
 /// Detects events from snapshots. No I/O, so it's unit-tested directly.
 #[derive(Debug, Default)]
 struct Tracker {
-    /// Working sessions per account at the last snapshot; `None` before the
-    /// first one, so start-up doesn't count as sessions finishing.
-    active: Option<HashMap<String, u32>>,
+    /// Session counts per account at the last snapshot; `None` before the
+    /// first one, so start-up doesn't count as sessions finishing or waiting.
+    sessions: Option<HashMap<String, SessionCounts>>,
     armed: HashMap<(String, Window), Armed>,
 }
 
 impl Tracker {
-    /// One event per account whose working session count dropped.
-    fn turn_done(&mut self, snapshot: &Snapshot) -> Vec<Event> {
-        let now: HashMap<String, u32> = snapshot
-            .accounts
-            .iter()
-            .map(|a| (a.id.clone(), a.sessions.active))
-            .collect();
-        let events = match &self.active {
-            None => Vec::new(),
-            Some(prev) => snapshot
+    /// Per account: `NeedsInput` when its waiting count rose, `TurnDone` when
+    /// its working count dropped by more than that (a session that stopped
+    /// for a permission prompt hasn't finished).
+    fn session_events(&mut self, snapshot: &Snapshot) -> Vec<Event> {
+        let mut events = Vec::new();
+        if let Some(prev) = &self.sessions {
+            for a in &snapshot.accounts {
+                let Some(p) = prev.get(&a.id) else { continue };
+                let now = a.sessions;
+                let newly_waiting = now.waiting.saturating_sub(p.waiting);
+                if newly_waiting > 0 {
+                    events.push(Event::NeedsInput {
+                        label: a.label.clone(),
+                        waiting: now.waiting,
+                    });
+                }
+                if p.active.saturating_sub(now.active) > newly_waiting {
+                    events.push(Event::TurnDone {
+                        label: a.label.clone(),
+                        still_working: now.active,
+                    });
+                }
+            }
+        }
+        self.sessions = Some(
+            snapshot
                 .accounts
                 .iter()
-                .filter(|a| prev.get(&a.id).is_some_and(|&p| a.sessions.active < p))
-                .map(|a| Event::TurnDone {
-                    label: a.label.clone(),
-                    still_working: a.sessions.active,
-                })
+                .map(|a| (a.id.clone(), a.sessions))
                 .collect(),
-        };
-        self.active = Some(now);
+        );
         events
     }
 
@@ -387,7 +414,7 @@ pub fn on_snapshot(app: &AppHandle, snapshot: &Snapshot) {
             s.week_reset_percent.into(),
             Utc::now(),
         );
-        tracker.turn_done(snapshot)
+        tracker.session_events(snapshot)
     };
     dispatch(app, &s, events);
 }
@@ -575,7 +602,6 @@ mod tests {
     use super::*;
     use crate::accounts::Source;
     use crate::poller::{AccountUsage, Status};
-    use crate::sessions::SessionCounts;
     use crate::usage::{self, Usage};
 
     fn account(id: &str, active: u32, session: Option<(f64, DateTime<Utc>)>) -> AccountUsage {
@@ -614,20 +640,100 @@ mod tests {
     fn turn_done_on_drop_only() {
         let mut t = Tracker::default();
         // First snapshot: nothing, even with sessions.
-        assert!(t.turn_done(&snap(vec![account("a", 2, None)])).is_empty());
+        assert!(
+            t.session_events(&snap(vec![account("a", 2, None)]))
+                .is_empty()
+        );
         // Rise: nothing.
-        assert!(t.turn_done(&snap(vec![account("a", 3, None)])).is_empty());
+        assert!(
+            t.session_events(&snap(vec![account("a", 3, None)]))
+                .is_empty()
+        );
         // Drop: one event per account.
         assert_eq!(
-            t.turn_done(&snap(vec![account("a", 1, None), account("b", 0, None)])),
+            t.session_events(&snap(vec![account("a", 1, None), account("b", 0, None)])),
             [Event::TurnDone {
                 label: "La".into(),
                 still_working: 1
             }]
         );
         // New account "b" now known; its drop counts.
-        t.turn_done(&snap(vec![account("b", 1, None)]));
-        assert_eq!(t.turn_done(&snap(vec![account("b", 0, None)])).len(), 1);
+        t.session_events(&snap(vec![account("b", 1, None)]));
+        assert_eq!(
+            t.session_events(&snap(vec![account("b", 0, None)])).len(),
+            1
+        );
+    }
+
+    fn with_sessions(id: &str, active: u32, waiting: u32, idle: u32) -> AccountUsage {
+        AccountUsage {
+            sessions: SessionCounts {
+                active,
+                waiting,
+                idle,
+            },
+            ..account(id, active, None)
+        }
+    }
+
+    #[test]
+    fn waiting_is_needs_input_not_turn_done() {
+        let mut t = Tracker::default();
+        // First snapshot: nothing, even with a waiting session.
+        assert!(
+            t.session_events(&snap(vec![with_sessions("a", 2, 1, 0)]))
+                .is_empty()
+        );
+        // A working session stops for a permission prompt.
+        assert_eq!(
+            t.session_events(&snap(vec![with_sessions("a", 1, 2, 0)])),
+            [Event::NeedsInput {
+                label: "La".into(),
+                waiting: 2
+            }]
+        );
+        // Approved: back to working, nothing.
+        assert!(
+            t.session_events(&snap(vec![with_sessions("a", 2, 1, 0)]))
+                .is_empty()
+        );
+        // One finishes while another starts waiting: both.
+        assert_eq!(
+            t.session_events(&snap(vec![with_sessions("a", 0, 2, 1)])),
+            [
+                Event::NeedsInput {
+                    label: "La".into(),
+                    waiting: 2
+                },
+                Event::TurnDone {
+                    label: "La".into(),
+                    still_working: 0
+                }
+            ]
+        );
+        // Waiting session answered and its turn ends: nothing (never working
+        // in between at a snapshot).
+        assert!(
+            t.session_events(&snap(vec![with_sessions("a", 0, 1, 2)]))
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn needs_input_body() {
+        let one = Event::NeedsInput {
+            label: "L".into(),
+            waiting: 1,
+        };
+        assert_eq!(one.body(), "L: Claude needs your input");
+        let two = Event::NeedsInput {
+            label: "L".into(),
+            waiting: 2,
+        };
+        assert_eq!(
+            two.body(),
+            "L: Claude needs your input (2 sessions waiting)"
+        );
     }
 
     #[test]
