@@ -51,6 +51,36 @@ export interface Snapshot {
 }
 
 export const getSnapshot = () => invoke<Snapshot>("get_snapshot");
+
+/** Tokens: input + output + cache writes. Days are local `YYYY-MM-DD`. */
+export interface DayTokens {
+  day: string;
+  tokens: number;
+}
+
+/** Chart data (see src-tauri/src/charts.rs), for the snapshot's accounts. */
+export interface Charts {
+  /** Which history toggles are on (Settings › History). */
+  tracking: { usage: boolean; sessions: boolean };
+  /** Last 30 days, oldest first. */
+  daily: DayTokens[];
+  /** From the Monday on or before 59 days ago to today. */
+  calendar: DayTokens[];
+  /** Tokens by weekday (0 = Monday) and local hour, last 60 days. */
+  heatmap: number[][];
+  /** Weekly windows per account, oldest first; `open`: the current one. */
+  weekPeaks: { account: string; resetsAt: string; peak: number; open: boolean }[];
+  /** Last 14 days: time any session was working / waiting for the user. */
+  activity: { day: string; activeSecs: number; waitingSecs: number }[];
+  /** Top 6 projects, last 30 days; `name` is the short form of `folder`. */
+  projects: { name: string; folder: string; tokens: number }[];
+  /** Estimated tokens per 1% of the session limit, per day and account. */
+  perPercent: { day: string; account: string; tokens: number }[];
+  /** Last 30 days: input, cache writes and cache reads. */
+  cache: { day: string; input: number; write: number; read: number }[];
+}
+
+export const getCharts = () => invoke<Charts>("get_charts");
 export const refreshNow = () => invoke<void>("refresh_now");
 
 export const onUsageUpdated = (cb: (s: Snapshot) => void): Promise<UnlistenFn> =>

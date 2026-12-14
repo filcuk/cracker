@@ -1,0 +1,747 @@
+//! Data for the widget's charts panel, read from the usage history
+//! (`history.sqlite3`). Summed over the shown accounts (per account where the
+//! figure is a percentage); days and hours are local time. Only aggregates
+//! leave Rust. See DESIGN.md ("Charts").
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use chrono::{DateTime, Datelike, Local, NaiveDate, NaiveTime, TimeDelta, TimeZone, Timelike, Utc};
+use rusqlite::{Connection, params_from_iter, types::Value};
+use serde::Serialize;
+use tauri::{AppHandle, Manager};
+
+use crate::history::{self, History};
+use crate::poller::Poller;
+
+/// Days in the token bar chart, the cache chart and tokens per 1%.
+const DAILY_DAYS: i64 = 30;
+/// Days in the calendar grid (it starts on the Monday before) and heatmap.
+const CALENDAR_DAYS: i64 = 60;
+const ACTIVITY_DAYS: i64 = 14;
+const TOP_PROJECTS: usize = 6;
+/// Closed weekly windows kept per account (plus the open one).
+const WEEK_PEAKS: usize = 12;
+/// Longest stretch one session-count row is taken to last: counts are only
+/// written on change, so a computer asleep (or a crash) would otherwise
+/// stretch the last state over the gap.
+const SEGMENT_CAP_MS: i64 = 2 * 60 * 60 * 1000;
+/// A day's tokens per 1% needs at least this much session % growth;
+/// below it one rounding step skews the figure.
+const MIN_DAY_PERCENT: f64 = 3.0;
+
+#[derive(Debug, Default, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Charts {
+    pub tracking: Tracking,
+    /// Last `DAILY_DAYS` days, oldest first, zero-filled.
+    pub daily: Vec<DayTokens>,
+    /// From the Monday on or before `CALENDAR_DAYS - 1` days ago to today.
+    pub calendar: Vec<DayTokens>,
+    /// Tokens by local weekday (0 = Monday) and hour, last `CALENDAR_DAYS` days.
+    pub heatmap: Vec<[i64; 24]>,
+    pub week_peaks: Vec<WeekPeak>,
+    /// Last `ACTIVITY_DAYS` days, oldest first.
+    pub activity: Vec<DayActivity>,
+    /// Top projects of the last `DAILY_DAYS` days, most tokens first.
+    pub projects: Vec<ProjectTokens>,
+    pub per_percent: Vec<DayPerPercent>,
+    /// Last `DAILY_DAYS` days, oldest first.
+    pub cache: Vec<DayCache>,
+}
+
+/// Which history toggles are on (Settings: *Track usage*, *Track sessions*).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize)]
+pub struct Tracking {
+    pub usage: bool,
+    pub sessions: bool,
+}
+
+/// `tokens`: input + output + cache writes (cache reads are in `cache`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DayTokens {
+    /// Local date, `YYYY-MM-DD`.
+    pub day: String,
+    pub tokens: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WeekPeak {
+    pub account: String,
+    pub resets_at: DateTime<Utc>,
+    pub peak: f64,
+    /// The current window (peak so far).
+    pub open: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DayActivity {
+    pub day: String,
+    /// Time any shown account had a session working.
+    pub active_secs: i64,
+    /// Time any shown account had a session waiting for the user.
+    pub waiting_secs: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ProjectTokens {
+    /// Short name: the folder without the prefix all projects share.
+    pub name: String,
+    /// Claude Code's project folder name (the working directory, dashed).
+    pub folder: String,
+    pub tokens: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DayPerPercent {
+    pub day: String,
+    pub account: String,
+    /// Estimated tokens per 1% of the session limit.
+    pub tokens: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DayCache {
+    pub day: String,
+    pub input: i64,
+    /// Cache writes (5 min and 1 h).
+    pub write: i64,
+    /// Cache reads.
+    pub read: i64,
+}
+
+#[tauri::command]
+pub async fn get_charts(app: AppHandle) -> Charts {
+    let accounts: Vec<String> = app
+        .state::<Arc<Poller>>()
+        .snapshot()
+        .accounts
+        .into_iter()
+        .map(|a| a.id)
+        .collect();
+    tauri::async_runtime::spawn_blocking(move || {
+        build(&app.state::<History>(), &accounts, Utc::now(), &Local)
+    })
+    .await
+    .unwrap_or_default()
+}
+
+/// One API message's tokens.
+#[derive(Debug, Clone, Default)]
+struct Tok {
+    account: String,
+    at: i64,
+    project: Option<String>,
+    input: i64,
+    output: i64,
+    read: i64,
+    write: i64,
+}
+
+impl Tok {
+    fn tokens(&self) -> i64 {
+        self.input + self.output + self.write
+    }
+}
+
+/// One `session_counts` row.
+#[derive(Debug, Clone, Copy)]
+struct Counts {
+    at: i64,
+    active: bool,
+    waiting: bool,
+}
+
+/// One `usage` row's session figure.
+#[derive(Debug, Clone, Copy)]
+struct SessionPoint {
+    at: i64,
+    percent: f64,
+    resets_at: i64,
+}
+
+pub fn build<Tz: TimeZone>(
+    history: &History,
+    accounts: &[String],
+    now: DateTime<Utc>,
+    tz: &Tz,
+) -> Charts {
+    let tracking = Tracking {
+        usage: history.tracks_usage(),
+        sessions: history.tracks_sessions(),
+    };
+    let today = now.with_timezone(tz).date_naive();
+    let days =
+        |n: i64| -> Vec<NaiveDate> { (0..n).rev().map(|i| today - TimeDelta::days(i)).collect() };
+    let calendar_from = monday_on_or_before(today - TimeDelta::days(CALENDAR_DAYS - 1));
+    let daily_from = today - TimeDelta::days(DAILY_DAYS - 1);
+    let activity_from = today - TimeDelta::days(ACTIVITY_DAYS - 1);
+    let calendar_days: Vec<NaiveDate> = calendar_from
+        .iter_days()
+        .take_while(|d| *d <= today)
+        .collect();
+
+    let loaded = history.read("read chart data", |c| {
+        let tokens = load_tokens(c, accounts, day_start(tz, calendar_from))?;
+        let counts = load_counts(c, accounts, day_start(tz, activity_from) - SEGMENT_CAP_MS)?;
+        let usage = load_session_points(c, accounts, day_start(tz, daily_from))?;
+        let peaks = load_week_peaks(c, accounts)?;
+        Ok((tokens, counts, usage, peaks))
+    });
+    let Some((tokens, counts, usage, week_peaks)) = loaded else {
+        return Charts {
+            tracking,
+            ..Charts::default()
+        };
+    };
+
+    let day_of = |ms: i64| local(tz, ms).date_naive();
+    let mut per_day: HashMap<NaiveDate, (i64, i64, i64, i64)> = HashMap::new();
+    let mut heatmap = vec![[0i64; 24]; 7];
+    let mut projects: HashMap<&str, i64> = HashMap::new();
+    for t in &tokens {
+        let at = local(tz, t.at);
+        let day = at.date_naive();
+        let e = per_day.entry(day).or_default();
+        e.0 += t.tokens();
+        e.1 += t.input;
+        e.2 += t.write;
+        e.3 += t.read;
+        heatmap[at.weekday().num_days_from_monday() as usize][at.hour() as usize] += t.tokens();
+        if day >= daily_from
+            && let Some(p) = &t.project
+        {
+            *projects.entry(p.as_str()).or_default() += t.tokens();
+        }
+    }
+    let day_tokens = |d: &NaiveDate| DayTokens {
+        day: d.to_string(),
+        tokens: per_day.get(d).map_or(0, |e| e.0),
+    };
+
+    Charts {
+        tracking,
+        daily: days(DAILY_DAYS).iter().map(day_tokens).collect(),
+        calendar: calendar_days.iter().map(day_tokens).collect(),
+        heatmap,
+        week_peaks,
+        activity: activity(&counts, &days(ACTIVITY_DAYS), now.timestamp_millis(), tz),
+        projects: top_projects(projects),
+        per_percent: per_percent(&usage, &tokens, &day_of),
+        cache: days(DAILY_DAYS)
+            .iter()
+            .map(|d| {
+                let e = per_day.get(d).copied().unwrap_or_default();
+                DayCache {
+                    day: d.to_string(),
+                    input: e.1,
+                    write: e.2,
+                    read: e.3,
+                }
+            })
+            .collect(),
+    }
+}
+
+fn local<Tz: TimeZone>(tz: &Tz, ms: i64) -> DateTime<Tz> {
+    DateTime::from_timestamp_millis(ms)
+        .unwrap_or_default()
+        .with_timezone(tz)
+}
+
+/// Unix ms of local midnight starting `day` (the first one, or an
+/// approximation if it falls in a DST gap).
+fn day_start<Tz: TimeZone>(tz: &Tz, day: NaiveDate) -> i64 {
+    let midnight = day.and_time(NaiveTime::MIN);
+    tz.from_local_datetime(&midnight).earliest().map_or_else(
+        || midnight.and_utc().timestamp_millis(),
+        |t| t.timestamp_millis(),
+    )
+}
+
+fn monday_on_or_before(day: NaiveDate) -> NaiveDate {
+    day - TimeDelta::days(i64::from(day.weekday().num_days_from_monday()))
+}
+
+/// `account IN (?1, ?2, …)` and its values, numbered from `first`.
+fn accounts_in(accounts: &[String], first: usize) -> (String, Vec<Value>) {
+    let marks: Vec<String> = (first..first + accounts.len())
+        .map(|i| format!("?{i}"))
+        .collect();
+    let values = accounts.iter().map(|a| Value::Text(a.clone())).collect();
+    (format!("account IN ({})", marks.join(", ")), values)
+}
+
+fn load_tokens(c: &Connection, accounts: &[String], since: i64) -> rusqlite::Result<Vec<Tok>> {
+    let (filter, mut args) = accounts_in(accounts, 2);
+    args.insert(0, Value::Integer(since));
+    let mut stmt = c.prepare(&format!(
+        "SELECT account, at, project, input, output, cache_read,
+                cache_write_5m + cache_write_1h
+         FROM tokens WHERE at >= ?1 AND {filter} ORDER BY at"
+    ))?;
+    let rows = stmt.query_map(params_from_iter(&args), |r| {
+        Ok(Tok {
+            account: r.get(0)?,
+            at: r.get(1)?,
+            project: r.get(2)?,
+            input: r.get(3)?,
+            output: r.get(4)?,
+            read: r.get(5)?,
+            write: r.get(6)?,
+        })
+    })?;
+    rows.collect()
+}
+
+/// Session-count rows per account, oldest first.
+fn load_counts(
+    c: &Connection,
+    accounts: &[String],
+    since: i64,
+) -> rusqlite::Result<HashMap<String, Vec<Counts>>> {
+    let (filter, mut args) = accounts_in(accounts, 2);
+    args.insert(0, Value::Integer(since));
+    let mut stmt = c.prepare(&format!(
+        "SELECT account, at, active, waiting FROM session_counts
+         WHERE at >= ?1 AND {filter} ORDER BY at, rowid"
+    ))?;
+    let rows = stmt.query_map(params_from_iter(&args), |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            Counts {
+                at: r.get(1)?,
+                active: r.get::<_, i64>(2)? > 0,
+                waiting: r.get::<_, i64>(3)? > 0,
+            },
+        ))
+    })?;
+    let mut out: HashMap<String, Vec<Counts>> = HashMap::new();
+    for row in rows {
+        let (account, counts) = row?;
+        out.entry(account).or_default().push(counts);
+    }
+    Ok(out)
+}
+
+/// Session figures per account, oldest first.
+fn load_session_points(
+    c: &Connection,
+    accounts: &[String],
+    since: i64,
+) -> rusqlite::Result<HashMap<String, Vec<SessionPoint>>> {
+    let (filter, mut args) = accounts_in(accounts, 2);
+    args.insert(0, Value::Integer(since));
+    let mut stmt = c.prepare(&format!(
+        "SELECT account, fetched_at, session_percent, session_resets_at FROM usage
+         WHERE fetched_at >= ?1 AND {filter}
+           AND session_percent IS NOT NULL AND session_resets_at IS NOT NULL
+         ORDER BY fetched_at"
+    ))?;
+    let rows = stmt.query_map(params_from_iter(&args), |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            SessionPoint {
+                at: r.get(1)?,
+                percent: r.get(2)?,
+                resets_at: r.get(3)?,
+            },
+        ))
+    })?;
+    let mut out: HashMap<String, Vec<SessionPoint>> = HashMap::new();
+    for row in rows {
+        let (account, point) = row?;
+        out.entry(account).or_default().push(point);
+    }
+    Ok(out)
+}
+
+/// The last `WEEK_PEAKS` closed weekly windows of each account and its open
+/// one, oldest first.
+fn load_week_peaks(c: &Connection, accounts: &[String]) -> rusqlite::Result<Vec<WeekPeak>> {
+    let mut out = Vec::new();
+    let mut stmt = c.prepare(
+        "SELECT resets_at, peak_percent FROM window_peaks
+         WHERE account = ?1 AND kind = ?2 ORDER BY resets_at DESC LIMIT ?3",
+    )?;
+    for account in accounts {
+        let closed = stmt.query_map(
+            rusqlite::params![account, history::WEEK, WEEK_PEAKS as i64],
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, f64>(1)?)),
+        )?;
+        let mut rows = closed.collect::<rusqlite::Result<Vec<_>>>()?;
+        rows.reverse();
+        let open = history::last_window(c, account, history::WEEK)?;
+        let peak = |resets_at: i64, peak: f64, open: bool| WeekPeak {
+            account: account.clone(),
+            resets_at: DateTime::from_timestamp_millis(resets_at).unwrap_or_default(),
+            peak,
+            open,
+        };
+        out.extend(rows.into_iter().map(|(r, p)| peak(r, p, false)));
+        if let Some(w) = open {
+            out.push(peak(w.resets_at, w.peak, true));
+        }
+    }
+    Ok(out)
+}
+
+/// Time any account had a session working, and waiting, per local day.
+fn activity<Tz: TimeZone>(
+    counts: &HashMap<String, Vec<Counts>>,
+    days: &[NaiveDate],
+    now: i64,
+    tz: &Tz,
+) -> Vec<DayActivity> {
+    let (mut active, mut waiting) = (Vec::new(), Vec::new());
+    for rows in counts.values() {
+        for (i, row) in rows.iter().enumerate() {
+            let next = rows.get(i + 1).map_or(now, |n| n.at);
+            let end = next.min(row.at + SEGMENT_CAP_MS).min(now);
+            if end <= row.at {
+                continue;
+            }
+            if row.active {
+                active.push((row.at, end));
+            }
+            if row.waiting {
+                waiting.push((row.at, end));
+            }
+        }
+    }
+    let active = per_day(&union(active), tz);
+    let waiting = per_day(&union(waiting), tz);
+    days.iter()
+        .map(|d| DayActivity {
+            day: d.to_string(),
+            active_secs: active.get(d).copied().unwrap_or(0) / 1000,
+            waiting_secs: waiting.get(d).copied().unwrap_or(0) / 1000,
+        })
+        .collect()
+}
+
+/// Merges overlapping `(start, end)` intervals.
+fn union(mut spans: Vec<(i64, i64)>) -> Vec<(i64, i64)> {
+    spans.sort_unstable();
+    let mut out: Vec<(i64, i64)> = Vec::with_capacity(spans.len());
+    for (start, end) in spans {
+        match out.last_mut() {
+            Some(last) if start <= last.1 => last.1 = last.1.max(end),
+            _ => out.push((start, end)),
+        }
+    }
+    out
+}
+
+/// Milliseconds of the spans in each local day (split at midnight).
+fn per_day<Tz: TimeZone>(spans: &[(i64, i64)], tz: &Tz) -> HashMap<NaiveDate, i64> {
+    let mut out = HashMap::new();
+    for &(mut start, end) in spans {
+        while start < end {
+            let day = local(tz, start).date_naive();
+            let next = day
+                .succ_opt()
+                .map_or(end, |d| day_start(tz, d))
+                .clamp(start + 1, end);
+            *out.entry(day).or_default() += next - start;
+            start = next;
+        }
+    }
+    out
+}
+
+/// Tokens per 1% of the session limit per account and day: tokens used
+/// while the session % rose, over how far it rose. Within one 5-hour window,
+/// tokens since the last rise count towards the next one; a new window
+/// starts over. Days with less than `MIN_DAY_PERCENT` of growth are left out.
+fn per_percent(
+    usage: &HashMap<String, Vec<SessionPoint>>,
+    tokens: &[Tok],
+    day_of: &impl Fn(i64) -> NaiveDate,
+) -> Vec<DayPerPercent> {
+    // Running token totals per account, to sum any span quickly.
+    let mut totals: HashMap<&str, (Vec<i64>, Vec<i64>)> = HashMap::new();
+    for t in tokens {
+        let (ats, sums) = totals.entry(t.account.as_str()).or_default();
+        ats.push(t.at);
+        sums.push(sums.last().copied().unwrap_or(0) + t.tokens());
+    }
+    let upto = |account: &str, at: i64| -> i64 {
+        totals.get(account).map_or(0, |(ats, sums)| {
+            let n = ats.partition_point(|&t| t <= at);
+            if n == 0 { 0 } else { sums[n - 1] }
+        })
+    };
+
+    let mut days: HashMap<(NaiveDate, &str), (i64, f64)> = HashMap::new();
+    for (account, points) in usage {
+        let mut anchor: Option<SessionPoint> = None;
+        for &p in points {
+            match anchor {
+                Some(a) if (p.resets_at - a.resets_at).abs() <= history::SAME_WINDOW_MS => {
+                    if p.percent > a.percent {
+                        let used = upto(account, p.at) - upto(account, a.at);
+                        let e = days.entry((day_of(p.at), account.as_str())).or_default();
+                        e.0 += used;
+                        e.1 += p.percent - a.percent;
+                        anchor = Some(p);
+                    } else if p.percent < a.percent {
+                        anchor = Some(p);
+                    }
+                }
+                _ => anchor = Some(p),
+            }
+        }
+    }
+    let mut out: Vec<DayPerPercent> = days
+        .into_iter()
+        .filter(|(_, (_, percent))| *percent >= MIN_DAY_PERCENT)
+        .map(|((day, account), (used, percent))| DayPerPercent {
+            day: day.to_string(),
+            account: account.to_owned(),
+            tokens: used as f64 / percent,
+        })
+        .collect();
+    out.sort_by(|a, b| (&a.day, &a.account).cmp(&(&b.day, &b.account)));
+    out
+}
+
+fn top_projects(projects: HashMap<&str, i64>) -> Vec<ProjectTokens> {
+    let folders: Vec<&str> = projects.keys().copied().collect();
+    let names = short_names(&folders);
+    let mut out: Vec<ProjectTokens> = folders
+        .iter()
+        .zip(names)
+        .map(|(folder, name)| ProjectTokens {
+            name,
+            folder: (*folder).to_owned(),
+            tokens: projects[folder],
+        })
+        .collect();
+    out.sort_by(|a, b| b.tokens.cmp(&a.tokens).then_with(|| a.name.cmp(&b.name)));
+    out.truncate(TOP_PROJECTS);
+    out
+}
+
+/// Project folders without the dashed prefix they all share
+/// (`C--Users-me-GitHub-app` → `app`), cut at a `-`. A name that would be
+/// empty is kept whole.
+fn short_names(folders: &[&str]) -> Vec<String> {
+    let Some(first) = folders.first() else {
+        return Vec::new();
+    };
+    let mut common = first.len();
+    for f in &folders[1..] {
+        common = common.min(
+            first
+                .bytes()
+                .zip(f.bytes())
+                .take_while(|(a, b)| a == b)
+                .count(),
+        );
+    }
+    // Back to just after the last `-` in the shared part (ASCII, so a char
+    // boundary).
+    let cut = first.as_bytes()[..common]
+        .iter()
+        .rposition(|&b| b == b'-')
+        .map_or(0, |i| i + 1);
+    folders
+        .iter()
+        .map(|f| match &f[cut..] {
+            "" => (*f).to_owned(),
+            rest => rest.to_owned(),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::FixedOffset;
+
+    const H: i64 = 60 * 60 * 1000;
+
+    fn ms(s: &str) -> i64 {
+        DateTime::parse_from_rfc3339(s).unwrap().timestamp_millis()
+    }
+
+    fn date(s: &str) -> NaiveDate {
+        s.parse().unwrap()
+    }
+
+    #[test]
+    fn short_names_drop_the_shared_prefix() {
+        let names = short_names(&[
+            "C--Users-me-GitHub-orbit",
+            "C--Users-me-GitHub-terrarium-climate-control",
+            "C--Users-me-GitHub-cracker",
+        ]);
+        assert_eq!(names, ["orbit", "terrarium-climate-control", "cracker"]);
+        // A lone project keeps its last part; nothing shared keeps it whole.
+        assert_eq!(short_names(&["C--Users-me-app"]), ["app"]);
+        assert_eq!(short_names(&["abc", "xyz"]), ["abc", "xyz"]);
+        // Shared prefix that isn't cut at a dash.
+        assert_eq!(short_names(&["a-app", "a-apple"]), ["app", "apple"]);
+        assert!(short_names(&[]).is_empty());
+    }
+
+    #[test]
+    fn spans_merge_and_split_at_local_midnight() {
+        let tz = FixedOffset::east_opt(2 * 3600).unwrap();
+        // 21:00–23:00 UTC is 23:00–01:00 local: one hour each side.
+        let spans = union(vec![
+            (ms("2026-12-01T21:00:00Z"), ms("2026-12-01T22:00:00Z")),
+            (ms("2026-12-01T21:30:00Z"), ms("2026-12-01T23:00:00Z")),
+        ]);
+        assert_eq!(spans.len(), 1);
+        let days = per_day(&spans, &tz);
+        assert_eq!(days[&date("2026-12-01")], H);
+        assert_eq!(days[&date("2026-12-02")], H);
+    }
+
+    #[test]
+    fn activity_caps_segments_and_unions_accounts() {
+        let tz = FixedOffset::east_opt(0).unwrap();
+        let at = |s: &str, active: bool, waiting: bool| Counts {
+            at: ms(s),
+            active,
+            waiting,
+        };
+        let counts = HashMap::from([
+            (
+                "a".to_owned(),
+                vec![
+                    // Working 1h, then waiting 30 min, then idle.
+                    at("2026-12-01T10:00:00Z", true, false),
+                    at("2026-12-01T11:00:00Z", false, true),
+                    at("2026-12-01T11:30:00Z", false, false),
+                    // Working with no later row (asleep): capped at 2h.
+                    at("2026-12-01T18:00:00Z", true, false),
+                ],
+            ),
+            (
+                "b".to_owned(),
+                // Overlaps a's first hour by 30 min.
+                vec![
+                    at("2026-12-01T10:30:00Z", true, false),
+                    at("2026-12-01T11:30:00Z", false, false),
+                ],
+            ),
+        ]);
+        let now = ms("2026-12-02T12:00:00Z");
+        let out = activity(&counts, &[date("2026-12-01"), date("2026-12-02")], now, &tz);
+        // 10:00–11:30 (union) + 18:00–20:00 (cap) = 3.5h working.
+        assert_eq!(out[0].active_secs, 3 * 3600 + 1800);
+        assert_eq!(out[0].waiting_secs, 1800);
+        assert_eq!((out[1].active_secs, out[1].waiting_secs), (0, 0));
+        // A zero row written at exit ends the stretch.
+        let mut counts = counts;
+        counts
+            .get_mut("a")
+            .unwrap()
+            .push(at("2026-12-01T18:30:00Z", false, false));
+        let out = activity(&counts, &[date("2026-12-01")], now, &tz);
+        assert_eq!(out[0].active_secs, 2 * 3600);
+    }
+
+    #[test]
+    fn per_percent_follows_each_window() {
+        let tz = FixedOffset::east_opt(0).unwrap();
+        let reset1 = ms("2026-12-01T15:00:00Z");
+        let reset2 = ms("2026-12-01T20:00:00Z");
+        let p = |s: &str, percent: f64, resets_at: i64| SessionPoint {
+            at: ms(s),
+            percent,
+            resets_at,
+        };
+        let usage = HashMap::from([(
+            "a".to_owned(),
+            vec![
+                p("2026-12-01T10:00:00Z", 0.0, reset1),
+                // Flat: its tokens count towards the next rise.
+                p("2026-12-01T10:10:00Z", 0.0, reset1 + 500),
+                p("2026-12-01T10:20:00Z", 2.0, reset1),
+                // New window: starts over (the rise across the reset is ignored).
+                p("2026-12-01T15:10:00Z", 1.0, reset2),
+                p("2026-12-01T15:20:00Z", 3.0, reset2),
+            ],
+        )]);
+        let tok = |s: &str, n: i64| Tok {
+            account: "a".into(),
+            at: ms(s),
+            input: n,
+            ..Tok::default()
+        };
+        let tokens = [
+            tok("2026-12-01T10:05:00Z", 1000),
+            tok("2026-12-01T10:15:00Z", 3000),
+            tok("2026-12-01T12:00:00Z", 99_999), // between windows: ignored
+            tok("2026-12-01T15:15:00Z", 2000),
+        ];
+        let day_of = |ms: i64| local(&tz, ms).date_naive();
+        let out = per_percent(&usage, &tokens, &day_of);
+        // (4000 + 2000) tokens over (2 + 2)%.
+        assert_eq!(
+            out,
+            [DayPerPercent {
+                day: "2026-12-01".into(),
+                account: "a".into(),
+                tokens: 1500.0,
+            }]
+        );
+        // Under MIN_DAY_PERCENT of growth: left out.
+        let usage = HashMap::from([("a".to_owned(), usage["a"][..3].to_vec())]);
+        assert!(per_percent(&usage, &tokens, &day_of).is_empty());
+    }
+
+    #[test]
+    fn builds_from_the_database_in_local_days() {
+        let dir = tempfile::tempdir().unwrap();
+        let history = History::open(Some(dir.path().to_path_buf()), 0);
+        let conn = Connection::open(dir.path().join(history::FILE)).unwrap();
+        let insert = |account: &str, id: &str, at: &str, project: &str, input: i64, read: i64| {
+            conn.execute(
+                "INSERT INTO tokens (account, message_id, at, project, sidechain, input, output,
+                    thinking, cache_read, cache_write_5m, cache_write_1h, web_search, web_fetch)
+                 VALUES (?1, ?2, ?3, ?4, 0, ?5, 10, 0, ?6, 5, 0, 0, 0)",
+                rusqlite::params![account, id, ms(at), project, input, read],
+            )
+            .unwrap();
+        };
+        // 23:30 UTC on the 13th is 01:30 on the 14th at UTC+2 (a Monday).
+        insert("a", "1", "2026-12-13T23:30:00Z", "x-one", 100, 1000);
+        insert("a", "2", "2026-12-14T08:00:00Z", "x-two", 200, 0);
+        insert("hidden", "3", "2026-12-14T08:00:00Z", "x-two", 5000, 0);
+        conn.execute(
+            "INSERT INTO window_peaks (account, kind, resets_at, peak_percent, recorded_at)
+             VALUES ('a', 'week', ?1, 80.0, ?1)",
+            [ms("2026-12-10T00:00:00Z")],
+        )
+        .unwrap();
+
+        let tz = FixedOffset::east_opt(2 * 3600).unwrap();
+        let now = ms("2026-12-14T12:00:00Z");
+        let now = DateTime::from_timestamp_millis(now).unwrap();
+        let charts = build(&history, &["a".into()], now, &tz);
+
+        assert_eq!(charts.daily.len(), 30);
+        let today = charts.daily.last().unwrap();
+        assert_eq!(today.day, "2026-12-14");
+        // input + output + cache write, both messages, hidden account left out.
+        assert_eq!(today.tokens, 100 + 15 + 200 + 15);
+        assert_eq!(charts.calendar.first().unwrap().day, "2026-10-12"); // a Monday
+        assert_eq!(charts.calendar.last().unwrap().day, "2026-12-14");
+        assert_eq!(charts.heatmap[0][1], 115);
+        assert_eq!(charts.heatmap[0][10], 215);
+        let last = charts.cache.last().unwrap();
+        assert_eq!((last.input, last.write, last.read), (300, 10, 1000));
+        let names: Vec<&str> = charts.projects.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["two", "one"]);
+        assert_eq!(charts.week_peaks.len(), 1);
+        assert!(!charts.week_peaks[0].open);
+        assert_eq!(charts.activity.len(), 14);
+    }
+}

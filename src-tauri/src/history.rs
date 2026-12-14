@@ -26,11 +26,11 @@ const SCHEMA_VERSION: i64 = 3;
 /// Window kinds for the session and weekly limits; extra windows use their
 /// field name in the usage response (e.g. `seven_day_opus`).
 const SESSION: &str = "session";
-const WEEK: &str = "week";
+pub(crate) const WEEK: &str = "week";
 
 /// A window whose `resets_at` moves by less than this is the same window
 /// (the endpoint's reset times jitter by fractions of a second).
-const SAME_WINDOW_MS: i64 = 60_000;
+pub(crate) const SAME_WINDOW_MS: i64 = 60_000;
 
 /// Times are Unix milliseconds (UTC); percentages 0–100. A missing window
 /// (e.g. no weekly figure) is `NULL`. `account` is the account id (its
@@ -216,9 +216,9 @@ pub struct Plan {
 
 /// The window currently being watched for one account and kind.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct OpenWindow {
-    resets_at: i64,
-    peak: f64,
+pub(crate) struct OpenWindow {
+    pub resets_at: i64,
+    pub peak: f64,
 }
 
 pub struct History {
@@ -466,6 +466,11 @@ impl History {
         self.prune_now_and_then(at);
     }
 
+    /// Whether usage figures are being recorded now.
+    pub fn tracks_usage(&self) -> bool {
+        self.track_usage.load(Ordering::Relaxed)
+    }
+
     /// Whether session data is being recorded now.
     pub fn tracks_sessions(&self) -> bool {
         self.track_sessions.load(Ordering::Relaxed)
@@ -627,6 +632,20 @@ impl History {
         });
     }
 
+    /// Runs a read on the connection (`None`: no database, or it failed,
+    /// which is logged). For charts (`charts.rs`).
+    pub fn read<T>(
+        &self,
+        what: &str,
+        f: impl FnOnce(&Connection) -> rusqlite::Result<T>,
+    ) -> Option<T> {
+        let conn = self.conn.lock().unwrap();
+        let conn = conn.as_ref()?;
+        f(conn)
+            .inspect_err(|e| log::warn!("failed to {what}: {e}"))
+            .ok()
+    }
+
     fn with_conn(&self, what: &str, f: impl FnOnce(&Connection) -> rusqlite::Result<()>) {
         if let Some(conn) = self.conn.lock().unwrap().as_ref()
             && let Err(e) = f(conn)
@@ -639,7 +658,11 @@ impl History {
 /// The last recorded window of this kind and its peak so far, so a restart
 /// carries on watching it. Rows within `SAME_WINDOW_MS` of its reset time
 /// count as the same window.
-fn last_window(c: &Connection, account: &str, kind: &str) -> rusqlite::Result<Option<OpenWindow>> {
+pub(crate) fn last_window(
+    c: &Connection,
+    account: &str,
+    kind: &str,
+) -> rusqlite::Result<Option<OpenWindow>> {
     use rusqlite::types::Value;
     let mut args = vec![Value::Text(account.to_owned())];
     let (table, percent, resets_at, filter) = match kind {

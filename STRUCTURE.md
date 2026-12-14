@@ -36,6 +36,7 @@ src-tauri/               Rust backend (Tauri 2)
     cache.rs             Last figures + backoff saved across restarts (usage.json)
     history.rs           Usage history log (SQLite, history.sqlite3) + retention
     transcripts.rs       Token usage read incrementally from Claude Code transcripts
+    charts.rs            Chart data for the widget (aggregates from the history)
     notify.rs            Alerts (Claude finished, limit resets) to ntfy / Apprise API / desktop popup / sound
     demo.rs              Demo mode: dummy accounts from a JSON file (CRACKER_DEMO)
     widget.rs            Widget window: always on top, mini mode, show/hide/toggle, auto-minimise countdown (paused on hover), fit to content around the anchor, saved placement (widget.json)

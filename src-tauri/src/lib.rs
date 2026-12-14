@@ -1,5 +1,6 @@
 mod accounts;
 mod cache;
+mod charts;
 mod credentials;
 mod demo;
 mod history;
@@ -170,6 +171,7 @@ pub fn run() {
             settings_ui::set_autostart,
             settings_ui::pick_folder,
             settings_ui::check_new_folder,
+            charts::get_charts,
             notify::test_notification,
             notify::read_custom_sound,
             settings_ui::pick_sound_file,
@@ -177,9 +179,11 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app, event| {
-            // In case a move save is still pending.
-            if let tauri::RunEvent::ExitRequested { .. } = event {
-                widget::save_position(app);
+            match event {
+                // In case a move save is still pending.
+                tauri::RunEvent::ExitRequested { .. } => widget::save_position(app),
+                tauri::RunEvent::Exit => poller::record_exit(app),
+                _ => {}
             }
         });
 }

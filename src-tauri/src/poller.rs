@@ -465,6 +465,22 @@ fn record_sessions(history: &History, snapshot: &Snapshot, at: DateTime<Utc>) {
     );
 }
 
+/// At quit: closes the accounts' session stretches in the history (zero
+/// counts), so charts don't count time after the app stopped watching.
+pub fn record_exit(app: &AppHandle) {
+    if crate::demo::path_from_env().is_some() {
+        return;
+    }
+    let snapshot = app.state::<Arc<Poller>>().snapshot();
+    app.state::<History>().record_sessions(
+        Utc::now(),
+        snapshot
+            .accounts
+            .iter()
+            .map(|a| (a.id.as_str(), SessionCounts::default())),
+    );
+}
+
 /// Reads new token usage from the shown accounts' transcripts in the
 /// background (session tracking only). Not called in demo mode.
 fn scan_transcripts(app: &AppHandle, snapshot: &Snapshot) {
