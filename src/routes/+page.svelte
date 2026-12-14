@@ -97,22 +97,14 @@
         ? "Refresh now (the last fetch was rate limited)"
         : "Refresh now",
   );
-  // The refresh menu's note: a problem with the last fetch, then the next
-  // automatic refresh. Timed from when the pointer enters ↻ (menu opening).
+  // The refresh menu's note: the next automatic refresh. Timed from when the
+  // pointer enters ↻ (menu opening).
   let refreshHoverAt = $state(Date.now());
   const refreshNote = $derived.by(() => {
-    const lines: string[] = [];
-    if (fetchTone === "crit") lines.push("Last refresh failed");
-    if (fetchTone === "warn") lines.push("Last refresh rate limited");
-    if (!autoRefresh) {
-      lines.push("Off: click to refresh");
-    } else if (nextAt) {
-      const left = Date.parse(nextAt) - refreshHoverAt;
-      lines.push(
-        left > 0 ? `Next in ${formatCountdown(left)} (${time(new Date(nextAt))})` : "Next due now",
-      );
-    }
-    return lines.join("\n");
+    if (!autoRefresh) return "Off: click to refresh";
+    if (!nextAt) return "";
+    const left = Date.parse(nextAt) - refreshHoverAt;
+    return left > 0 ? `Next in ${formatCountdown(left)} (${time(new Date(nextAt))})` : "Next due now";
   });
   const fetchRing = $derived.by(() => {
     if (!nextFrom || !nextAt) return null;
@@ -405,6 +397,7 @@
              the tint shows it (dimmer for collapse only), the ring its countdown. -->
         <HoverMenu
           heading="Auto-minimise"
+          subheading="Click the button to minimise now"
           onroom={(px) => (menuRoom = px)}
           items={[
             {
