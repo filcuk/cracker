@@ -107,14 +107,25 @@ pub fn get_settings_view(app: AppHandle) -> SettingsView {
 #[tauri::command]
 /// The Settings page's edit: `settings` is its copy of `base` with the
 /// user's change. Only what it changed is applied (`settings::merge_edits`).
-pub fn save_settings(app: AppHandle, base: Settings, settings: Settings) -> SettingsView {
+/// Both arrive as plain JSON, so a bad value is reported with its field name
+/// rather than as Tauri's bare "invalid args".
+pub fn save_settings(
+    app: AppHandle,
+    base: serde_json::Value,
+    settings: serde_json::Value,
+) -> Result<SettingsView, String> {
+    let mut result = Ok(());
     settings::update(&app, |s| {
         // Only `pick_sound_file` sets the custom sound (see there).
         let custom_file = s.notifications.sound.custom_file.clone();
-        *s = settings::merge_edits(s, &base, &settings);
+        match settings::merge_edits(s, &base, &settings) {
+            Ok(merged) => *s = merged,
+            Err(e) => result = Err(e),
+        }
         s.notifications.sound.custom_file = custom_file;
     });
-    view(&app)
+    result.inspect_err(|e| log::warn!("settings not saved: {e}"))?;
+    Ok(view(&app))
 }
 
 #[tauri::command]

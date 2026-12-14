@@ -1,6 +1,9 @@
 <script lang="ts">
   // Settings window. Every change is saved immediately (no Save button).
   import { onMount } from "svelte";
+  import { fly } from "svelte/transition";
+  // Deep import: the package index pulls every icon into the build.
+  import X from "@lucide/svelte/icons/x";
   import {
     checkNewFolder,
     getUpdate,
@@ -85,6 +88,11 @@
   let dragVolume = $state<number | null>(null);
 
   let update = $state<Update | null>(null);
+
+  /** Transition length, or 0 for reduced motion. */
+  function motion(ms: number) {
+    return matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : ms;
+  }
 
   onMount(() => {
     load();
@@ -241,7 +249,15 @@
       >
     </p>
   {/if}
-  {#if error}<p class="error banner" role="alert">{error}</p>{/if}
+  {#if error}
+    <!-- Fixed to the window's top edge, so it's seen however far down the change was made. -->
+    <div class="toast" role="alert" transition:fly={{ y: -12, duration: motion(160) }}>
+      <span>{error}</span>
+      <button class="icon-button" aria-label="Dismiss" title="Dismiss" onclick={() => (error = "")}>
+        <X size={14} />
+      </button>
+    </div>
+  {/if}
   {#if view}
     <section>
       <h2>Widget</h2>
@@ -888,18 +904,47 @@
     color: var(--crit);
     font-size: 12px;
   }
-  /* Save errors: kept in view at the top while scrolling. */
   .banner {
-    position: sticky;
-    top: 0;
-    z-index: 1;
     margin-bottom: 12px;
     padding: 6px 10px;
     border-radius: 6px;
-    background: color-mix(in srgb, var(--crit) 15%, var(--bg-opaque));
+  }
+  /* Errors float over the page at the top of the window. */
+  .toast {
+    position: fixed;
+    top: 8px;
+    left: 12px;
+    right: 12px;
+    z-index: 10;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 8px 8px 8px 12px;
+    border-radius: 8px;
+    border: 1px solid color-mix(in srgb, var(--crit) 50%, transparent);
+    background: color-mix(in srgb, var(--crit) 18%, var(--bg-opaque));
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+    color: var(--text);
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  .toast span {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  button.icon-button {
+    display: grid;
+    place-items: center;
+    padding: 2px;
+    border: 0;
+    background: none;
+    color: var(--muted);
+  }
+  button.icon-button:hover {
+    color: var(--text);
   }
   .update {
-    position: static; /* only save errors stay in view */
     display: flex;
     align-items: center;
     gap: 8px;

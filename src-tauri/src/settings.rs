@@ -259,21 +259,41 @@ fn read(path: &Path) -> Settings {
 /// `current`: only top-level fields that differ between `base` and
 /// `edited` are taken, so changes made meanwhile elsewhere (the widget's
 /// buttons, the tray, auto-minimise) aren't reverted by a stale copy.
-pub fn merge_edits(current: &Settings, base: &Settings, edited: &Settings) -> Settings {
-    let to_map = |s: &Settings| match serde_json::to_value(s) {
-        Ok(serde_json::Value::Object(m)) => m,
-        _ => serde_json::Map::new(),
+///
+/// Takes the page's JSON as is, so a field it got wrong is reported by name
+/// (`Err`) instead of rejecting the whole command before it runs.
+pub fn merge_edits(
+    current: &Settings,
+    base: &serde_json::Value,
+    edited: &serde_json::Value,
+) -> Result<Settings, String> {
+    use serde_json::{Map, Value};
+    let (Value::Object(base), Value::Object(edited)) = (base, edited) else {
+        return Err("settings edit is not an object".into());
     };
-    let (base, edited) = (to_map(base), to_map(edited));
-    let mut merged = to_map(current);
+    let mut merged = match serde_json::to_value(current) {
+        Ok(Value::Object(m)) => m,
+        _ => Map::new(),
+    };
+    let mut changed = Map::new();
     for (key, value) in edited {
-        if base.get(&key) != Some(&value) {
-            merged.insert(key, value);
+        if base.get(key) != Some(value) {
+            merged.insert(key.clone(), value.clone());
+            changed.insert(key.clone(), value.clone());
         }
     }
-    serde_json::from_value(serde_json::Value::Object(merged)).unwrap_or_else(|e| {
-        log::warn!("failed to merge settings edits: {e}");
-        current.clone()
+    serde_json::from_value(Value::Object(merged)).map_err(|e| {
+        // Name the changed field that doesn't parse on its own.
+        let field = changed.into_iter().find_map(|(key, value)| {
+            let one = Value::Object(Map::from_iter([(key.clone(), value)]));
+            serde_json::from_value::<Settings>(one)
+                .is_err()
+                .then_some(key)
+        });
+        match field {
+            Some(field) => format!("invalid value for `{field}`: {e}"),
+            None => e.to_string(),
+        }
     })
 }
 
@@ -517,7 +537,8 @@ mod tests {
             mini_mode: true,
             ..base.clone()
         };
-        let merged = merge_edits(&current, &base, &edited);
+        let json = |s: &Settings| serde_json::to_value(s).unwrap();
+        let merged = merge_edits(&current, &json(&base), &json(&edited)).unwrap();
         assert!(merged.mini_mode, "not reverted");
         assert_eq!(merged.labels["/a"], "Work");
         // A field the page did change wins.
@@ -526,8 +547,27 @@ mod tests {
             always_on_top: true,
             ..base.clone()
         };
-        let merged = merge_edits(&current, &base, &edited);
+        let merged = merge_edits(&current, &json(&base), &json(&edited)).unwrap();
         assert!(merged.always_on_top && merged.mini_mode);
+    }
+
+    #[test]
+    fn merge_reports_a_bad_field_by_name() {
+        let current = Settings::default();
+        let base = serde_json::to_value(&current).unwrap();
+        let mut edited = base.clone();
+        edited["pollIntervalSecs"] = serde_json::json!(90.5);
+        let err = merge_edits(&current, &base, &edited).unwrap_err();
+        assert!(err.contains("`pollIntervalSecs`"), "{err}");
+        // A bad field the page didn't change (stale, unparseable copy) is ignored.
+        let mut base = base;
+        base["historyRetentionDays"] = serde_json::json!("x");
+        let mut edited = base.clone();
+        edited["transparent"] = serde_json::json!(false);
+        let merged = merge_edits(&current, &base, &edited).unwrap();
+        assert!(!merged.transparent);
+        assert_eq!(merged.history_retention_days, 90);
+        assert!(merge_edits(&current, &serde_json::json!(1), &edited).is_err());
     }
 
     #[test]
