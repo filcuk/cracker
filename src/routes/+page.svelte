@@ -41,8 +41,8 @@
   import PinOff from "@lucide/svelte/icons/pin-off";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import SettingsIcon from "@lucide/svelte/icons/settings";
-  import WandSparkles from "@lucide/svelte/icons/wand-sparkles";
   import X from "@lucide/svelte/icons/x";
+  import HoverMenu from "#lib/components/HoverMenu.svelte";
   import { formatCountdown, time } from "#lib/format.ts";
   import CountdownRing from "#lib/components/CountdownRing.svelte";
   import AccountCard from "#lib/components/AccountCard.svelte";
@@ -109,6 +109,8 @@
   /** Transparent box around `main` that the window is sized to; taller than
    *  `main` only while the auto-minimise menu needs the room. */
   let frame: HTMLElement;
+  /** Height the frame needs while a header menu is open (0: none open). */
+  let menuRoom = $state(0);
 
   onMount(() => {
     getSnapshot().then((s) => (snapshot = s));
@@ -297,7 +299,7 @@
     return manual.get(a.id) ?? autoCompact(a);
   }
 
-  /** Hover menu under the wand: pick a level, or turn off the current one. */
+  /** Auto-minimise menu under the minimise button: pick a level, or turn off the current one. */
   function pickAutoMode(mode: AutoMode) {
     setAutoMode(autoMode === mode ? "off" : mode);
   }
@@ -321,7 +323,7 @@
   };
 </script>
 
-<div class="frame" bind:this={frame}>
+<div class="frame" bind:this={frame} style:min-height={menuRoom ? `${menuRoom}px` : null}>
   <!-- Dragging is a mouse-only affordance; all actions are real buttons. -->
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <main
@@ -361,57 +363,45 @@
         >
           {#if onTop}<PinOff size={14} />{:else}<Pin size={14} />{/if}
         </button>
-        <!-- Click: full auto-minimise on/off. Hover (or keyboard focus): pick a level.
-             No `title` here or in the menu: native tooltips open below the pointer
-             (over the menu) and can't be moved; the labelled menu explains it. -->
-        <div class="auto-menu">
-          <button
-            class="icon"
-            class:active={autoMode === "mini"}
-            class:partial={autoMode === "collapse"}
-            aria-label="Auto-minimise ({AUTO_LEVEL[autoMode]})"
-            aria-pressed={autoMode === "mini"}
-            onclick={() => setAutoMode(autoMode === "mini" ? "off" : "mini")}
-          >
-            <WandSparkles size={14} />
-            {#if pending}
-              {#key pending.id}<CountdownRing
-                  durationMs={pending.ms}
-                  elapsedMs={pending.elapsedMs}
-                  paused={pending.paused}
-                />{/key}
-            {/if}
-          </button>
-          <div class="drop">
-            <div class="pill" role="group" aria-labelledby="auto-menu-heading">
-              <span class="pill-heading" id="auto-menu-heading">Auto-minimise</span>
-              <button
-                class="item"
-                class:active={autoMode === "collapse"}
-                aria-pressed={autoMode === "collapse"}
-                onclick={() => pickAutoMode("collapse")}
-              >
-                <ChevronsDownUp size={14} />Collapse accounts
-              </button>
-              <button
-                class="item"
-                class:active={autoMode === "mini"}
-                aria-pressed={autoMode === "mini"}
-                onclick={() => pickAutoMode("mini")}
-              >
-                <Minimize2 size={14} />Minimise
-              </button>
-            </div>
-          </div>
-        </div>
-        <button
-          class="icon"
-          title="Mini mode: session usage only"
-          aria-label="Mini mode"
-          onclick={() => setMiniMode(true)}
+        <!-- Click: mini mode now. Hover (or keyboard focus): the auto-minimise level;
+             the tint shows it (dimmer for collapse only), the ring its countdown. -->
+        <HoverMenu
+          heading="Auto-minimise"
+          onroom={(px) => (menuRoom = px)}
+          items={[
+            {
+              label: "Collapse accounts",
+              icon: ChevronsDownUp,
+              active: autoMode === "collapse",
+              onclick: () => pickAutoMode("collapse"),
+            },
+            {
+              label: "Minimise",
+              icon: Minimize2,
+              active: autoMode === "mini",
+              onclick: () => pickAutoMode("mini"),
+            },
+          ]}
         >
-          <Minimize2 size={14} />
-        </button>
+          {#snippet trigger()}
+            <button
+              class="icon"
+              class:active={autoMode === "mini"}
+              class:partial={autoMode === "collapse"}
+              aria-label="Mini mode (auto-minimise {AUTO_LEVEL[autoMode]})"
+              onclick={() => setMiniMode(true)}
+            >
+              <Minimize2 size={14} />
+              {#if pending}
+                {#key pending.id}<CountdownRing
+                    durationMs={pending.ms}
+                    elapsedMs={pending.elapsedMs}
+                    paused={pending.paused}
+                  />{/key}
+              {/if}
+            </button>
+          {/snippet}
+        </HoverMenu>
         <button
           class="icon tone {fetchTone ?? ''}"
           title={refreshTip}
@@ -536,92 +526,17 @@
   .icon.active {
     color: var(--ok);
   }
-  /* Wand at the collapse-only level. */
+  /* A header button at a partial level (e.g. collapse-only auto-minimise). */
   .icon.partial {
     color: var(--ok);
     opacity: 0.55;
   }
-  /* Auto-minimise level menu: a vertical pill dropping from the wand. Opens
-     after a short hover (so passing over the wand doesn't flash it) and
-     lingers briefly on leave so the pointer can reach it. */
-  .auto-menu {
-    position: relative;
-    display: inline-flex;
-  }
-  .drop {
-    position: absolute;
-    top: 100%;
-    left: 50%;
-    z-index: 10;
-    transform: translateX(-50%);
-    width: max-content;
-    padding-top: 4px; /* hover bridge between the wand and the pill */
-    visibility: hidden;
-    opacity: 0;
-    transition:
-      opacity 80ms linear 120ms,
-      visibility 0s linear 200ms;
-  }
-  .auto-menu:hover .drop,
-  .auto-menu:has(:focus-visible) .drop {
-    visibility: visible;
-    opacity: 1;
-    transition:
-      opacity 80ms linear 150ms,
-      visibility 0s linear 150ms;
-  }
-  .auto-menu:has(:focus-visible) .drop {
-    transition: none; /* keyboard: open at once */
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .drop,
-    .auto-menu:hover .drop {
-      transition: visibility 0s linear 150ms;
-    }
-  }
-  .pill {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: 3px;
-    border-radius: 14px;
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    background: var(--bg-opaque);
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
-  }
-  .pill-heading {
-    padding: 2px 8px 1px;
-    font-size: 10px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    white-space: nowrap;
-    color: var(--muted);
-  }
-  .item {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    height: 24px;
-    padding: 0 10px 0 7px;
-    border-radius: 12px;
-    font-size: 12px;
-    white-space: nowrap;
-    color: inherit;
-  }
-  .item.active {
-    color: var(--ok);
-    background: color-mix(in srgb, var(--ok) 12%, transparent);
-  }
-  /* The window fits the frame: while the menu is open, the frame (not
+  /* The window fits the frame: while a header menu is open, the frame (not
      `main`, so the background doesn't stretch) grows to make room for it
-     when the content is shorter (no accounts, or one collapsed). */
+     when the content is shorter (no accounts, or one collapsed); see
+     `menuRoom`. */
   .frame {
     width: max-content;
-  }
-  .frame:has(.auto-menu:hover),
-  .frame:has(.auto-menu :focus-visible) {
-    min-height: 118px;
   }
   /* Refresh button (↻ and its countdown ring) after a problem fetch. */
   .tone.warn {

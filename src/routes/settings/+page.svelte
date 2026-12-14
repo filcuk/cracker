@@ -272,7 +272,7 @@
       <p class="hint">One line of session rings.</p>
       <label class="field">
         <span>Auto-minimise</span>
-        <!-- Same setting as the widget's wand and its hover menu. -->
+        <!-- Same setting as the hover menu on the widget's minimise button. -->
         <select
           class="select"
           value={view.settings.autoMode}
