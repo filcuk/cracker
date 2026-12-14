@@ -22,6 +22,7 @@
     type AutoMode,
     type Channel,
     type NotifySettings,
+    type OnTop,
     type Settings,
     type SettingsView,
   } from "#lib/api.ts";
@@ -350,17 +351,23 @@
           {/if}
         </select>
       </label>
-      <label class="check">
-        <input
-          type="checkbox"
-          checked={view.settings.alwaysOnTop}
+      <label class="field">
+        <span>Keep on top</span>
+        <!-- Same setting as the widget's pin and its hover menu. -->
+        <select
+          class="select"
+          value={view.settings.keepOnTop}
           onchange={(e) => {
-            const v = e.currentTarget.checked;
-            save((s) => (s.alwaysOnTop = v));
+            const v = e.currentTarget.value as OnTop;
+            save((s) => (s.keepOnTop = v));
           }}
-        />
-        Keep on top of other windows
+        >
+          <option value="off">Off</option>
+          <option value="always">Always</option>
+          <option value="working">While a session is working</option>
+        </select>
       </label>
+      <p class="hint">Keeps the widget above other windows.</p>
       <label
         class="field"
         title="The point of the widget that stays put when it changes size, e.g. when minimising or collapsing an account. Not on Wayland."

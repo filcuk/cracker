@@ -54,8 +54,12 @@ export const refreshNow = () => invoke<void>("refresh_now");
 export const onUsageUpdated = (cb: (s: Snapshot) => void): Promise<UnlistenFn> =>
   listen<Snapshot>("usage-updated", (e) => cb(e.payload));
 
+/** Whether the widget is on top right now (follows sessions for "working"). */
 export const getAlwaysOnTop = () => invoke<boolean>("get_always_on_top");
-export const setAlwaysOnTop = (on: boolean) => invoke<void>("set_always_on_top", { on });
+
+/** Keep-on-top mode: never, always, or only while a Claude Code session is working. */
+export type OnTop = "off" | "always" | "working";
+export const setKeepOnTop = (mode: OnTop) => invoke<void>("set_keep_on_top", { mode });
 
 export const onAlwaysOnTopChanged = (cb: (on: boolean) => void): Promise<UnlistenFn> =>
   listen<boolean>("always-on-top-changed", (e) => cb(e.payload));
@@ -120,7 +124,8 @@ export interface Settings {
   pollIntervalSecs: number;
   /** Fetch every pollIntervalSecs; off: only on *Refresh now* (default on). */
   autoRefresh: boolean;
-  alwaysOnTop: boolean;
+  /** When the widget stays above other windows (default always). */
+  keepOnTop: OnTop;
   /** Compact one-line widget showing session rings only. */
   miniMode: boolean;
   /** `collapse`: collapse idle accounts; `mini`: also go mini when no Claude

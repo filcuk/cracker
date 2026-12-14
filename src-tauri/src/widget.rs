@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, Size};
 
-use crate::settings::{AutoMode, SettingsStore};
+use crate::settings::{AutoMode, OnTop, SettingsStore};
 
 pub const WINDOW: &str = "main";
 pub const ON_TOP_EVENT: &str = "always-on-top-changed";
@@ -174,13 +174,26 @@ impl WidgetState {
     }
 }
 
-/// User toggle (widget button, tray, settings): persisted via settings.
-pub fn set_always_on_top(app: &AppHandle, on: bool) {
-    crate::settings::update(app, |s| s.always_on_top = on);
+/// User choice (widget pin and its menu, tray, settings): persisted via
+/// settings, which apply it (`settings::apply_changes`).
+pub fn set_keep_on_top(app: &AppHandle, mode: OnTop) {
+    crate::settings::update(app, |s| s.keep_on_top = mode);
 }
 
-/// Apply "always on top" to the window, remember it and tell all windows.
-pub fn apply_always_on_top(app: &AppHandle, on: bool) {
+/// Put the window on top or not as `mode` says for the current sessions,
+/// and refresh the tray (it shows the mode, which may change without the
+/// window's state changing).
+pub fn apply_keep_on_top(app: &AppHandle, mode: OnTop) {
+    let on = mode.applies(sessions_busy(app));
+    if on != app.state::<WidgetState>().always_on_top() {
+        apply_always_on_top(app, on);
+    } else {
+        crate::tray::refresh(app);
+    }
+}
+
+/// Apply "on top" to the window, remember it and tell all windows.
+fn apply_always_on_top(app: &AppHandle, on: bool) {
     if let Some(win) = app.get_webview_window(WINDOW)
         && let Err(e) = win.set_always_on_top(on)
     {
@@ -237,8 +250,11 @@ pub fn on_sessions(app: &AppHandle, busy: bool) {
     let Some(mini) = auto_mini_target(prev, busy) else {
         return;
     };
-    cancel_pending(app);
     let settings = app.state::<SettingsStore>().get();
+    if settings.keep_on_top == OnTop::Working {
+        apply_keep_on_top(app, settings.keep_on_top);
+    }
+    cancel_pending(app);
     if settings.auto_mode != AutoMode::Mini || settings.mini_mode == mini {
         return;
     }

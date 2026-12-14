@@ -23,7 +23,8 @@
     onUsageUpdated,
     openSettings,
     refreshNow,
-    setAlwaysOnTop,
+    setKeepOnTop,
+    type OnTop,
     setAutoMode,
     setHovered,
     type AutoMiniPending,
@@ -39,7 +40,6 @@
   import Maximize2 from "@lucide/svelte/icons/maximize-2";
   import Minimize2 from "@lucide/svelte/icons/minimize-2";
   import Pin from "@lucide/svelte/icons/pin";
-  import PinOff from "@lucide/svelte/icons/pin-off";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import SettingsIcon from "@lucide/svelte/icons/settings";
   import X from "@lucide/svelte/icons/x";
@@ -55,7 +55,11 @@
   const SWITCH_MS = 80;
 
   let snapshot = $state<Snapshot | null>(null);
+  /** On top right now (Rust applies the mode). */
   let onTop = $state(false);
+  let keepOnTop = $state<OnTop>("always");
+  /** What a click on the pin turns back on (the last mode that wasn't off). */
+  let lastOnTop = $state<Exclude<OnTop, "off">>("always");
   /** Mode on screen; lags the requested mode during the switch animation. */
   let mini = $state(false);
   /** The view is faded out mid-switch (see `showMode`). */
@@ -164,6 +168,8 @@
 
   function applySettings(s: Settings) {
     transparent = s.transparent;
+    keepOnTop = s.keepOnTop;
+    if (s.keepOnTop !== "off") lastOnTop = s.keepOnTop;
     autoRefresh = s.autoRefresh;
     pollIntervalSecs = s.pollIntervalSecs;
     autoMode = s.autoMode;
@@ -328,6 +334,12 @@
     refreshNow().catch(() => (refreshing = false));
   }
 
+  const ON_TOP: { mode: OnTop; label: string }[] = [
+    { mode: "off", label: "Off" },
+    { mode: "always", label: "Always" },
+    { mode: "working", label: "While working" },
+  ];
+
   const AUTO_LEVEL: Record<AutoMode, string> = {
     off: "off",
     collapse: "collapse accounts",
@@ -365,16 +377,30 @@
     {:else}
       <header>
         <span class="title">Cracker{#if version} <span class="version">v{version}</span>{/if}</span>
-        <button
-          class="icon"
-          class:active={onTop}
-          title={onTop ? "Stop keeping on top" : "Keep on top of other windows"}
-          aria-label="Keep on top"
-          aria-pressed={onTop}
-          onclick={() => setAlwaysOnTop(!onTop)}
+        <!-- Click: keep on top off, or back to the last mode. Hover: pick the mode.
+             Green while on top; dim green for "while working" with nothing working. -->
+        <HoverMenu
+          heading="Keep on top"
+          onroom={(px) => (menuRoom = px)}
+          items={ON_TOP.map((o) => ({
+            label: o.label,
+            active: keepOnTop === o.mode,
+            onclick: () => setKeepOnTop(o.mode),
+          }))}
         >
-          {#if onTop}<PinOff size={14} />{:else}<Pin size={14} />{/if}
-        </button>
+          {#snippet trigger()}
+            <button
+              class="icon"
+              class:active={onTop}
+              class:partial={!onTop && keepOnTop === "working"}
+              aria-label="Keep on top ({ON_TOP.find((o) => o.mode === keepOnTop)?.label.toLowerCase()})"
+              aria-pressed={keepOnTop !== "off"}
+              onclick={() => setKeepOnTop(keepOnTop === "off" ? lastOnTop : "off")}
+            >
+              <Pin size={14} />
+            </button>
+          {/snippet}
+        </HoverMenu>
         <!-- Click: mini mode now. Hover (or keyboard focus): the auto-minimise level;
              the tint shows it (dimmer for collapse only), the ring its countdown. -->
         <HoverMenu

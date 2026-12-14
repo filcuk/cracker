@@ -37,7 +37,10 @@ pub struct Settings {
     /// once for an account never fetched). The interval is kept for turning
     /// it back on.
     pub auto_refresh: bool,
-    pub always_on_top: bool,
+    /// When the widget stays above other windows (see [`OnTop`]). Older files
+    /// stored a bool as `alwaysOnTop`.
+    #[serde(alias = "alwaysOnTop", deserialize_with = "on_top_lenient")]
+    pub keep_on_top: OnTop,
     /// Compact one-line widget showing session rings only.
     pub mini_mode: bool,
     /// What happens when no Claude Code session is working (see [`AutoMode`]).
@@ -77,7 +80,7 @@ impl Default for Settings {
             hidden: Vec::new(),
             poll_interval_secs: 120,
             auto_refresh: true,
-            always_on_top: true,
+            keep_on_top: OnTop::Always,
             mini_mode: false,
             auto_mode: AutoMode::Mini,
             auto_mini_delay_secs: 10,
@@ -107,6 +110,29 @@ pub enum AutoMode {
     Mini,
 }
 
+/// Keep-on-top mode, picked from the widget's pin (and its hover menu), the
+/// tray or Settings.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OnTop {
+    Off,
+    #[default]
+    Always,
+    /// Only while a Claude Code session is working.
+    Working,
+}
+
+impl OnTop {
+    /// Whether the widget is on top now; `busy`: any session working
+    /// (`None` before the first count).
+    pub fn applies(self, busy: Option<bool>) -> bool {
+        match self {
+            OnTop::Off => false,
+            OnTop::Always => true,
+            OnTop::Working => busy == Some(true),
+        }
+    }
+}
 /// The point of the widget that stays put when it resizes to its content
 /// (full/mini switch, cards collapsing, accounts coming and going).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -144,6 +170,21 @@ impl Anchor {
 /// Unknown anchor names fall back to the default rather than failing the file.
 fn anchor_lenient<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Anchor, D::Error> {
     Ok(serde_json::from_value(serde_json::Value::deserialize(d)?).unwrap_or_default())
+}
+
+/// Accepts the mode name or the old `alwaysOnTop` bool; anything else is
+/// the default.
+fn on_top_lenient<'de, D: serde::Deserializer<'de>>(d: D) -> Result<OnTop, D::Error> {
+    Ok(match serde_json::Value::deserialize(d)? {
+        serde_json::Value::Bool(on) => {
+            if on {
+                OnTop::Always
+            } else {
+                OnTop::Off
+            }
+        }
+        v => serde_json::from_value(v).unwrap_or_default(),
+    })
 }
 
 /// Accepts the level name or the old `autoMini` bool; anything else is `Off`.
@@ -350,8 +391,8 @@ pub fn update(app: &AppHandle, change: impl FnOnce(&mut Settings)) -> Settings {
 /// Push what changed into the running app. (At startup the poller is built
 /// from the loaded settings; always-on-top and mini mode are applied directly.)
 fn apply_changes(app: &AppHandle, old: &Settings, new: &Settings) {
-    if old.always_on_top != new.always_on_top {
-        crate::widget::apply_always_on_top(app, new.always_on_top);
+    if old.keep_on_top != new.keep_on_top {
+        crate::widget::apply_keep_on_top(app, new.keep_on_top);
     }
     // Any mode or level change, by hand or automatic, overrides a pending
     // auto-minimise.
@@ -396,7 +437,11 @@ mod tests {
         let path = dir.path().join(FILE);
         std::fs::write(&path, r#"{"alwaysOnTop": false, "unknown": 1}"#).unwrap();
         let s = read(&path);
-        assert!(!s.always_on_top, "saved value wins over the default");
+        assert_eq!(
+            s.keep_on_top,
+            OnTop::Off,
+            "saved value wins over the default"
+        );
         assert_eq!(s.poll_interval_secs, 120);
         assert!(!s.transparent, "transparency is off by default");
         assert_eq!(s.auto_mini_delay_secs, 10);
@@ -407,7 +452,7 @@ mod tests {
             !s.track_usage && !s.track_sessions,
             "tracking is off by default"
         );
-        assert!(Settings::default().always_on_top);
+        assert_eq!(Settings::default().keep_on_top, OnTop::Always);
     }
 
     #[test]
@@ -420,7 +465,7 @@ mod tests {
             hidden: vec!["/b".into()],
             poll_interval_secs: 120,
             auto_refresh: false,
-            always_on_top: true,
+            keep_on_top: OnTop::Working,
             mini_mode: true,
             auto_mode: AutoMode::Collapse,
             auto_mini_delay_secs: 30,
@@ -448,7 +493,7 @@ mod tests {
             hidden: vec!["/x".into(), "/x".into()],
             poll_interval_secs: 1,
             auto_refresh: true,
-            always_on_top: false,
+            keep_on_top: OnTop::Off,
             mini_mode: false,
             auto_mode: AutoMode::Off,
             auto_mini_delay_secs: 10,
@@ -538,6 +583,25 @@ mod tests {
     }
 
     #[test]
+    fn reads_keep_on_top_and_old_bool() {
+        let parse = |json: &str| serde_json::from_str::<Settings>(json).unwrap().keep_on_top;
+        assert_eq!(parse(r#"{"alwaysOnTop": true}"#), OnTop::Always);
+        assert_eq!(parse(r#"{"alwaysOnTop": false}"#), OnTop::Off);
+        assert_eq!(parse(r#"{"keepOnTop": "working"}"#), OnTop::Working);
+        assert_eq!(parse(r#"{"keepOnTop": "sometimes"}"#), OnTop::Always);
+        assert_eq!(parse("{}"), OnTop::Always);
+    }
+
+    #[test]
+    fn on_top_applies_per_mode() {
+        for busy in [None, Some(false), Some(true)] {
+            assert!(!OnTop::Off.applies(busy));
+            assert!(OnTop::Always.applies(busy));
+            assert_eq!(OnTop::Working.applies(busy), busy == Some(true));
+        }
+    }
+
+    #[test]
     fn merge_keeps_changes_made_meanwhile() {
         let base = Settings::default();
         // The page edits a label; meanwhile the widget switched to mini.
@@ -554,11 +618,11 @@ mod tests {
         // A field the page did change wins.
         let edited = Settings {
             mini_mode: false,
-            always_on_top: true,
+            keep_on_top: OnTop::Working,
             ..base.clone()
         };
         let merged = merge_edits(&current, &json(&base), &json(&edited)).unwrap();
-        assert!(merged.always_on_top && merged.mini_mode);
+        assert!(merged.keep_on_top == OnTop::Working && merged.mini_mode);
     }
 
     #[test]

@@ -40,8 +40,8 @@ fn get_always_on_top(state: State<'_, WidgetState>) -> bool {
 }
 
 #[tauri::command]
-fn set_always_on_top(app: AppHandle, on: bool) {
-    widget::set_always_on_top(&app, on);
+fn set_keep_on_top(app: AppHandle, mode: settings::OnTop) {
+    widget::set_keep_on_top(&app, mode);
 }
 
 #[tauri::command]
@@ -130,7 +130,7 @@ pub fn run() {
             app.manage(notify::Notifier::new());
             notify::start(app.handle());
             tray::init(app.handle())?;
-            widget::apply_always_on_top(app.handle(), initial.always_on_top);
+            widget::apply_keep_on_top(app.handle(), initial.keep_on_top);
             widget::apply_mini_mode(app.handle(), initial.mini_mode);
             tauri::async_runtime::spawn(poller::run(poller, app.handle().clone()));
             updates::start(app.handle());
@@ -154,7 +154,7 @@ pub fn run() {
             get_snapshot,
             refresh_now,
             get_always_on_top,
-            set_always_on_top,
+            set_keep_on_top,
             get_mini_mode,
             set_mini_mode,
             set_auto_mode,
