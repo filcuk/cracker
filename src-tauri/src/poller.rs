@@ -461,10 +461,13 @@ fn publish(app: &AppHandle, snapshot: &Snapshot) {
     crate::notify::on_snapshot(app, snapshot);
 }
 
-/// Whether any shown account has a Claude Code session working right now
-/// (idle sessions waiting for input don't count).
+/// Whether any shown account has a Claude Code session working or waiting
+/// for the user right now (idle sessions at the prompt don't count).
 fn has_sessions(snapshot: &Snapshot) -> bool {
-    snapshot.accounts.iter().any(|a| a.sessions.active > 0)
+    snapshot
+        .accounts
+        .iter()
+        .any(|a| a.sessions.active + a.sessions.waiting > 0)
 }
 
 /// Every `TICK`: wakes the poll loop if its next pass is due by the wall

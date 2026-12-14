@@ -42,7 +42,8 @@
 <section
   class="card"
   class:dim={age !== null}
-  class:busy={account.sessions.active > 0}
+  class:busy={account.sessions.active > 0 && account.sessions.waiting === 0}
+  class:waiting={account.sessions.waiting > 0}
   class:compact
   class:clickable={onToggle}
   role={onToggle ? "button" : undefined}
@@ -118,6 +119,10 @@
   /* A Claude Code session is working on this account. */
   .card.busy {
     box-shadow: inset 0 0 0 1px var(--ok);
+  }
+  /* A session is waiting for the user; wins over working. */
+  .card.waiting {
+    box-shadow: inset 0 0 0 1px var(--warn);
   }
   /* The two bars sit together mid-card, closer than the card's other rows. */
   .bars {

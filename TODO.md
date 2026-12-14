@@ -73,6 +73,7 @@ Open work and things that still need checking. See [AGENTS.md](AGENTS.md#todo) f
   - [ ] desktop popups: *Send test* and real events show one on Linux (Cinnamon; also GNOME/KDE) and Windows (installed build: toast shows the app name/icon; `tauri dev` may show it as PowerShell)
 
 - [ ] **Waiting sessions:** trigger a permission prompt in Claude Code (e.g. a Bash command not on the allowlist) and check the card shows `sessions 0 · 1 · …` with the waiting count in orange, and it goes back to working after approving. Check on Linux too (the `waiting` status was only seen in the Windows 2.1.x binary; it's undocumented). After a run on an old `history.sqlite3`, `PRAGMA user_version` is 3 and `session_counts` has a `waiting` column.
+  - [ ] the card gets an orange outline (not blue) while a session waits, stays expanded with *Auto-collapse*, and with *Auto-minimise* the widget goes full when a session starts waiting
   - [ ] *Claude needs input* alert: with its Desktop channel ticked, a permission prompt pops one alert and no *Claude finished*; approving and letting the turn end gives *Claude finished* once
 
 ## To do

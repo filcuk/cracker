@@ -16,6 +16,7 @@ Format: a `## [x.y.z] - YYYY-MM-DD` heading per release, then `- ` bullets in pl
 - Settings has a tab per section and a fixed width; update checks and what's new are under About
 - Account cards count sessions waiting for your input (permission prompt or question) separately: working · waiting · idle
 - New alert: Claude needs input, when a session is waiting on a permission prompt or question (no more "Claude finished" for those)
+- Accounts with a session waiting for you get an orange outline and stay expanded, like working ones
 - Fixed Settings checkboxes, text fields and the refresh interval not saving ("invalid args" on Windows)
 
 ## [0.1.0] - 2026-12-09

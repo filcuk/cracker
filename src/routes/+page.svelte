@@ -31,6 +31,7 @@
     type AutoMode,
     setMiniMode,
     setPollInterval,
+    type SessionCounts,
     type Settings,
     type Snapshot,
   } from "#lib/api.ts";
@@ -254,13 +255,13 @@
 
   // Accounts the user collapsed (true) or expanded (false) by clicking, over
   // what auto-minimise would show. With auto-minimise on, cleared for an
-  // account when it starts or stops working; all cleared when the level changes.
+  // account when it starts or stops working (or waiting for the user); all cleared when the level changes.
   const manual = new SvelteMap<string, boolean>();
   $effect(() => {
     void autoMode;
     untrack(() => manual.clear());
   });
-  // Accounts that just stopped working and stay expanded until the collapse
+  // Accounts that just stopped working or waiting and stay expanded until the collapse
   // delay runs out (one timer each).
   const settling = new SvelteSet<string>();
   const settleTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -269,7 +270,7 @@
     const accounts = snapshot?.accounts ?? [];
     untrack(() => {
       for (const a of accounts) {
-        const working = a.sessions.active > 0;
+        const working = a.sessions.active + a.sessions.waiting > 0;
         const before = wasWorking.get(a.id);
         if (before !== undefined && before !== working) {
           if (autoMode !== "off") manual.delete(a.id);
@@ -300,12 +301,12 @@
 
   /** Whether auto-minimise shows an account as one line: not off, and idle
    *  for longer than the collapse delay. */
-  function autoCompact(a: { id: string; sessions: { active: number } }) {
-    return autoMode !== "off" && a.sessions.active === 0 && !settling.has(a.id);
+  function autoCompact(a: { id: string; sessions: SessionCounts }) {
+    return autoMode !== "off" && a.sessions.active + a.sessions.waiting === 0 && !settling.has(a.id);
   }
 
   /** Show an account as one line: as clicked, else as auto-minimise has it. */
-  function isCompact(a: { id: string; sessions: { active: number } }) {
+  function isCompact(a: { id: string; sessions: SessionCounts }) {
     return manual.get(a.id) ?? autoCompact(a);
   }
 
@@ -315,7 +316,7 @@
   }
 
   /** Click on a card: flip it; back to automatic when that matches auto-minimise. */
-  function toggleCompact(a: { id: string; sessions: { active: number } }) {
+  function toggleCompact(a: { id: string; sessions: SessionCounts }) {
     const compact = !isCompact(a);
     if (compact === autoCompact(a)) manual.delete(a.id);
     else manual.set(a.id, compact);
