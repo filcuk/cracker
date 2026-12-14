@@ -21,7 +21,9 @@ export interface Usage {
 export interface SessionCounts {
   /** Claude Code sessions currently working. */
   active: number;
-  /** Running sessions waiting for input. */
+  /** Sessions blocked on the user (permission prompt, question, other dialog). */
+  waiting: number;
+  /** Running sessions at the prompt. */
   idle: number;
 }
 
@@ -49,13 +51,48 @@ export interface Snapshot {
 }
 
 export const getSnapshot = () => invoke<Snapshot>("get_snapshot");
+
+/** Tokens: input + output + cache writes. Days are local `YYYY-MM-DD`. */
+export interface DayTokens {
+  day: string;
+  tokens: number;
+}
+
+/** Chart data (see src-tauri/src/charts.rs), for the snapshot's accounts. */
+export interface Charts {
+  /** Which history toggles are on (Settings › History). */
+  tracking: { usage: boolean; sessions: boolean };
+  /** Last 30 days, oldest first. */
+  daily: DayTokens[];
+  /** 26 weeks from a Monday, to today (the widget shows as many as fit). */
+  calendar: DayTokens[];
+  /** Tokens by weekday (0 = Monday) and local hour, last 60 days. */
+  heatmap: number[][];
+  /** Weekly windows per account, oldest first; `open`: the current one. */
+  weekPeaks: { account: string; resetsAt: string; peak: number; open: boolean }[];
+  /** Last 14 days: time any session was working / waiting for the user. */
+  activity: { day: string; activeSecs: number; waitingSecs: number }[];
+  /** Top 6 projects, last 30 days; `name` is the short form of `folder`. */
+  projects: { name: string; folder: string; tokens: number }[];
+  /** Estimated tokens per 1% of the session limit, per day and account. */
+  perPercent: { day: string; account: string; tokens: number }[];
+  /** Last 30 days: input, cache writes and cache reads. */
+  cache: { day: string; input: number; write: number; read: number }[];
+}
+
+export const getCharts = () => invoke<Charts>("get_charts");
+export const setShowCharts = (on: boolean) => invoke<void>("set_show_charts", { on });
 export const refreshNow = () => invoke<void>("refresh_now");
 
 export const onUsageUpdated = (cb: (s: Snapshot) => void): Promise<UnlistenFn> =>
   listen<Snapshot>("usage-updated", (e) => cb(e.payload));
 
+/** Whether the widget is on top right now (follows sessions for "working"). */
 export const getAlwaysOnTop = () => invoke<boolean>("get_always_on_top");
-export const setAlwaysOnTop = (on: boolean) => invoke<void>("set_always_on_top", { on });
+
+/** Keep-on-top mode: never, always, or only while a Claude Code session is working. */
+export type OnTop = "off" | "always" | "working";
+export const setKeepOnTop = (mode: OnTop) => invoke<void>("set_keep_on_top", { mode });
 
 export const onAlwaysOnTopChanged = (cb: (on: boolean) => void): Promise<UnlistenFn> =>
   listen<boolean>("always-on-top-changed", (e) => cb(e.payload));
@@ -66,6 +103,9 @@ export const setMiniMode = (on: boolean) => invoke<void>("set_mini_mode", { on }
 /** Auto-minimise level: off, collapse idle accounts only, or collapse and go mini. */
 export type AutoMode = "off" | "collapse" | "mini";
 export const setAutoMode = (mode: AutoMode) => invoke<void>("set_auto_mode", { mode });
+
+/** Auto-refresh every `secs`, or `null` to turn it off (*Refresh now* only). */
+export const setPollInterval = (secs: number | null) => invoke<void>("set_poll_interval", { secs });
 
 /** Auto-minimise countdown: total `ms`, how far it got, and whether it's
  *  paused (pointer over the widget). */
@@ -115,7 +155,10 @@ export interface Settings {
   labels: Record<string, string>;
   hidden: string[];
   pollIntervalSecs: number;
-  alwaysOnTop: boolean;
+  /** Fetch every pollIntervalSecs; off: only on *Refresh now* (default on). */
+  autoRefresh: boolean;
+  /** When the widget stays above other windows (default always). */
+  keepOnTop: OnTop;
   /** Compact one-line widget showing session rings only. */
   miniMode: boolean;
   /** `collapse`: collapse idle accounts; `mini`: also go mini when no Claude
@@ -128,12 +171,14 @@ export interface Settings {
   collapseIdleDelaySecs: number;
   /** Days of usage history to keep; 0 = forever. */
   historyRetentionDays: number;
-  /** Record usage figures, fetch results and plan changes (default on). */
+  /** Record usage figures, fetch results and plan changes (default off). */
   trackUsage: boolean;
-  /** Record transcript token use and session activity (default on). */
+  /** Record transcript token use and session activity (default off). */
   trackSessions: boolean;
-  /** Translucent widget background (default on). */
+  /** Translucent widget background (default off). */
   transparent: boolean;
+  /** Charts panel below the accounts (default off). */
+  showCharts: boolean;
   /** Look for a newer release on GitHub daily (default on). */
   checkForUpdates: boolean;
   /** The point of the widget that stays put when it resizes (default top-left). */
@@ -170,6 +215,8 @@ export interface NotifySettings {
   sound: SoundSettings;
   /** A Claude Code turn finished. */
   turnDone: Channels;
+  /** A Claude Code session is waiting for the user (permission prompt, question). */
+  needsInput: Channels;
   /** The 5-hour window reset after reaching sessionResetPercent. */
   sessionReset: Channels;
   /** The 7-day window reset after reaching weekResetPercent. */

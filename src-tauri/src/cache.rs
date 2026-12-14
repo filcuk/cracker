@@ -32,6 +32,8 @@ pub struct CachedAccount {
     pub retry_at: Option<DateTime<Utc>>,
     pub failures: u32,
     pub rate_limited: bool,
+    /// Rate-limit cooldown steps left (see `poller::COOLDOWN_STEPS`).
+    pub penalty: u32,
 }
 
 /// Missing or invalid files give an empty cache.
@@ -79,6 +81,7 @@ mod tests {
                     retry_at: None,
                     failures: 2,
                     rate_limited: true,
+                    penalty: 3,
                 },
             )]),
         };

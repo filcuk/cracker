@@ -42,7 +42,8 @@
 <section
   class="card"
   class:dim={age !== null}
-  class:busy={account.sessions.active > 0}
+  class:busy={account.sessions.active > 0 && account.sessions.waiting === 0}
+  class:waiting={account.sessions.waiting > 0}
   class:compact
   class:clickable={onToggle}
   role={onToggle ? "button" : undefined}
@@ -65,9 +66,11 @@
     {:else}
       <span
         class="sessions"
-        class:busy={account.sessions.active > 0}
-        title="Claude Code sessions on this computer: {account.sessions.active} working, {account.sessions.idle} idle"
-        >sessions {account.sessions.active} / {account.sessions.idle}</span
+        title={`Claude Code sessions on this computer: ${account.sessions.active} working, ` +
+          `${account.sessions.waiting} waiting for your input, ${account.sessions.idle} idle`}
+        >sessions <span class:busy={account.sessions.active > 0}>{account.sessions.active}</span>
+        · <span class:waiting={account.sessions.waiting > 0}>{account.sessions.waiting}</span>
+        · {account.sessions.idle}</span
       >
     {/if}
   </header>
@@ -116,6 +119,10 @@
   /* A Claude Code session is working on this account. */
   .card.busy {
     box-shadow: inset 0 0 0 1px var(--ok);
+  }
+  /* A session is waiting for the user; wins over working. */
+  .card.waiting {
+    box-shadow: inset 0 0 0 1px var(--warn);
   }
   /* The two bars sit together mid-card, closer than the card's other rows. */
   .bars {
@@ -175,8 +182,12 @@
   header .reset {
     flex: none;
   }
-  .sessions.busy {
+  .sessions .busy {
     color: var(--ok);
+  }
+  /* A session is blocked on a permission prompt or question. */
+  .sessions .waiting {
+    color: var(--warn);
   }
   /* Figures not from the latest poll: washed-out bars and values. */
   .dim :global(.track),

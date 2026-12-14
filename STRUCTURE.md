@@ -10,7 +10,8 @@ src/                     Frontend (SvelteKit 3 in SPA mode, Svelte 5 + TS)
     +page.svelte         Widget window (route `/`)
     settings/+page.svelte Settings window (route `/settings`)
   lib/                   Shared UI code
-    components/          AccountCard, UsageBar, SessionRing (mini mode), CountdownRing (button timers), RollingText (odometer-style % changes)
+    components/          ChartsPanel (charts under the accounts; the charts themselves are in charts/), AccountCard, UsageBar, SessionRing (mini mode), CountdownRing (button timers), RollingText (odometer-style % changes), HoverMenu (header button with a drop-down menu), Segmented (Settings choice row with hover cards), ViewPreview (animated window-mode outline), AnchorPicker (anchor dots on a window outline)
+    chart.ts             Chart sizes, colours, token and day formatting, axis and shading helpers
     format.ts            Percent / reset-time / countdown formatting, bar colour levels, burn trend and run-out estimate
     api.ts               Typed wrappers for Tauri commands and events
     changelog.ts         Newest release notes from CHANGELOG.md (shown in Settings)
@@ -31,11 +32,12 @@ src-tauri/               Rust backend (Tauri 2)
     credentials.rs       Read token + expiry from .credentials.json
     updates.rs           Update notification: newer GitHub release, opens its page
     usage.rs             Usage endpoint client + lenient types
-    sessions.rs          Count live Claude Code sessions (busy/idle) per account
+    sessions.rs          Count live Claude Code sessions (busy/waiting/idle) per account
     poller.rs            Polling loop, backoff, state, events
     cache.rs             Last figures + backoff saved across restarts (usage.json)
     history.rs           Usage history log (SQLite, history.sqlite3) + retention
     transcripts.rs       Token usage read incrementally from Claude Code transcripts
+    charts.rs            Chart data for the widget (aggregates from the history)
     notify.rs            Alerts (Claude finished, limit resets) to ntfy / Apprise API / desktop popup / sound
     demo.rs              Demo mode: dummy accounts from a JSON file (CRACKER_DEMO)
     widget.rs            Widget window: always on top, mini mode, show/hide/toggle, auto-minimise countdown (paused on hover), fit to content around the anchor, saved placement (widget.json)

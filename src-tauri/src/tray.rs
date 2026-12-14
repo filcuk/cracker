@@ -6,17 +6,23 @@ use std::fmt::Display;
 use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, Local, TimeZone, Utc};
-use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, Wry};
 
 use crate::poller::{AccountUsage, Poller, Snapshot, Status};
+use crate::settings::{OnTop, SettingsStore};
 use crate::widget::{self, WidgetState};
 
 const TRAY_ID: &str = "main";
 const ID_REFRESH: &str = "refresh";
 const ID_TOGGLE: &str = "toggle-widget";
-const ID_ON_TOP: &str = "always-on-top";
+/// *Keep on top* submenu: one check item per mode.
+const ON_TOP_ITEMS: [(&str, OnTop, &str); 3] = [
+    ("on-top-off", OnTop::Off, "Off"),
+    ("on-top-always", OnTop::Always, "Always"),
+    ("on-top-working", OnTop::Working, "While working"),
+];
 const ID_MINI: &str = "mini-mode";
 const ID_SETTINGS: &str = "settings";
 const ID_QUIT: &str = "quit";
@@ -34,7 +40,7 @@ struct MenuModel {
     info: Vec<Option<String>>,
     tooltip: String,
     widget_visible: bool,
-    on_top: bool,
+    on_top: OnTop,
     mini: bool,
 }
 
@@ -97,17 +103,17 @@ fn on_menu(app: &AppHandle, id: &str) {
     match id {
         ID_REFRESH => app.state::<Arc<Poller>>().refresh(),
         ID_TOGGLE => widget::toggle(app),
-        ID_ON_TOP => {
-            let on = !app.state::<WidgetState>().always_on_top();
-            widget::set_always_on_top(app, on);
-        }
         ID_MINI => {
             let on = !app.state::<WidgetState>().mini_mode();
             widget::set_mini_mode(app, on);
         }
         ID_SETTINGS => crate::settings_ui::open(app),
         ID_QUIT => app.exit(0),
-        _ => {}
+        _ => {
+            if let Some((_, mode, _)) = ON_TOP_ITEMS.iter().find(|(item, ..)| *item == id) {
+                widget::set_keep_on_top(app, *mode);
+            }
+        }
     }
 }
 
@@ -118,7 +124,7 @@ fn current_model(app: &AppHandle) -> MenuModel {
         info: info_lines(&snapshot, now),
         tooltip: tooltip(&snapshot),
         widget_visible: widget::is_visible(app),
-        on_top: app.state::<WidgetState>().always_on_top(),
+        on_top: app.state::<SettingsStore>().get().keep_on_top,
         mini: app.state::<WidgetState>().mini_mode(),
     }
 }
@@ -162,13 +168,19 @@ fn build_menu(app: &AppHandle, model: &MenuModel) -> tauri::Result<Menu<Wry>> {
         true,
         None::<&str>,
     )?));
-    items.push(Box::new(CheckMenuItem::with_id(
+    let on_top: Vec<CheckMenuItem<Wry>> = ON_TOP_ITEMS
+        .iter()
+        .map(|(id, mode, text)| {
+            CheckMenuItem::with_id(app, *id, *text, true, model.on_top == *mode, None::<&str>)
+        })
+        .collect::<tauri::Result<_>>()?;
+    let on_top_refs: Vec<&dyn IsMenuItem<Wry>> =
+        on_top.iter().map(|i| i as &dyn IsMenuItem<Wry>).collect();
+    items.push(Box::new(Submenu::with_items(
         app,
-        ID_ON_TOP,
         "Keep on top",
         true,
-        model.on_top,
-        None::<&str>,
+        &on_top_refs,
     )?));
     items.push(Box::new(CheckMenuItem::with_id(
         app,

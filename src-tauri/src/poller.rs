@@ -20,7 +20,7 @@ use crate::sessions::{self, SessionCounts};
 use crate::usage::{self, FetchError, Usage};
 
 pub const EVENT: &str = "usage-updated";
-const DEFAULT_INTERVAL: Duration = Duration::from_secs(60);
+const DEFAULT_INTERVAL: Duration = Duration::from_secs(120);
 /// Background tick: session counts are local files, so they refresh much
 /// faster than usage; the same tick catches polls that came due during sleep.
 const TICK: Duration = Duration::from_secs(5);
@@ -31,6 +31,10 @@ const MIN_WAIT: Duration = Duration::from_secs(1);
 const QUICK_RETRY: Duration = Duration::from_secs(15);
 const QUICK_RETRIES: u32 = 2;
 const MAX_BACKOFF: Duration = Duration::from_secs(15 * 60);
+/// After a rate limit, successful fetches stay spaced out: the next ones
+/// wait 4×, 2×, then 1× the interval, so one success doesn't
+/// bring back the pace that got the account rate limited.
+const COOLDOWN_STEPS: u32 = 3;
 const RETRY_SLACK: TimeDelta = TimeDelta::seconds(2);
 /// Longest wait honoured, from `Retry-After` or saved times (a clock that
 /// was ahead, then corrected, can leave times far in the future).
@@ -95,6 +99,8 @@ pub struct FetchWindow {
 #[derive(Debug, Clone, PartialEq)]
 pub struct PollConfig {
     pub interval: Duration,
+    /// Fetch automatically; off: only when forced or never fetched.
+    pub auto: bool,
     pub accounts: AccountOptions,
 }
 
@@ -102,6 +108,7 @@ impl Default for PollConfig {
     fn default() -> Self {
         Self {
             interval: DEFAULT_INTERVAL,
+            auto: true,
             accounts: AccountOptions::default(),
         }
     }
@@ -172,9 +179,23 @@ struct Backoff {
     /// Don't poll before this (after errors or a rate limit).
     retry_at: Option<DateTime<Utc>>,
     rate_limited: bool,
+    /// Rate-limit cooldown: set to `COOLDOWN_STEPS` by a 429, lowered by one
+    /// per success; the interval is doubled this many times (see `interval`).
+    penalty: u32,
 }
 
 impl Backoff {
+    /// The interval after a successful fetch, stretched by the rate-limit
+    /// cooldown (never past `MAX_BACKOFF`, unless the interval itself is).
+    fn interval(&self, interval: Duration) -> Duration {
+        if self.penalty == 0 {
+            return interval;
+        }
+        interval
+            .saturating_mul(1u32 << self.penalty.min(10))
+            .min(MAX_BACKOFF.max(interval))
+    }
+
     /// When the next automatic fetch may happen; `None`: now. After a failed
     /// fetch the backoff decides (it can be shorter than the interval, see
     /// [`retry_delay`]); otherwise one interval after the last fetch.
@@ -184,7 +205,7 @@ impl Backoff {
         {
             return Some(at);
         }
-        let interval = TimeDelta::from_std(interval).unwrap_or_default();
+        let interval = TimeDelta::from_std(self.interval(interval)).unwrap_or_default();
         self.fetched_at
             .max(self.checked_at)
             .map(|t| t + interval)
@@ -210,9 +231,15 @@ impl Backoff {
         match result {
             // A rejected login isn't retried sooner than usual: Claude Code
             // has to refresh it, which the next interval's read will see.
+            // Only a success steps the rate-limit cooldown down.
             Ok(_) | Err(FetchError::Unauthorized) => {
+                let penalty = match result {
+                    Ok(_) => self.penalty.saturating_sub(1),
+                    Err(_) => self.penalty,
+                };
                 *self = Backoff {
                     fetched_at: Some(at),
+                    penalty,
                     ..Backoff::default()
                 };
                 None
@@ -223,6 +250,9 @@ impl Backoff {
                 let delay = retry_delay(e, interval, self.failures);
                 self.retry_at = Some(later(at, delay));
                 self.rate_limited = matches!(e, FetchError::RateLimited(_));
+                if self.rate_limited {
+                    self.penalty = COOLDOWN_STEPS;
+                }
                 Some(delay)
             }
         }
@@ -274,6 +304,18 @@ fn next_fetch<'a>(
         .min_by_key(|w| w.at)
 }
 
+/// Whether an account is due for an automatic fetch. With auto-refresh off,
+/// only one never fetched or checked is (so it shows something at all).
+fn fetch_due(backoff: &Backoff, config: &PollConfig, now: DateTime<Utc>) -> bool {
+    if !config.auto {
+        return backoff.fetched_at.is_none() && backoff.checked_at.is_none();
+    }
+    // Slack: the poll timer can fire a moment before the due time.
+    backoff
+        .due(config.interval)
+        .is_none_or(|at| at <= now + RETRY_SLACK)
+}
+
 /// Timer length until `due` (at least `MIN_WAIT`, so an overdue time can't spin).
 fn wait_until(due: DateTime<Utc>, now: DateTime<Utc>) -> Duration {
     (due - now).to_std().unwrap_or_default().max(MIN_WAIT)
@@ -281,10 +323,14 @@ fn wait_until(due: DateTime<Utc>, now: DateTime<Utc>) -> Duration {
 
 /// Wait after the `failures`-th failed fetch in a row. Network errors first
 /// retry quickly (the network may just not be back after a resume); other
-/// errors, and network errors after that, back off from the interval.
+/// errors, and network errors after that, back off from the interval. A rate
+/// limit starts one step further (2× the interval): retrying after one
+/// interval mostly got another 429.
 fn retry_delay(error: &FetchError, interval: Duration, failures: u32) -> Duration {
     match error {
-        FetchError::RateLimited(retry_after) => backoff_delay(interval, failures, *retry_after),
+        FetchError::RateLimited(retry_after) => {
+            backoff_delay(interval, failures.saturating_add(1), *retry_after)
+        }
         FetchError::Network(_) if failures <= QUICK_RETRIES => QUICK_RETRY.min(interval),
         FetchError::Network(_) => backoff_delay(interval, failures - QUICK_RETRIES, None),
         _ => backoff_delay(interval, failures, None),
@@ -322,7 +368,10 @@ pub async fn run(poller: Arc<Poller>, app: AppHandle) {
                 *shared = Snapshot {
                     accounts,
                     polled_at: Some(Utc::now()),
-                    next_fetch: next_fetch(backoffs.values(), config.interval),
+                    next_fetch: config
+                        .auto
+                        .then(|| next_fetch(backoffs.values(), config.interval))
+                        .flatten(),
                 };
                 // Counted now, not before the fetches: the tick may have
                 // published newer counts meanwhile.
@@ -351,11 +400,17 @@ pub async fn run(poller: Arc<Poller>, app: AppHandle) {
         }
         crate::tray::refresh(&app);
         let now = Utc::now();
-        let due = next_due(backoffs.values(), config.interval, now);
-        *poller.next_due.lock().unwrap() = Some(due);
-        tokio::select! {
-            _ = tokio::time::sleep(wait_until(due, now)) => {}
-            _ = poller.wake.notified() => {}
+        // Auto-refresh off: wait for *Refresh now* or a settings change.
+        let due = config
+            .auto
+            .then(|| next_due(backoffs.values(), config.interval, now));
+        *poller.next_due.lock().unwrap() = due;
+        match due {
+            Some(due) => tokio::select! {
+                _ = tokio::time::sleep(wait_until(due, now)) => {}
+                _ = poller.wake.notified() => {}
+            },
+            None => poller.wake.notified().await,
         }
         // Either way: a refresh asked for as the timer fired still counts.
         forced = poller.manual.swap(false, Ordering::Relaxed);
@@ -410,6 +465,22 @@ fn record_sessions(history: &History, snapshot: &Snapshot, at: DateTime<Utc>) {
     );
 }
 
+/// At quit: closes the accounts' session stretches in the history (zero
+/// counts), so charts don't count time after the app stopped watching.
+pub fn record_exit(app: &AppHandle) {
+    if crate::demo::path_from_env().is_some() {
+        return;
+    }
+    let snapshot = app.state::<Arc<Poller>>().snapshot();
+    app.state::<History>().record_sessions(
+        Utc::now(),
+        snapshot
+            .accounts
+            .iter()
+            .map(|a| (a.id.as_str(), SessionCounts::default())),
+    );
+}
+
 /// Reads new token usage from the shown accounts' transcripts in the
 /// background (session tracking only). Not called in demo mode.
 fn scan_transcripts(app: &AppHandle, snapshot: &Snapshot) {
@@ -437,10 +508,13 @@ fn publish(app: &AppHandle, snapshot: &Snapshot) {
     crate::notify::on_snapshot(app, snapshot);
 }
 
-/// Whether any shown account has a Claude Code session working right now
-/// (idle sessions waiting for input don't count).
+/// Whether any shown account has a Claude Code session working or waiting
+/// for the user right now (idle sessions at the prompt don't count).
 fn has_sessions(snapshot: &Snapshot) -> bool {
-    snapshot.accounts.iter().any(|a| a.sessions.active > 0)
+    snapshot
+        .accounts
+        .iter()
+        .any(|a| a.sessions.active + a.sessions.waiting > 0)
 }
 
 /// Every `TICK`: wakes the poll loop if its next pass is due by the wall
@@ -529,6 +603,7 @@ fn restore(
             failures: c.failures,
             retry_at: c.retry_at,
             rate_limited,
+            penalty: c.penalty.min(COOLDOWN_STEPS),
         };
         backoff.clamp_to(now);
         // `updated_at` is set just after `fetched_at` on a successful fetch.
@@ -574,6 +649,7 @@ fn to_cache(snapshot: &Snapshot, backoffs: &HashMap<String, Backoff>) -> Cache {
                 retry_at: b.and_then(|b| b.retry_at),
                 failures: b.map_or(0, |b| b.failures),
                 rate_limited: b.is_some_and(|b| b.rate_limited),
+                penalty: b.map_or(0, |b| b.penalty),
             };
             (a.id.clone(), entry)
         })
@@ -614,18 +690,7 @@ async fn poll_once(
             id: account.id.clone(),
             ..AccountPass::default()
         };
-        out.push(
-            poll_account(
-                account,
-                prev,
-                backoff,
-                client,
-                config.interval,
-                forced,
-                &mut pass,
-            )
-            .await,
-        );
+        out.push(poll_account(account, prev, backoff, client, config, forced, &mut pass).await);
         passes.push(pass);
     }
     backoffs.retain(|id, _| accounts.iter().any(|a| &a.id == id));
@@ -637,10 +702,11 @@ async fn poll_account(
     prev: Option<AccountUsage>,
     backoff: &mut Backoff,
     client: &reqwest::Client,
-    interval: Duration,
+    config: &PollConfig,
     forced: bool,
     pass: &mut AccountPass,
 ) -> AccountUsage {
+    let interval = config.interval;
     let mut entry = prev.unwrap_or_else(|| AccountUsage {
         id: account.id.clone(),
         label: String::new(),
@@ -667,12 +733,7 @@ async fn poll_account(
 
     let now = Utc::now();
     backoff.clamp_to(now);
-    // Slack: the poll timer can fire a moment before the due time.
-    if !forced
-        && backoff
-            .due(interval)
-            .is_some_and(|at| now + RETRY_SLACK < at)
-    {
+    if !forced && !fetch_due(backoff, config, now) {
         return entry;
     }
 
@@ -783,6 +844,7 @@ mod tests {
             retry_at: retry_in.map(|s| now + TimeDelta::seconds(s)),
             failures: u32::from(rate_limited),
             rate_limited,
+            penalty: if rate_limited { COOLDOWN_STEPS } else { 0 },
         }
     }
 
@@ -873,6 +935,31 @@ mod tests {
         assert_eq!(retry_delay(&FetchError::Http(500), MIN, 1), MIN);
         let ra = Duration::from_secs(600);
         assert_eq!(retry_delay(&FetchError::RateLimited(Some(ra)), MIN, 1), ra);
+        // Rate limits start at twice the interval.
+        assert_eq!(retry_delay(&FetchError::RateLimited(None), MIN, 1), 2 * MIN);
+        assert_eq!(retry_delay(&FetchError::RateLimited(None), MIN, 2), 4 * MIN);
+    }
+
+    #[test]
+    fn rate_limit_cooldown_steps_down_per_success() {
+        let now = Utc::now();
+        let mut b = Backoff::default();
+        b.record(now, &Err(FetchError::RateLimited(None)), MIN);
+        assert_eq!(b.due(MIN), Some(now + TimeDelta::minutes(2)));
+        // Successes: 4×, 2×, then back to 1× the interval.
+        for mins in [4, 2, 1, 1] {
+            b.record(now, &Ok(Usage::default()), MIN);
+            assert_eq!(b.due(MIN), Some(now + TimeDelta::minutes(mins)));
+        }
+        // Network errors and rejected logins leave the cooldown alone.
+        b.record(now, &Err(FetchError::RateLimited(None)), MIN);
+        b.record(now, &Err(FetchError::Network("x".into())), MIN);
+        b.record(now, &Err(FetchError::Unauthorized), MIN);
+        assert_eq!(b.penalty, COOLDOWN_STEPS);
+        // Capped at MAX_BACKOFF, unless the interval is longer.
+        assert_eq!(b.interval(Duration::from_secs(300)), MAX_BACKOFF);
+        let long = Duration::from_secs(30 * 60);
+        assert_eq!(b.interval(long), long);
     }
 
     #[test]
@@ -884,6 +971,7 @@ mod tests {
             failures: 1,
             retry_at: Some(now + TimeDelta::seconds(15)),
             rate_limited: false,
+            penalty: 0,
         };
         assert_eq!(b.due(MIN), Some(now + TimeDelta::seconds(15)));
     }
@@ -921,6 +1009,43 @@ mod tests {
             ..Backoff::default()
         };
         assert_eq!(next_due(&[limited], MIN, now), now + secs(60));
+    }
+
+    #[test]
+    fn fetch_due_follows_auto_refresh() {
+        let now = Utc::now();
+        let secs = TimeDelta::seconds;
+        let auto = PollConfig {
+            interval: MIN,
+            ..PollConfig::default()
+        };
+        let manual = PollConfig {
+            auto: false,
+            ..auto.clone()
+        };
+        let fetched = |ago: i64| Backoff {
+            fetched_at: Some(now - secs(ago)),
+            ..Backoff::default()
+        };
+        // Auto: due an interval after the last fetch (with slack), or never fetched.
+        assert!(fetch_due(&fetched(60), &auto, now));
+        assert!(!fetch_due(&fetched(10), &auto, now));
+        assert!(fetch_due(&Backoff::default(), &auto, now));
+        // Manual: only never fetched or checked, however long ago the last fetch.
+        assert!(!fetch_due(&fetched(3600), &manual, now));
+        assert!(fetch_due(&Backoff::default(), &manual, now));
+        let checked = Backoff {
+            checked_at: Some(now - secs(3600)),
+            ..Backoff::default()
+        };
+        assert!(!fetch_due(&checked, &manual, now));
+        let failed = Backoff {
+            failures: 1,
+            retry_at: Some(now - secs(1)),
+            ..fetched(30)
+        };
+        assert!(fetch_due(&failed, &auto, now));
+        assert!(!fetch_due(&failed, &manual, now), "no retries when manual");
     }
 
     #[test]
@@ -981,7 +1106,10 @@ mod tests {
         assert!(count_sessions(&mut snapshot));
         assert_eq!(
             snapshot.accounts[0].sessions,
-            SessionCounts { active: 1, idle: 0 }
+            SessionCounts {
+                active: 1,
+                ..SessionCounts::default()
+            }
         );
         assert_eq!(snapshot.accounts[1].sessions, SessionCounts::default());
         assert!(!count_sessions(&mut snapshot));
@@ -1028,16 +1156,18 @@ mod tests {
         let mut b = Backoff::default();
         let limited = Err(FetchError::RateLimited(Some(Duration::from_secs(600))));
         assert_eq!(b.record(now, &limited, MIN), Some(Duration::from_secs(600)));
-        assert!(b.rate_limited && b.failures == 1);
+        assert!(b.rate_limited && b.failures == 1 && b.penalty == COOLDOWN_STEPS);
         // A different error clears the rate limit flag.
         let delay = b.record(now, &Err(FetchError::Network("x".into())), MIN);
         assert_eq!(delay, Some(QUICK_RETRY));
         assert!(!b.rate_limited && b.failures == 2);
         assert_eq!(b.due(MIN), Some(now + TimeDelta::seconds(15)));
-        // Success resets everything but the fetch time.
+        // Success resets everything but the fetch time, and steps the
+        // rate-limit cooldown down.
         assert_eq!(b.record(now, &Ok(Usage::default()), MIN), None);
         assert_eq!((b.failures, b.retry_at, b.rate_limited), (0, None, false));
         assert_eq!(b.fetched_at, Some(now));
+        assert_eq!(b.penalty, COOLDOWN_STEPS - 1);
     }
 
     #[test]

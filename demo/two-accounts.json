@@ -3,7 +3,7 @@
     {
       "label": "alex@example.com",
       "plan": "Max 5x",
-      "sessions": { "active": 2, "idle": 1 },
+      "sessions": { "active": 2, "waiting": 1, "idle": 1 },
       "session": { "percent": 76, "resetsInMins": 150 },
       "week": { "percent": 92, "resetsInMins": 5040 }
     },

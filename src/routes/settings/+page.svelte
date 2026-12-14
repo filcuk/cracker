@@ -1,6 +1,9 @@
 <script lang="ts">
   // Settings window. Every change is saved immediately (no Save button).
   import { onMount } from "svelte";
+  import { fly, slide } from "svelte/transition";
+  // Deep import: the package index pulls every icon into the build.
+  import X from "@lucide/svelte/icons/x";
   import {
     checkNewFolder,
     getUpdate,
@@ -16,25 +19,21 @@
     testNotification,
     type AccountInfo,
     type Anchor,
-    type AutoMode,
     type Channel,
     type NotifySettings,
+    type OnTop,
     type Settings,
     type SettingsView,
   } from "#lib/api.ts";
   import { latestRelease } from "#lib/changelog.ts";
+  import { INTERVALS } from "#lib/options.ts";
+  import Segmented, { type SegmentOption } from "#lib/components/Segmented.svelte";
+  import ViewPreview from "#lib/components/ViewPreview.svelte";
+  import AnchorPicker from "#lib/components/AnchorPicker.svelte";
   import { playSound, SOUNDS } from "#lib/sound.ts";
 
   const release = latestRelease();
 
-  const INTERVALS = [
-    { secs: 30, label: "30 seconds" },
-    { secs: 60, label: "1 minute" },
-    { secs: 120, label: "2 minutes" },
-    { secs: 300, label: "5 minutes" },
-    { secs: 600, label: "10 minutes" },
-    { secs: 1800, label: "30 minutes" },
-  ];
 
   const ANCHORS: { value: Anchor; label: string }[] = [
     { value: "top-left", label: "Top left" },
@@ -67,10 +66,11 @@
     { key: "sound", label: "Sound" },
   ];
 
-  type EventKey = "turnDone" | "sessionReset" | "weekReset";
+  type EventKey = "turnDone" | "needsInput" | "sessionReset" | "weekReset";
   type PercentKey = "sessionResetPercent" | "weekResetPercent";
   const EVENTS: { key: EventKey; label: string; percent?: PercentKey }[] = [
     { key: "turnDone", label: "Claude finished" },
+    { key: "needsInput", label: "Claude needs input" },
     { key: "sessionReset", label: "Session reset", percent: "sessionResetPercent" },
     { key: "weekReset", label: "Weekly reset", percent: "weekResetPercent" },
   ];
@@ -85,6 +85,68 @@
   let dragVolume = $state<number | null>(null);
 
   let update = $state<Update | null>(null);
+
+  // One page per section, picked from the tabs at the top.
+  type Page = "widget" | "accounts" | "notifications" | "general" | "history";
+  const PAGES: { id: Page; label: string }[] = [
+    { id: "widget", label: "Widget" },
+    { id: "accounts", label: "Accounts" },
+    { id: "notifications", label: "Alerts" },
+    { id: "general", label: "General" },
+    { id: "history", label: "History" },
+  ];
+  let page = $state<Page>("widget");
+
+  // View: mini mode and auto-minimise as one choice. An auto level wins
+  // (it switches mini mode itself), otherwise mini mode decides.
+  type ViewMode = "full" | "mini" | "auto-collapse" | "auto-mini";
+  const VIEWS: { id: ViewMode; label: string; hint: string }[] = [
+    { id: "full", label: "Full", hint: "Every account in full." },
+    { id: "mini", label: "Mini", hint: "One line of session rings." },
+    {
+      id: "auto-collapse",
+      label: "Auto-collapse",
+      hint: "Accounts with no Claude Code session working collapse to one line. Never goes mini.",
+    },
+    {
+      id: "auto-mini",
+      label: "Auto-minimise",
+      hint: "Goes mini while no Claude Code session is working and back when one starts. Idle accounts collapse too.",
+    },
+  ];
+  const viewMode = $derived.by((): ViewMode => {
+    const s = view?.settings;
+    if (s?.autoMode === "mini") return "auto-mini";
+    if (s?.autoMode === "collapse") return "auto-collapse";
+    return s?.miniMode ? "mini" : "full";
+  });
+
+  /** Hover picture per window mode (snippets below the script). */
+  const previews = {
+    full: previewFull,
+    mini: previewMini,
+    "auto-collapse": previewAutoCollapse,
+    "auto-mini": previewAutoMini,
+  };
+
+  /** Both settings in one save. Auto-minimise sets mini mode from the
+   *  sessions itself (Rust), so it's left alone there. */
+  function setViewMode(mode: ViewMode) {
+    save((s) => {
+      if (mode === "auto-mini") {
+        s.autoMode = "mini";
+        return;
+      }
+      s.autoMode = mode === "auto-collapse" ? "collapse" : "off";
+      s.miniMode = mode === "mini";
+    });
+  }
+  let pageEl: HTMLElement;
+
+  /** Transition length, or 0 for reduced motion. */
+  function motion(ms: number) {
+    return matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : ms;
+  }
 
   onMount(() => {
     load();
@@ -221,6 +283,11 @@
   }
 </script>
 
+{#snippet previewFull()}<ViewPreview mode="full" />{/snippet}
+{#snippet previewMini()}<ViewPreview mode="mini" />{/snippet}
+{#snippet previewAutoCollapse()}<ViewPreview mode="auto-collapse" />{/snippet}
+{#snippet previewAutoMini()}<ViewPreview mode="auto-mini" />{/snippet}
+
 {#snippet test(channel: Channel, disabled: boolean)}
   <div class="row">
     <button class="small" {disabled} onclick={() => sendTest(channel)}
@@ -232,127 +299,135 @@
   </div>
 {/snippet}
 
-<main>
-  {#if update}
-    <p class="update banner" role="status">
-      Cracker v{update.version} is available.
-      <button class="link" onclick={() => openReleasePage().catch((e) => (error = String(e)))}
-        >View release</button
-      >
-    </p>
+<div class="tabs" role="tablist" aria-label="Settings pages">
+  {#each PAGES as p (p.id)}
+    <button
+      role="tab"
+      id="tab-{p.id}"
+      aria-selected={page === p.id}
+      aria-controls="page"
+      class:selected={page === p.id}
+      onclick={() => {
+        page = p.id;
+        pageEl.scrollTop = 0;
+      }}
+    >
+      {p.label}
+      {#if p.id === "general" && update}<span class="dot" aria-label="(update available)"></span>{/if}
+    </button>
+  {/each}
+</div>
+
+<div class="page" id="page" bind:this={pageEl} role="tabpanel" aria-labelledby="tab-{page}">
+  {#if error}
+    <!-- Fixed to the window's top edge, so it's seen however far down the change was made. -->
+    <div class="toast" role="alert" transition:fly={{ y: -12, duration: motion(160) }}>
+      <span>{error}</span>
+      <button class="icon-button" aria-label="Dismiss" title="Dismiss" onclick={() => (error = "")}>
+        <X size={14} />
+      </button>
+    </div>
   {/if}
-  {#if error}<p class="error banner" role="alert">{error}</p>{/if}
   {#if view}
+    {#if page === "widget"}
     <section>
-      <h2>Widget</h2>
-      <label class="check">
-        <input
-          type="checkbox"
-          checked={view.settings.miniMode}
-          onchange={(e) => save((s) => (s.miniMode = e.currentTarget.checked))}
-        />
-        Mini mode
-      </label>
-      <p class="hint">One line of session rings.</p>
-      <label class="field">
-        <span>Auto-minimise</span>
-        <!-- Same setting as the widget's wand and its hover menu. -->
-        <select
-          class="select"
-          value={view.settings.autoMode}
-          onchange={(e) => {
-            const v = e.currentTarget.value as AutoMode;
-            save((s) => (s.autoMode = v));
-          }}
+      <!-- One control for mini mode and auto-minimise; the widget's minimise
+           button and its hover menu change the same settings. Hovering an
+           option shows an outline of it with two accounts. -->
+      <span class="group-label">Window mode</span>
+      <Segmented
+        label="Window mode"
+        value={viewMode}
+        onselect={setViewMode}
+        options={VIEWS.map((v) => ({ value: v.id, label: v.label, preview: previews[v.id] }))}
+      />
+      <p class="hint">{VIEWS.find((v) => v.id === viewMode)?.hint}</p>
+      {#if viewMode === "auto-mini"}
+        <label class="field" transition:slide={{ duration: motion(180) }}>
+          <span>Minimise widget after</span>
+          <select
+            class="select"
+            value={view.settings.autoMiniDelaySecs}
+            onchange={(e) => {
+              const v = Number(e.currentTarget.value);
+              save((s) => (s.autoMiniDelaySecs = v));
+            }}
+          >
+            {#each AUTO_MINI_DELAYS as opt (opt.secs)}
+              <option value={opt.secs}>{opt.label}</option>
+            {/each}
+            {#if !AUTO_MINI_DELAYS.some((o) => o.secs === view?.settings.autoMiniDelaySecs)}
+              <option value={view.settings.autoMiniDelaySecs}>{view.settings.autoMiniDelaySecs} seconds</option>
+            {/if}
+          </select>
+        </label>
+      {/if}
+      {#if viewMode === "auto-collapse" || viewMode === "auto-mini"}
+        <label
+          class="field"
+          title="With Auto-minimise, a delay not shorter than Minimise widget after is never seen: the widget goes mini first"
+          transition:slide={{ duration: motion(180) }}
         >
-          <option value="off">Off</option>
-          <option value="collapse">Collapse accounts</option>
-          <option value="mini">Minimise</option>
-        </select>
-      </label>
+          <span>Collapse idle accounts after</span>
+          <select
+            class="select"
+            value={view.settings.collapseIdleDelaySecs}
+            onchange={(e) => {
+              const v = Number(e.currentTarget.value);
+              save((s) => (s.collapseIdleDelaySecs = v));
+            }}
+          >
+            {#each AUTO_MINI_DELAYS as opt (opt.secs)}
+              <option value={opt.secs}>{opt.label}</option>
+            {/each}
+            {#if !AUTO_MINI_DELAYS.some((o) => o.secs === view?.settings.collapseIdleDelaySecs)}
+              <option value={view.settings.collapseIdleDelaySecs}>{view.settings.collapseIdleDelaySecs} seconds</option>
+            {/if}
+          </select>
+        </label>
+      {/if}
+      <!-- Same setting as the widget's pin and its hover menu. -->
+      <span class="group-label">Keep on top</span>
+      <Segmented
+        label="Keep on top"
+        value={view.settings.keepOnTop}
+        onselect={(v) => save((s) => (s.keepOnTop = v))}
+        options={[
+          { value: "off", label: "Off", tip: "Other windows can cover the widget." },
+          { value: "always", label: "Always", tip: "The widget stays above other windows." },
+          {
+            value: "working",
+            label: "While working",
+            tip: "Above other windows only while a Claude Code session is working.",
+          },
+        ] satisfies SegmentOption<OnTop>[]}
+      />
+      <span class="group-label">Anchor to</span>
+      <AnchorPicker
+        options={ANCHORS}
+        value={view.settings.widgetAnchor}
+        onselect={(v) => save((s) => (s.widgetAnchor = v))}
+      />
       <p class="hint">
-        What the widget does while no Claude Code session is working. <em>Minimise</em> also collapses accounts.
+        The point of the widget that stays put when it changes size, e.g. when it minimises or an account
+        collapses. Not on Wayland.
       </p>
-      <label class="field">
-        <span>Minimise widget after</span>
-        <select
-          class="select"
-          disabled={view.settings.autoMode !== "mini"}
-          value={view.settings.autoMiniDelaySecs}
-          onchange={(e) => {
-            const v = Number(e.currentTarget.value);
-            save((s) => (s.autoMiniDelaySecs = v));
-          }}
-        >
-          {#each AUTO_MINI_DELAYS as opt (opt.secs)}
-            <option value={opt.secs}>{opt.label}</option>
-          {/each}
-          {#if !AUTO_MINI_DELAYS.some((o) => o.secs === view?.settings.autoMiniDelaySecs)}
-            <option value={view.settings.autoMiniDelaySecs}>{view.settings.autoMiniDelaySecs} seconds</option>
-          {/if}
-        </select>
-      </label>
-      <label
-        class="field"
-        title="With auto-minimise, a delay not shorter than Minimise widget after is never seen: the widget goes mini first"
-      >
-        <span>Collapse idle accounts after</span>
-        <select
-          class="select"
-          disabled={view.settings.autoMode === "off"}
-          value={view.settings.collapseIdleDelaySecs}
-          onchange={(e) => {
-            const v = Number(e.currentTarget.value);
-            save((s) => (s.collapseIdleDelaySecs = v));
-          }}
-        >
-          {#each AUTO_MINI_DELAYS as opt (opt.secs)}
-            <option value={opt.secs}>{opt.label}</option>
-          {/each}
-          {#if !AUTO_MINI_DELAYS.some((o) => o.secs === view?.settings.collapseIdleDelaySecs)}
-            <option value={view.settings.collapseIdleDelaySecs}>{view.settings.collapseIdleDelaySecs} seconds</option>
-          {/if}
-        </select>
-      </label>
-      <label class="check">
-        <input
-          type="checkbox"
-          checked={view.settings.alwaysOnTop}
-          onchange={(e) => save((s) => (s.alwaysOnTop = e.currentTarget.checked))}
-        />
-        Keep on top of other windows
-      </label>
-      <label
-        class="field"
-        title="The point of the widget that stays put when it changes size, e.g. when minimising or collapsing an account. Not on Wayland."
-      >
-        <span>Anchor to</span>
-        <select
-          class="select"
-          value={view.settings.widgetAnchor}
-          onchange={(e) => {
-            const v = e.currentTarget.value as Anchor;
-            save((s) => (s.widgetAnchor = v));
-          }}
-        >
-          {#each ANCHORS as opt (opt.value)}
-            <option value={opt.value}>{opt.label}</option>
-          {/each}
-        </select>
-      </label>
-      <p class="hint">The part of the widget that stays put when it resizes.</p>
       <label class="check">
         <input
           type="checkbox"
           checked={view.settings.transparent}
-          onchange={(e) => save((s) => (s.transparent = e.currentTarget.checked))}
+          onchange={(e) => {
+            const v = e.currentTarget.checked;
+            save((s) => (s.transparent = v));
+          }}
         />
         Transparent background
       </label>
     </section>
+    {/if}
 
+    {#if page === "accounts"}
     <section>
-      <h2>Accounts</h2>
       <p class="hint">
         Each account is a Claude config folder. <code>~/.claude</code> and <code>~/.claude-*</code> are found
         automatically; use <code>CLAUDE_CONFIG_DIR=…&nbsp;claude</code> to log in another account.
@@ -404,9 +479,10 @@
       </form>
       {#if addError}<p class="error">{addError}</p>{/if}
     </section>
+    {/if}
 
+    {#if page === "notifications"}
     <section>
-      <h2>Notifications</h2>
       <p class="hint">
         Alerts include the account label (by default its email address). ntfy.sh topics are public: pick a
         hard-to-guess topic or use a token.
@@ -419,7 +495,10 @@
           type="text"
           placeholder="https://ntfy.sh"
           value={view.settings.notifications.ntfy.server}
-          onchange={(e) => saveNotify((n) => (n.ntfy.server = e.currentTarget.value))}
+          onchange={(e) => {
+            const v = e.currentTarget.value;
+            saveNotify((n) => (n.ntfy.server = v));
+          }}
         />
       </label>
       <label class="field kv">
@@ -428,7 +507,10 @@
           type="text"
           placeholder="Not set (off)"
           value={view.settings.notifications.ntfy.topic}
-          onchange={(e) => saveNotify((n) => (n.ntfy.topic = e.currentTarget.value))}
+          onchange={(e) => {
+            const v = e.currentTarget.value;
+            saveNotify((n) => (n.ntfy.topic = v));
+          }}
         />
       </label>
       <label class="field kv">
@@ -437,7 +519,10 @@
           type="password"
           placeholder="Optional"
           value={view.settings.notifications.ntfy.token ?? ""}
-          onchange={(e) => saveNotify((n) => (n.ntfy.token = e.currentTarget.value || null))}
+          onchange={(e) => {
+            const v = e.currentTarget.value || null;
+            saveNotify((n) => (n.ntfy.token = v));
+          }}
         />
       </label>
       {@render test("ntfy", !view.settings.notifications.ntfy.topic)}
@@ -449,7 +534,10 @@
           type="text"
           placeholder="http://host:8000/notify/<key>"
           value={view.settings.notifications.apprise.url}
-          onchange={(e) => saveNotify((n) => (n.apprise.url = e.currentTarget.value))}
+          onchange={(e) => {
+            const v = e.currentTarget.value;
+            saveNotify((n) => (n.apprise.url = v));
+          }}
         />
       </label>
       <label class="field kv">
@@ -458,7 +546,10 @@
           type="text"
           placeholder="Optional, for stateless /notify"
           value={view.settings.notifications.apprise.urls}
-          onchange={(e) => saveNotify((n) => (n.apprise.urls = e.currentTarget.value))}
+          onchange={(e) => {
+            const v = e.currentTarget.value;
+            saveNotify((n) => (n.apprise.urls = v));
+          }}
         />
       </label>
       {@render test("apprise", !view.settings.notifications.apprise.url)}
@@ -468,30 +559,26 @@
       {@render test("desktop", false)}
 
       <h3>Sound</h3>
-      <label class="field kv">
-        <span>Sound</span>
-        <select
-          class="select"
+      <div class="row">
+        <Segmented
+          label="Sound"
           value={view.settings.notifications.sound.choice}
-          onchange={(e) => {
-            const v = e.currentTarget.value;
+          onselect={(v) => {
             if (v === "custom" && !view?.settings.notifications.sound.customFile) {
-              e.currentTarget.value = view?.settings.notifications.sound.choice ?? SOUNDS[0].id;
               chooseSoundFile();
               return;
             }
             saveNotify((n) => (n.sound.choice = v));
           }}
-        >
-          {#each SOUNDS as snd (snd.id)}
-            <option value={snd.id}>{snd.label}</option>
-          {/each}
-          <option value="custom">Custom file…</option>
-        </select>
+          options={[
+            ...SOUNDS.map((snd) => ({ value: snd.id, label: snd.label })),
+            { value: "custom", label: "Custom file…" },
+          ]}
+        />
         {#if view.settings.notifications.sound.choice === "custom"}
           <button class="small" onclick={chooseSoundFile}>Choose…</button>
         {/if}
-      </label>
+      </div>
       {#if view.settings.notifications.sound.choice === "custom" && view.settings.notifications.sound.customFile}
         <p class="hint path" title={view.settings.notifications.sound.customFile}>
           {view.settings.notifications.sound.customFile}
@@ -549,7 +636,10 @@
                     type="checkbox"
                     aria-label="{ev.label} via {ch.label}"
                     checked={view.settings.notifications[ev.key][ch.key]}
-                    onchange={(e) => saveNotify((n) => (n[ev.key][ch.key] = e.currentTarget.checked))}
+                    onchange={(e) => {
+            const v = e.currentTarget.checked;
+            saveNotify((n) => (n[ev.key][ch.key] = v));
+          }}
                   />
                 </td>
               {/each}
@@ -562,24 +652,33 @@
         resets, if it reached the threshold.
       </p>
     </section>
+    {/if}
 
+    {#if page === "general"}
     <section>
-      <h2>General</h2>
-      <label class="field">
-        <span>Refresh every</span>
-        <select
-          class="select"
-          value={view.settings.pollIntervalSecs}
-          onchange={(e) => save((s) => (s.pollIntervalSecs = Number(e.currentTarget.value)))}
-        >
-          {#each INTERVALS as opt (opt.secs)}
-            <option value={opt.secs}>{opt.label}</option>
-          {/each}
-          {#if !INTERVALS.some((o) => o.secs === view?.settings.pollIntervalSecs)}
-            <option value={view.settings.pollIntervalSecs}>{view.settings.pollIntervalSecs} seconds</option>
-          {/if}
-        </select>
-      </label>
+      <!-- "Off" keeps the interval, for turning auto-refresh back on. -->
+      <span class="group-label">Refresh every</span>
+      <Segmented
+        label="Refresh every"
+        value={view.settings.autoRefresh ? String(view.settings.pollIntervalSecs) : "off"}
+        onselect={(v) =>
+          save((s) => {
+            s.autoRefresh = v !== "off";
+            if (v !== "off") s.pollIntervalSecs = Number(v);
+          })}
+        options={[
+          { value: "off", label: "Off", tip: "Only when you click ↻ in the widget." },
+          ...INTERVALS.map((o) => ({ value: String(o.secs), label: o.short })),
+          ...(INTERVALS.some((o) => o.secs === view?.settings.pollIntervalSecs)
+            ? []
+            : [
+                {
+                  value: String(view.settings.pollIntervalSecs),
+                  label: `${view.settings.pollIntervalSecs} s`,
+                },
+              ]),
+        ]}
+      />
       <label class="check">
         <input
           type="checkbox"
@@ -588,11 +687,24 @@
         />
         Start at login
       </label>
+    </section>
+    <section>
+      {#if update}
+        <p class="update banner" role="status">
+          Cracker v{update.version} is available.
+          <button class="link" onclick={() => openReleasePage().catch((e) => (error = String(e)))}
+            >View release</button
+          >
+        </p>
+      {/if}
       <label class="check">
         <input
           type="checkbox"
           checked={view.settings.checkForUpdates}
-          onchange={(e) => save((s) => (s.checkForUpdates = e.currentTarget.checked))}
+          onchange={(e) => {
+            const v = e.currentTarget.checked;
+            save((s) => (s.checkForUpdates = v));
+          }}
         />
         Check for updates
       </label>
@@ -603,9 +715,20 @@
         >
       </p>
     </section>
+    {#if release}
+      <section class="changelog">
+        <h2>
+          What's new in v{release.version}{#if release.date}<span class="date">{release.date}</span>{/if}
+        </h2>
+        <ul>
+          {#each release.notes as note, i (i)}<li>{note}</li>{/each}
+        </ul>
+      </section>
+    {/if}
+    {/if}
 
+    {#if page === "history"}
     <section>
-      <h2>History</h2>
       <label class="field">
         <span>Keep usage history for</span>
         <input
@@ -624,7 +747,10 @@
         <input
           type="checkbox"
           checked={view.settings.trackUsage}
-          onchange={(e) => save((s) => (s.trackUsage = e.currentTarget.checked))}
+          onchange={(e) => {
+            const v = e.currentTarget.checked;
+            save((s) => (s.trackUsage = v));
+          }}
         />
         Track usage
       </label>
@@ -633,42 +759,82 @@
         <input
           type="checkbox"
           checked={view.settings.trackSessions}
-          onchange={(e) => save((s) => (s.trackSessions = e.currentTarget.checked))}
+          onchange={(e) => {
+            const v = e.currentTarget.checked;
+            save((s) => (s.trackSessions = v));
+          }}
         />
         Track sessions
       </label>
       <p class="hint">Token use from Claude Code transcripts and session activity.</p>
     </section>
-
+    {/if}
   {:else}
     <p class="hint">Loading…</p>
   {/if}
-
-  {#if release}
-    <section class="changelog">
-      <h2>
-        What's new in v{release.version}{#if release.date}<span class="date">{release.date}</span>{/if}
-      </h2>
-      <ul>
-        {#each release.notes as note, i (i)}<li>{note}</li>{/each}
-      </ul>
-    </section>
-  {/if}
-</main>
+</div>
 
 <style>
   :global(html) {
     color-scheme: dark; /* dark native controls (select, checkbox) */
   }
+  /* Tabs stay put; only the page below them scrolls. */
   :global(html),
   :global(body) {
+    height: 100%;
     background: var(--bg-opaque);
-    overflow: auto;
+    overflow: hidden;
+  }
+  :global(body) {
+    display: flex;
+    flex-direction: column;
+  }
+  .tabs {
+    flex-shrink: 0;
+    display: flex;
+    gap: 2px;
+    padding: 8px 10px 0;
+    border-bottom: 1px solid var(--track);
+  }
+  .tabs button {
+    position: relative;
+    flex: 1;
+    padding: 6px 4px 7px;
+    border: 0;
+    border-radius: 6px 6px 0 0;
+    background: none;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .tabs button:hover {
+    color: var(--text);
+    background: rgba(255, 255, 255, 0.06);
+  }
+  .tabs button.selected {
+    color: var(--text);
+    box-shadow: inset 0 -2px 0 var(--ok);
+  }
+  .tabs button:focus-visible {
+    outline: 2px solid var(--ok);
+    outline-offset: -2px;
+  }
+  /* Update available, on the General tab. */
+  .dot {
+    position: absolute;
+    top: 5px;
+    right: 6px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--warn);
   }
   input[type="checkbox"] {
     accent-color: var(--ok);
   }
-  main {
+  .page {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
     padding: 16px 18px;
     display: flex;
     flex-direction: column;
@@ -689,7 +855,6 @@
     gap: 10px;
   }
   .changelog {
-    margin-top: auto; /* stays at the bottom when the window is taller */
     padding-top: 12px;
     border-top: 1px solid var(--track);
   }
@@ -779,6 +944,17 @@
   input[type="range"]:focus-visible {
     outline: 2px solid var(--ok);
     outline-offset: 2px;
+  }
+  /* A segmented control sharing a row with a button (sound). */
+  .row > :global(.segmented) {
+    flex: 1;
+    min-width: 0;
+  }
+  /* Title above a control that isn't a labelled field (e.g. a segmented row). */
+  .group-label {
+    margin-bottom: -4px;
+    font-size: 12px;
+    color: var(--text);
   }
   .select {
     appearance: none;
@@ -874,32 +1050,52 @@
     align-items: center;
     gap: 10px;
   }
-  /* A setting that doesn't apply right now (e.g. a delay with auto-minimise
-     off): dim it with its hint, like a disabled button. */
-  .field:has(select:disabled),
-  .field:has(select:disabled) + .hint {
-    opacity: 0.5;
-  }
-  select:disabled {
-    cursor: default;
-  }
   .error {
     margin: 0;
     color: var(--crit);
     font-size: 12px;
   }
-  /* Save errors: kept in view at the top while scrolling. */
   .banner {
-    position: sticky;
-    top: 0;
-    z-index: 1;
     margin-bottom: 12px;
     padding: 6px 10px;
     border-radius: 6px;
-    background: color-mix(in srgb, var(--crit) 15%, var(--bg-opaque));
+  }
+  /* Errors float over the page at the top of the window. */
+  .toast {
+    position: fixed;
+    top: 44px; /* just under the tabs */
+    left: 12px;
+    right: 12px;
+    z-index: 10;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 8px 8px 8px 12px;
+    border-radius: 8px;
+    border: 1px solid color-mix(in srgb, var(--crit) 50%, transparent);
+    background: color-mix(in srgb, var(--crit) 18%, var(--bg-opaque));
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+    color: var(--text);
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  .toast span {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  button.icon-button {
+    display: grid;
+    place-items: center;
+    padding: 2px;
+    border: 0;
+    background: none;
+    color: var(--muted);
+  }
+  button.icon-button:hover {
+    color: var(--text);
   }
   .update {
-    position: static; /* only save errors stay in view */
     display: flex;
     align-items: center;
     gap: 8px;

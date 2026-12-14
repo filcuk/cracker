@@ -23,29 +23,34 @@
     onUsageUpdated,
     openSettings,
     refreshNow,
-    setAlwaysOnTop,
+    setKeepOnTop,
+    type OnTop,
     setAutoMode,
     setHovered,
     type AutoMiniPending,
     type AutoMode,
     setMiniMode,
+    setPollInterval,
+    setShowCharts,
+    type SessionCounts,
     type Settings,
     type Snapshot,
   } from "#lib/api.ts";
   import { playSound } from "#lib/sound.ts";
   // Deep imports: the package index pulls every icon into the build.
-  import ChevronsDownUp from "@lucide/svelte/icons/chevrons-down-up";
+  import ChartColumn from "@lucide/svelte/icons/chart-column";
   import Maximize2 from "@lucide/svelte/icons/maximize-2";
   import Minimize2 from "@lucide/svelte/icons/minimize-2";
   import Pin from "@lucide/svelte/icons/pin";
-  import PinOff from "@lucide/svelte/icons/pin-off";
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import SettingsIcon from "@lucide/svelte/icons/settings";
-  import WandSparkles from "@lucide/svelte/icons/wand-sparkles";
   import X from "@lucide/svelte/icons/x";
+  import HoverMenu from "#lib/components/HoverMenu.svelte";
+  import { INTERVALS } from "#lib/options.ts";
   import { formatCountdown, time } from "#lib/format.ts";
   import CountdownRing from "#lib/components/CountdownRing.svelte";
   import AccountCard from "#lib/components/AccountCard.svelte";
+  import ChartsPanel from "#lib/components/ChartsPanel.svelte";
   import SessionRing from "#lib/components/SessionRing.svelte";
 
   const appWindow = getCurrentWindow();
@@ -53,14 +58,21 @@
   const SWITCH_MS = 80;
 
   let snapshot = $state<Snapshot | null>(null);
+  /** On top right now (Rust applies the mode). */
   let onTop = $state(false);
+  let keepOnTop = $state<OnTop>("always");
+  /** What a click on the pin turns back on (the last mode that wasn't off). */
+  let lastOnTop = $state<Exclude<OnTop, "off">>("always");
   /** Mode on screen; lags the requested mode during the switch animation. */
   let mini = $state(false);
   /** The view is faded out mid-switch (see `showMode`). */
   let switching = $state(false);
   let switchTimer: ReturnType<typeof setTimeout> | undefined;
-  let transparent = $state(true);
+  let transparent = $state(false);
+  let showCharts = $state(false);
   let autoMode = $state<AutoMode>("off");
+  let autoRefresh = $state(true);
+  let pollIntervalSecs = $state(0);
   /** Collapse idle accounts this long after they stop working. */
   let collapseDelaySecs = $state(0);
   let version = $state("");
@@ -89,16 +101,14 @@
         ? "Refresh now (the last fetch was rate limited)"
         : "Refresh now",
   );
-  // Next automatic refresh, appended to the tooltip. Computed when the pointer
-  // enters ↻, which is just before the native tooltip reads `title`.
+  // The refresh menu's note: the next automatic refresh. Timed from when the
+  // pointer enters ↻ (menu opening).
   let refreshHoverAt = $state(Date.now());
-  const refreshTip = $derived.by(() => {
-    if (!nextAt) return refreshTitle;
+  const refreshNote = $derived.by(() => {
+    if (!autoRefresh) return "Off: click to refresh";
+    if (!nextAt) return "";
     const left = Date.parse(nextAt) - refreshHoverAt;
-    const when = time(new Date(nextAt));
-    return left > 0
-      ? `${refreshTitle}\nNext refresh in ${formatCountdown(left)} (${when})`
-      : `${refreshTitle}\nNext refresh due now`;
+    return left > 0 ? `Next in ${formatCountdown(left)} (${time(new Date(nextAt))})` : "Next due now";
   });
   const fetchRing = $derived.by(() => {
     if (!nextFrom || !nextAt) return null;
@@ -109,6 +119,8 @@
   /** Transparent box around `main` that the window is sized to; taller than
    *  `main` only while the auto-minimise menu needs the room. */
   let frame: HTMLElement;
+  /** Height the frame needs while a header menu is open (0: none open). */
+  let menuRoom = $state(0);
 
   onMount(() => {
     getSnapshot().then((s) => (snapshot = s));
@@ -152,6 +164,11 @@
 
   function applySettings(s: Settings) {
     transparent = s.transparent;
+    showCharts = s.showCharts;
+    keepOnTop = s.keepOnTop;
+    if (s.keepOnTop !== "off") lastOnTop = s.keepOnTop;
+    autoRefresh = s.autoRefresh;
+    pollIntervalSecs = s.pollIntervalSecs;
     autoMode = s.autoMode;
     collapseDelaySecs = s.collapseIdleDelaySecs;
   }
@@ -242,13 +259,13 @@
 
   // Accounts the user collapsed (true) or expanded (false) by clicking, over
   // what auto-minimise would show. With auto-minimise on, cleared for an
-  // account when it starts or stops working; all cleared when the level changes.
+  // account when it starts or stops working (or waiting for the user); all cleared when the level changes.
   const manual = new SvelteMap<string, boolean>();
   $effect(() => {
     void autoMode;
     untrack(() => manual.clear());
   });
-  // Accounts that just stopped working and stay expanded until the collapse
+  // Accounts that just stopped working or waiting and stay expanded until the collapse
   // delay runs out (one timer each).
   const settling = new SvelteSet<string>();
   const settleTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -257,7 +274,7 @@
     const accounts = snapshot?.accounts ?? [];
     untrack(() => {
       for (const a of accounts) {
-        const working = a.sessions.active > 0;
+        const working = a.sessions.active + a.sessions.waiting > 0;
         const before = wasWorking.get(a.id);
         if (before !== undefined && before !== working) {
           if (autoMode !== "off") manual.delete(a.id);
@@ -288,22 +305,17 @@
 
   /** Whether auto-minimise shows an account as one line: not off, and idle
    *  for longer than the collapse delay. */
-  function autoCompact(a: { id: string; sessions: { active: number } }) {
-    return autoMode !== "off" && a.sessions.active === 0 && !settling.has(a.id);
+  function autoCompact(a: { id: string; sessions: SessionCounts }) {
+    return autoMode !== "off" && a.sessions.active + a.sessions.waiting === 0 && !settling.has(a.id);
   }
 
   /** Show an account as one line: as clicked, else as auto-minimise has it. */
-  function isCompact(a: { id: string; sessions: { active: number } }) {
+  function isCompact(a: { id: string; sessions: SessionCounts }) {
     return manual.get(a.id) ?? autoCompact(a);
   }
 
-  /** Hover menu under the wand: pick a level, or turn off the current one. */
-  function pickAutoMode(mode: AutoMode) {
-    setAutoMode(autoMode === mode ? "off" : mode);
-  }
-
   /** Click on a card: flip it; back to automatic when that matches auto-minimise. */
-  function toggleCompact(a: { id: string; sessions: { active: number } }) {
+  function toggleCompact(a: { id: string; sessions: SessionCounts }) {
     const compact = !isCompact(a);
     if (compact === autoCompact(a)) manual.delete(a.id);
     else manual.set(a.id, compact);
@@ -314,6 +326,12 @@
     refreshNow().catch(() => (refreshing = false));
   }
 
+  const ON_TOP: { mode: OnTop; label: string }[] = [
+    { mode: "off", label: "Off" },
+    { mode: "always", label: "Always" },
+    { mode: "working", label: "While working" },
+  ];
+
   const AUTO_LEVEL: Record<AutoMode, string> = {
     off: "off",
     collapse: "collapse accounts",
@@ -321,7 +339,7 @@
   };
 </script>
 
-<div class="frame" bind:this={frame}>
+<div class="frame" bind:this={frame} style:min-height={menuRoom ? `${menuRoom}px` : null}>
   <!-- Dragging is a mouse-only affordance; all actions are real buttons. -->
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <main
@@ -351,79 +369,123 @@
     {:else}
       <header>
         <span class="title">Cracker{#if version} <span class="version">v{version}</span>{/if}</span>
+        <!-- Charts panel under the accounts (hidden while every account is collapsed). -->
         <button
           class="icon"
-          class:active={onTop}
-          title={onTop ? "Stop keeping on top" : "Keep on top of other windows"}
-          aria-label="Keep on top"
-          aria-pressed={onTop}
-          onclick={() => setAlwaysOnTop(!onTop)}
+          class:active={showCharts}
+          title={showCharts ? "Hide charts" : "Show charts"}
+          aria-label="Charts"
+          aria-pressed={showCharts}
+          onclick={() => setShowCharts(!showCharts)}
         >
-          {#if onTop}<PinOff size={14} />{:else}<Pin size={14} />{/if}
+          <ChartColumn size={14} />
         </button>
-        <!-- Click: full auto-minimise on/off. Hover (or keyboard focus): pick a level.
-             No `title` here or in the menu: native tooltips open below the pointer
-             (over the menu) and can't be moved; the labelled menu explains it. -->
-        <div class="auto-menu">
-          <button
-            class="icon"
-            class:active={autoMode === "mini"}
-            class:partial={autoMode === "collapse"}
-            aria-label="Auto-minimise ({AUTO_LEVEL[autoMode]})"
-            aria-pressed={autoMode === "mini"}
-            onclick={() => setAutoMode(autoMode === "mini" ? "off" : "mini")}
-          >
-            <WandSparkles size={14} />
-            {#if pending}
-              {#key pending.id}<CountdownRing
-                  durationMs={pending.ms}
-                  elapsedMs={pending.elapsedMs}
-                  paused={pending.paused}
-                />{/key}
-            {/if}
-          </button>
-          <div class="drop">
-            <div class="pill" role="group" aria-labelledby="auto-menu-heading">
-              <span class="pill-heading" id="auto-menu-heading">Auto-minimise</span>
-              <button
-                class="item"
-                class:active={autoMode === "collapse"}
-                aria-pressed={autoMode === "collapse"}
-                onclick={() => pickAutoMode("collapse")}
-              >
-                <ChevronsDownUp size={14} />Collapse accounts
-              </button>
-              <button
-                class="item"
-                class:active={autoMode === "mini"}
-                aria-pressed={autoMode === "mini"}
-                onclick={() => pickAutoMode("mini")}
-              >
-                <Minimize2 size={14} />Minimise
-              </button>
-            </div>
-          </div>
-        </div>
-        <button
-          class="icon"
-          title="Mini mode: session usage only"
-          aria-label="Mini mode"
-          onclick={() => setMiniMode(true)}
+        <!-- Click: keep on top off, or back to the last mode. Hover: pick the mode.
+             Green while on top; dim green for "while working" with nothing working. -->
+        <HoverMenu
+          onroom={(px) => (menuRoom = px)}
+          sections={[
+            {
+              heading: "Keep on top",
+              items: ON_TOP.map((o) => ({
+                label: o.label,
+                active: keepOnTop === o.mode,
+                onclick: () => setKeepOnTop(o.mode),
+              })),
+            },
+          ]}
         >
-          <Minimize2 size={14} />
-        </button>
-        <button
-          class="icon tone {fetchTone ?? ''}"
-          title={refreshTip}
-          aria-label={refreshTitle}
-          onmouseenter={() => (refreshHoverAt = Date.now())}
-          onclick={refresh}
+          {#snippet trigger()}
+            <button
+              class="icon"
+              class:active={onTop}
+              class:partial={!onTop && keepOnTop === "working"}
+              aria-label="Keep on top ({ON_TOP.find((o) => o.mode === keepOnTop)?.label.toLowerCase()})"
+              aria-pressed={keepOnTop !== "off"}
+              onclick={() => setKeepOnTop(keepOnTop === "off" ? lastOnTop : "off")}
+            >
+              <Pin size={14} />
+            </button>
+          {/snippet}
+        </HoverMenu>
+        <!-- Click: mini mode now. Hover (or keyboard focus): the same action at the top,
+             then the auto-minimise level; the tint shows the level (dimmer for
+             collapse only), the ring its countdown. -->
+        <HoverMenu
+          onroom={(px) => (menuRoom = px)}
+          sections={[
+            {
+              heading: "Mini mode",
+              items: [{ label: "Minimise now", onclick: () => setMiniMode(true) }],
+            },
+            {
+              heading: "Auto-minimise",
+              items: [
+                { label: "Off", active: autoMode === "off", onclick: () => setAutoMode("off") },
+                {
+                  label: "Collapse accounts",
+                  active: autoMode === "collapse",
+                  onclick: () => setAutoMode("collapse"),
+                },
+                { label: "Minimise", active: autoMode === "mini", onclick: () => setAutoMode("mini") },
+              ],
+            },
+          ]}
         >
-          <span class="glyph" class:spin={refreshing}><RefreshCw size={14} /></span>
-          {#if fetchRing && !refreshing}
-            {#key fetchRing.key}<CountdownRing durationMs={fetchRing.durationMs} elapsedMs={fetchRing.elapsedMs} />{/key}
-          {/if}
-        </button>
+          {#snippet trigger()}
+            <button
+              class="icon"
+              class:active={autoMode === "mini"}
+              class:partial={autoMode === "collapse"}
+              aria-label="Mini mode (auto-minimise {AUTO_LEVEL[autoMode]})"
+              onclick={() => setMiniMode(true)}
+            >
+              <Minimize2 size={14} />
+              {#if pending}
+                {#key pending.id}<CountdownRing
+                    durationMs={pending.ms}
+                    elapsedMs={pending.elapsedMs}
+                    paused={pending.paused}
+                  />{/key}
+              {/if}
+            </button>
+          {/snippet}
+        </HoverMenu>
+        <!-- Click: refresh now. Hover: the auto-refresh interval, or off. -->
+        <HoverMenu
+          onroom={(px) => (menuRoom = px)}
+          sections={[
+            {
+              heading: "Auto-refresh",
+              note: refreshNote,
+              items: [
+                { label: "Off", active: !autoRefresh, onclick: () => setPollInterval(null) },
+                ...INTERVALS.map((o) => ({
+                  label: o.label,
+                  active: autoRefresh && pollIntervalSecs === o.secs,
+                  onclick: () => setPollInterval(o.secs),
+                })),
+              ],
+            },
+          ]}
+        >
+          {#snippet trigger()}
+            <button
+              class="icon tone {fetchTone ?? ''}"
+              aria-label={refreshTitle}
+              onpointerenter={() => (refreshHoverAt = Date.now())}
+              onclick={refresh}
+            >
+              <span class="glyph" class:spin={refreshing}><RefreshCw size={14} /></span>
+              {#if fetchRing && !refreshing}
+                {#key fetchRing.key}<CountdownRing
+                    durationMs={fetchRing.durationMs}
+                    elapsedMs={fetchRing.elapsedMs}
+                  />{/key}
+              {/if}
+            </button>
+          {/snippet}
+        </HoverMenu>
         <button
           class="icon"
           title={update ? `Settings · Cracker v${update.version} is available` : "Settings"}
@@ -452,6 +514,10 @@
             onToggle={() => toggleCompact(account)}
           />
         {/each}
+        <!-- Hidden along with the accounts when auto-minimise has collapsed them all. -->
+        {#if showCharts && snapshot.accounts.some((a) => !isCompact(a))}
+          <ChartsPanel accounts={snapshot.accounts} polledAt={snapshot.polledAt} />
+        {/if}
       {/if}
     {/if}
   </main>
@@ -536,92 +602,17 @@
   .icon.active {
     color: var(--ok);
   }
-  /* Wand at the collapse-only level. */
+  /* A header button at a partial level (e.g. collapse-only auto-minimise). */
   .icon.partial {
     color: var(--ok);
     opacity: 0.55;
   }
-  /* Auto-minimise level menu: a vertical pill dropping from the wand. Opens
-     after a short hover (so passing over the wand doesn't flash it) and
-     lingers briefly on leave so the pointer can reach it. */
-  .auto-menu {
-    position: relative;
-    display: inline-flex;
-  }
-  .drop {
-    position: absolute;
-    top: 100%;
-    left: 50%;
-    z-index: 10;
-    transform: translateX(-50%);
-    width: max-content;
-    padding-top: 4px; /* hover bridge between the wand and the pill */
-    visibility: hidden;
-    opacity: 0;
-    transition:
-      opacity 80ms linear 120ms,
-      visibility 0s linear 200ms;
-  }
-  .auto-menu:hover .drop,
-  .auto-menu:has(:focus-visible) .drop {
-    visibility: visible;
-    opacity: 1;
-    transition:
-      opacity 80ms linear 150ms,
-      visibility 0s linear 150ms;
-  }
-  .auto-menu:has(:focus-visible) .drop {
-    transition: none; /* keyboard: open at once */
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .drop,
-    .auto-menu:hover .drop {
-      transition: visibility 0s linear 150ms;
-    }
-  }
-  .pill {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: 3px;
-    border-radius: 14px;
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    background: var(--bg-opaque);
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
-  }
-  .pill-heading {
-    padding: 2px 8px 1px;
-    font-size: 10px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    white-space: nowrap;
-    color: var(--muted);
-  }
-  .item {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    height: 24px;
-    padding: 0 10px 0 7px;
-    border-radius: 12px;
-    font-size: 12px;
-    white-space: nowrap;
-    color: inherit;
-  }
-  .item.active {
-    color: var(--ok);
-    background: color-mix(in srgb, var(--ok) 12%, transparent);
-  }
-  /* The window fits the frame: while the menu is open, the frame (not
+  /* The window fits the frame: while a header menu is open, the frame (not
      `main`, so the background doesn't stretch) grows to make room for it
-     when the content is shorter (no accounts, or one collapsed). */
+     when the content is shorter (no accounts, or one collapsed); see
+     `menuRoom`. */
   .frame {
     width: max-content;
-  }
-  .frame:has(.auto-menu:hover),
-  .frame:has(.auto-menu :focus-visible) {
-    min-height: 118px;
   }
   /* Refresh button (↻ and its countdown ring) after a problem fetch. */
   .tone.warn {

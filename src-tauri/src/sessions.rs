@@ -1,7 +1,8 @@
 //! Live Claude Code sessions for an account, from `<dir>/sessions/<pid>.json`.
 //!
 //! Claude Code writes one file per running session with its `status`
-//! (`busy`/`idle`). The format is undocumented, so parsing is lenient, and files
+//! (`busy`, `idle`, or `waiting` while a dialog such as a permission prompt
+//! blocks it, with the reason in `waitingFor`). The format is undocumented, so parsing is lenient, and files
 //! left behind by crashed sessions are skipped by checking the process is alive.
 
 use std::path::Path;
@@ -15,7 +16,10 @@ const SESSIONS_DIR: &str = "sessions";
 pub struct SessionCounts {
     /// Sessions currently working (`busy`).
     pub active: u32,
-    /// Running sessions waiting for input (any other status).
+    /// Sessions blocked on the user (`waiting`: a permission prompt, question
+    /// or other dialog).
+    pub waiting: u32,
+    /// Running sessions at the prompt (any other status).
     pub idle: u32,
 }
 
@@ -52,10 +56,10 @@ fn count_with(dir: &Path, alive: impl Fn(u32, Option<&str>) -> bool) -> SessionC
         if !alive(pid, file.proc_start.as_deref()) {
             continue;
         }
-        if file.status.as_deref() == Some("busy") {
-            counts.active += 1;
-        } else {
-            counts.idle += 1;
+        match file.status.as_deref() {
+            Some("busy") => counts.active += 1,
+            Some("waiting") => counts.waiting += 1,
+            _ => counts.idle += 1,
         }
     }
     counts
@@ -123,7 +127,7 @@ mod tests {
     }
 
     #[test]
-    fn counts_busy_and_idle_skipping_dead_and_junk() {
+    fn counts_busy_waiting_and_idle_skipping_dead_and_junk() {
         let tmp = tempfile::tempdir().unwrap();
         let d = tmp.path();
         write(d, "1.json", r#"{"pid":1,"status":"busy","extra":true}"#);
@@ -133,9 +137,21 @@ mod tests {
         write(d, "5.json", r#"{"status":"busy"}"#); // no pid
         write(d, "6.json", "not json");
         write(d, "7.key", r#"{"pid":7,"status":"busy"}"#); // not a session file
+        write(
+            d,
+            "8.json",
+            r#"{"pid":8,"status":"waiting","waitingFor":"permission prompt"}"#,
+        );
 
         let counts = count_with(d, |pid, _| pid != 4);
-        assert_eq!(counts, SessionCounts { active: 1, idle: 2 });
+        assert_eq!(
+            counts,
+            SessionCounts {
+                active: 1,
+                waiting: 1,
+                idle: 2
+            }
+        );
     }
 
     #[test]

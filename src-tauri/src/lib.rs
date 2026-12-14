@@ -1,5 +1,6 @@
 mod accounts;
 mod cache;
+mod charts;
 mod credentials;
 mod demo;
 mod history;
@@ -40,8 +41,8 @@ fn get_always_on_top(state: State<'_, WidgetState>) -> bool {
 }
 
 #[tauri::command]
-fn set_always_on_top(app: AppHandle, on: bool) {
-    widget::set_always_on_top(&app, on);
+fn set_keep_on_top(app: AppHandle, mode: settings::OnTop) {
+    widget::set_keep_on_top(&app, mode);
 }
 
 #[tauri::command]
@@ -72,6 +73,25 @@ pub(crate) fn http_client(timeout: Duration) -> reqwest::Client {
 #[tauri::command]
 fn set_hovered(app: AppHandle, on: bool) {
     widget::set_hovered(&app, on);
+}
+
+/// Auto-refresh every `secs` (clamped to the allowed range), or off (`None`):
+/// the widget's refresh menu.
+#[tauri::command]
+fn set_poll_interval(app: AppHandle, secs: Option<u64>) {
+    settings::update(&app, |s| match secs {
+        Some(secs) => {
+            s.auto_refresh = true;
+            s.poll_interval_secs = secs;
+        }
+        None => s.auto_refresh = false,
+    });
+}
+
+/// Charts panel on or off (the widget's chart button).
+#[tauri::command]
+fn set_show_charts(app: AppHandle, on: bool) {
+    settings::update(&app, |s| s.show_charts = on);
 }
 
 #[tauri::command]
@@ -117,7 +137,7 @@ pub fn run() {
             app.manage(notify::Notifier::new());
             notify::start(app.handle());
             tray::init(app.handle())?;
-            widget::apply_always_on_top(app.handle(), initial.always_on_top);
+            widget::apply_keep_on_top(app.handle(), initial.keep_on_top);
             widget::apply_mini_mode(app.handle(), initial.mini_mode);
             tauri::async_runtime::spawn(poller::run(poller, app.handle().clone()));
             updates::start(app.handle());
@@ -141,10 +161,12 @@ pub fn run() {
             get_snapshot,
             refresh_now,
             get_always_on_top,
-            set_always_on_top,
+            set_keep_on_top,
             get_mini_mode,
             set_mini_mode,
             set_auto_mode,
+            set_show_charts,
+            set_poll_interval,
             set_hovered,
             fit_widget,
             updates::get_update,
@@ -156,6 +178,7 @@ pub fn run() {
             settings_ui::set_autostart,
             settings_ui::pick_folder,
             settings_ui::check_new_folder,
+            charts::get_charts,
             notify::test_notification,
             notify::read_custom_sound,
             settings_ui::pick_sound_file,
@@ -163,9 +186,11 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app, event| {
-            // In case a move save is still pending.
-            if let tauri::RunEvent::ExitRequested { .. } = event {
-                widget::save_position(app);
+            match event {
+                // In case a move save is still pending.
+                tauri::RunEvent::ExitRequested { .. } => widget::save_position(app),
+                tauri::RunEvent::Exit => poller::record_exit(app),
+                _ => {}
             }
         });
 }

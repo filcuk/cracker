@@ -4,6 +4,17 @@ Notable changes per release, newest first. Keep entries short: the app's Setting
 
 Format: a `## [x.y.z] - YYYY-MM-DD` heading per release, then `- ` bullets in plain text (the app shows them as-is, without Markdown). An `## [Unreleased]` section is allowed and is skipped by the app.
 
+## [0.2.0] - 2026-12-14
+
+- Charts under the accounts (chart button next to the pin): tokens per day, a daily activity grid, busiest hours, weekly limit peaks, working and waiting time, top projects, tokens per 1% of the session limit and cache misses
+- Sessions waiting for your input (permission prompt or question) are counted separately, get an orange outline and their own alert: Claude needs input
+- Keep on top can be set to only while a Claude Code session is working
+- Hover menus on the pin, minimise and refresh buttons: keep-on-top mode, minimise now, auto-minimise level, refresh interval or auto-refresh off
+- Settings has a tab per section, button rows for short choices, animated previews of the window modes and an anchor picker
+- After a rate limit, refreshes stay spaced out for a while; the shortest refresh interval is now 1 minute
+- New defaults for new installs (saved settings are kept); usage and session history are now opt-in
+- Fixed some Settings not saving on Windows ("invalid args"); a failed save now names the setting
+
 ## [0.1.0] - 2026-12-09
 
 - Initial

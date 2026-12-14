@@ -74,6 +74,7 @@ struct DemoWindow {
 #[serde(default)]
 struct DemoSessions {
     active: u32,
+    waiting: u32,
     idle: u32,
 }
 
@@ -141,6 +142,7 @@ fn to_account(i: usize, a: DemoAccount, now: DateTime<Utc>) -> AccountUsage {
         rate_limited: a.rate_limited,
         sessions: SessionCounts {
             active: a.sessions.active,
+            waiting: a.sessions.waiting,
             idle: a.sessions.idle,
         },
     }
@@ -163,7 +165,7 @@ mod tests {
         std::fs::write(
             &path,
             r#"{"accounts": [
-                {"label": "a@example.com", "sessions": {"active": 2, "idle": 1},
+                {"label": "a@example.com", "sessions": {"active": 2, "waiting": 3, "idle": 1},
                  "session": {"percent": 60, "resetsInMins": 150}, "unknown": 1},
                 {"status": "cached", "updatedMinsAgo": 5, "week": {"percent": 10}},
                 {"status": "loggedOut", "message": "Not logged in"}
@@ -178,7 +180,14 @@ mod tests {
 
         assert_eq!(a.label, "a@example.com");
         assert_eq!(a.status, Status::Ok);
-        assert_eq!(a.sessions, SessionCounts { active: 2, idle: 1 });
+        assert_eq!(
+            a.sessions,
+            SessionCounts {
+                active: 2,
+                waiting: 3,
+                idle: 1
+            }
+        );
         let session = a.usage.as_ref().unwrap().session.as_ref().unwrap();
         assert_eq!(session.percent, 60.0);
         assert_eq!(session.resets_at, Some(now + TimeDelta::minutes(150)));

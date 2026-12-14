@@ -1,6 +1,6 @@
 {
   "name": "cracker",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Claude usage widget and tray app",
   "type": "module",
   "scripts": {

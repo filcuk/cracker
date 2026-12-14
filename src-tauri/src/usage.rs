@@ -89,6 +89,8 @@ pub async fn fetch(client: &reqwest::Client, token: &str) -> Result<Usage, Fetch
                 .get(reqwest::header::RETRY_AFTER)
                 .and_then(|v| v.to_str().ok())
                 .and_then(|s| s.trim().parse::<u64>().ok())
+                // `Retry-After: 0` (common) says nothing; the backoff decides.
+                .filter(|&secs| secs > 0)
                 .map(|secs| Duration::from_secs(secs.min(MAX_RETRY_AFTER_SECS)));
             return Err(FetchError::RateLimited(retry));
         }

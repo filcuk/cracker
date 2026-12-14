@@ -16,7 +16,7 @@ use crate::poller::{PollConfig, Poller};
 
 pub const EVENT: &str = "settings-changed";
 const FILE: &str = "settings.json";
-pub const MIN_INTERVAL_SECS: u64 = 30;
+pub const MIN_INTERVAL_SECS: u64 = 60;
 pub const MAX_INTERVAL_SECS: u64 = 30 * 60;
 /// Longest auto-minimise or collapse delay offered in Settings.
 pub const MAX_AUTO_MINI_DELAY_SECS: u64 = 300;
@@ -33,7 +33,14 @@ pub struct Settings {
     /// Hidden account ids.
     pub hidden: Vec<String>,
     pub poll_interval_secs: u64,
-    pub always_on_top: bool,
+    /// Fetch every `poll_interval_secs`; off: only on *Refresh now* (and
+    /// once for an account never fetched). The interval is kept for turning
+    /// it back on.
+    pub auto_refresh: bool,
+    /// When the widget stays above other windows (see [`OnTop`]). Older files
+    /// stored a bool as `alwaysOnTop`.
+    #[serde(alias = "alwaysOnTop", deserialize_with = "on_top_lenient")]
+    pub keep_on_top: OnTop,
     /// Compact one-line widget showing session rings only.
     pub mini_mode: bool,
     /// What happens when no Claude Code session is working (see [`AutoMode`]).
@@ -56,6 +63,8 @@ pub struct Settings {
     pub track_sessions: bool,
     /// Translucent widget background; off = opaque.
     pub transparent: bool,
+    /// Charts panel below the accounts in the full view.
+    pub show_charts: bool,
     /// Look for a newer release on GitHub daily (`updates.rs`).
     pub check_for_updates: bool,
     /// The point of the widget that stays put when its size changes.
@@ -71,16 +80,19 @@ impl Default for Settings {
             manual_dirs: Vec::new(),
             labels: HashMap::new(),
             hidden: Vec::new(),
-            poll_interval_secs: 60,
-            always_on_top: false,
+            poll_interval_secs: 120,
+            auto_refresh: true,
+            keep_on_top: OnTop::Always,
             mini_mode: false,
-            auto_mode: AutoMode::Off,
-            auto_mini_delay_secs: 10,
-            collapse_idle_delay_secs: 0,
+            auto_mode: AutoMode::Mini,
+            auto_mini_delay_secs: 30,
+            collapse_idle_delay_secs: 15,
             history_retention_days: 90,
-            track_usage: true,
-            track_sessions: true,
-            transparent: true,
+            // Local history is opt-in.
+            track_usage: false,
+            track_sessions: false,
+            transparent: false,
+            show_charts: false,
             check_for_updates: true,
             widget_anchor: Anchor::TopLeft,
             notifications: NotifySettings::default(),
@@ -101,6 +113,29 @@ pub enum AutoMode {
     Mini,
 }
 
+/// Keep-on-top mode, picked from the widget's pin (and its hover menu), the
+/// tray or Settings.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OnTop {
+    Off,
+    #[default]
+    Always,
+    /// Only while a Claude Code session is working.
+    Working,
+}
+
+impl OnTop {
+    /// Whether the widget is on top now; `busy`: any session working
+    /// (`None` before the first count).
+    pub fn applies(self, busy: Option<bool>) -> bool {
+        match self {
+            OnTop::Off => false,
+            OnTop::Always => true,
+            OnTop::Working => busy == Some(true),
+        }
+    }
+}
 /// The point of the widget that stays put when it resizes to its content
 /// (full/mini switch, cards collapsing, accounts coming and going).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -138,6 +173,21 @@ impl Anchor {
 /// Unknown anchor names fall back to the default rather than failing the file.
 fn anchor_lenient<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Anchor, D::Error> {
     Ok(serde_json::from_value(serde_json::Value::deserialize(d)?).unwrap_or_default())
+}
+
+/// Accepts the mode name or the old `alwaysOnTop` bool; anything else is
+/// the default.
+fn on_top_lenient<'de, D: serde::Deserializer<'de>>(d: D) -> Result<OnTop, D::Error> {
+    Ok(match serde_json::Value::deserialize(d)? {
+        serde_json::Value::Bool(on) => {
+            if on {
+                OnTop::Always
+            } else {
+                OnTop::Off
+            }
+        }
+        v => serde_json::from_value(v).unwrap_or_default(),
+    })
 }
 
 /// Accepts the level name or the old `autoMini` bool; anything else is `Off`.
@@ -187,6 +237,7 @@ impl Settings {
     pub fn poll_config(&self) -> PollConfig {
         PollConfig {
             interval: Duration::from_secs(self.poll_interval_secs),
+            auto: self.auto_refresh,
             accounts: AccountOptions {
                 manual_dirs: self.manual_dirs.clone(),
                 labels: self.labels.clone(),
@@ -259,21 +310,41 @@ fn read(path: &Path) -> Settings {
 /// `current`: only top-level fields that differ between `base` and
 /// `edited` are taken, so changes made meanwhile elsewhere (the widget's
 /// buttons, the tray, auto-minimise) aren't reverted by a stale copy.
-pub fn merge_edits(current: &Settings, base: &Settings, edited: &Settings) -> Settings {
-    let to_map = |s: &Settings| match serde_json::to_value(s) {
-        Ok(serde_json::Value::Object(m)) => m,
-        _ => serde_json::Map::new(),
+///
+/// Takes the page's JSON as is, so a field it got wrong is reported by name
+/// (`Err`) instead of rejecting the whole command before it runs.
+pub fn merge_edits(
+    current: &Settings,
+    base: &serde_json::Value,
+    edited: &serde_json::Value,
+) -> Result<Settings, String> {
+    use serde_json::{Map, Value};
+    let (Value::Object(base), Value::Object(edited)) = (base, edited) else {
+        return Err("settings edit is not an object".into());
     };
-    let (base, edited) = (to_map(base), to_map(edited));
-    let mut merged = to_map(current);
+    let mut merged = match serde_json::to_value(current) {
+        Ok(Value::Object(m)) => m,
+        _ => Map::new(),
+    };
+    let mut changed = Map::new();
     for (key, value) in edited {
-        if base.get(&key) != Some(&value) {
-            merged.insert(key, value);
+        if base.get(key) != Some(value) {
+            merged.insert(key.clone(), value.clone());
+            changed.insert(key.clone(), value.clone());
         }
     }
-    serde_json::from_value(serde_json::Value::Object(merged)).unwrap_or_else(|e| {
-        log::warn!("failed to merge settings edits: {e}");
-        current.clone()
+    serde_json::from_value(Value::Object(merged)).map_err(|e| {
+        // Name the changed field that doesn't parse on its own.
+        let field = changed.into_iter().find_map(|(key, value)| {
+            let one = Value::Object(Map::from_iter([(key.clone(), value)]));
+            serde_json::from_value::<Settings>(one)
+                .is_err()
+                .then_some(key)
+        });
+        match field {
+            Some(field) => format!("invalid value for `{field}`: {e}"),
+            None => e.to_string(),
+        }
     })
 }
 
@@ -323,8 +394,8 @@ pub fn update(app: &AppHandle, change: impl FnOnce(&mut Settings)) -> Settings {
 /// Push what changed into the running app. (At startup the poller is built
 /// from the loaded settings; always-on-top and mini mode are applied directly.)
 fn apply_changes(app: &AppHandle, old: &Settings, new: &Settings) {
-    if old.always_on_top != new.always_on_top {
-        crate::widget::apply_always_on_top(app, new.always_on_top);
+    if old.keep_on_top != new.keep_on_top {
+        crate::widget::apply_keep_on_top(app, new.keep_on_top);
     }
     // Any mode or level change, by hand or automatic, overrides a pending
     // auto-minimise.
@@ -367,19 +438,24 @@ mod tests {
     fn partial_file_fills_defaults() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(FILE);
-        std::fs::write(&path, r#"{"alwaysOnTop": true, "unknown": 1}"#).unwrap();
+        std::fs::write(&path, r#"{"alwaysOnTop": false, "unknown": 1}"#).unwrap();
         let s = read(&path);
-        assert!(s.always_on_top);
-        assert_eq!(s.poll_interval_secs, 60);
-        assert!(s.transparent, "transparency is on by default");
-        assert_eq!(s.auto_mini_delay_secs, 10);
-        assert_eq!(s.history_retention_days, 90);
-        assert_eq!(s.collapse_idle_delay_secs, 0);
-        assert_eq!(s.auto_mode, AutoMode::Off);
-        assert!(
-            s.track_usage && s.track_sessions,
-            "tracking is on by default"
+        assert_eq!(
+            s.keep_on_top,
+            OnTop::Off,
+            "saved value wins over the default"
         );
+        assert_eq!(s.poll_interval_secs, 120);
+        assert!(!s.transparent, "transparency is off by default");
+        assert_eq!(s.auto_mini_delay_secs, 30);
+        assert_eq!(s.history_retention_days, 90);
+        assert_eq!(s.collapse_idle_delay_secs, 15);
+        assert_eq!(s.auto_mode, AutoMode::Mini);
+        assert!(
+            !s.track_usage && !s.track_sessions,
+            "tracking is off by default"
+        );
+        assert_eq!(Settings::default().keep_on_top, OnTop::Always);
     }
 
     #[test]
@@ -391,7 +467,8 @@ mod tests {
             labels: HashMap::from([("/a".into(), "Work".into())]),
             hidden: vec!["/b".into()],
             poll_interval_secs: 120,
-            always_on_top: true,
+            auto_refresh: false,
+            keep_on_top: OnTop::Working,
             mini_mode: true,
             auto_mode: AutoMode::Collapse,
             auto_mini_delay_secs: 30,
@@ -400,6 +477,7 @@ mod tests {
             track_usage: false,
             track_sessions: false,
             transparent: false,
+            show_charts: true,
             check_for_updates: false,
             widget_anchor: Anchor::BottomRight,
             notifications: NotifySettings {
@@ -418,7 +496,8 @@ mod tests {
             labels: HashMap::from([("/a".into(), "  Work ".into()), ("/b".into(), "  ".into())]),
             hidden: vec!["/x".into(), "/x".into()],
             poll_interval_secs: 1,
-            always_on_top: false,
+            auto_refresh: true,
+            keep_on_top: OnTop::Off,
             mini_mode: false,
             auto_mode: AutoMode::Off,
             auto_mini_delay_secs: 10,
@@ -427,6 +506,7 @@ mod tests {
             track_usage: true,
             track_sessions: true,
             transparent: true,
+            show_charts: false,
             check_for_updates: true,
             widget_anchor: Anchor::TopLeft,
             notifications: NotifySettings::default(),
@@ -508,6 +588,25 @@ mod tests {
     }
 
     #[test]
+    fn reads_keep_on_top_and_old_bool() {
+        let parse = |json: &str| serde_json::from_str::<Settings>(json).unwrap().keep_on_top;
+        assert_eq!(parse(r#"{"alwaysOnTop": true}"#), OnTop::Always);
+        assert_eq!(parse(r#"{"alwaysOnTop": false}"#), OnTop::Off);
+        assert_eq!(parse(r#"{"keepOnTop": "working"}"#), OnTop::Working);
+        assert_eq!(parse(r#"{"keepOnTop": "sometimes"}"#), OnTop::Always);
+        assert_eq!(parse("{}"), OnTop::Always);
+    }
+
+    #[test]
+    fn on_top_applies_per_mode() {
+        for busy in [None, Some(false), Some(true)] {
+            assert!(!OnTop::Off.applies(busy));
+            assert!(OnTop::Always.applies(busy));
+            assert_eq!(OnTop::Working.applies(busy), busy == Some(true));
+        }
+    }
+
+    #[test]
     fn merge_keeps_changes_made_meanwhile() {
         let base = Settings::default();
         // The page edits a label; meanwhile the widget switched to mini.
@@ -517,17 +616,37 @@ mod tests {
             mini_mode: true,
             ..base.clone()
         };
-        let merged = merge_edits(&current, &base, &edited);
+        let json = |s: &Settings| serde_json::to_value(s).unwrap();
+        let merged = merge_edits(&current, &json(&base), &json(&edited)).unwrap();
         assert!(merged.mini_mode, "not reverted");
         assert_eq!(merged.labels["/a"], "Work");
         // A field the page did change wins.
         let edited = Settings {
             mini_mode: false,
-            always_on_top: true,
+            keep_on_top: OnTop::Working,
             ..base.clone()
         };
-        let merged = merge_edits(&current, &base, &edited);
-        assert!(merged.always_on_top && merged.mini_mode);
+        let merged = merge_edits(&current, &json(&base), &json(&edited)).unwrap();
+        assert!(merged.keep_on_top == OnTop::Working && merged.mini_mode);
+    }
+
+    #[test]
+    fn merge_reports_a_bad_field_by_name() {
+        let current = Settings::default();
+        let base = serde_json::to_value(&current).unwrap();
+        let mut edited = base.clone();
+        edited["pollIntervalSecs"] = serde_json::json!(90.5);
+        let err = merge_edits(&current, &base, &edited).unwrap_err();
+        assert!(err.contains("`pollIntervalSecs`"), "{err}");
+        // A bad field the page didn't change (stale, unparseable copy) is ignored.
+        let mut base = base;
+        base["historyRetentionDays"] = serde_json::json!("x");
+        let mut edited = base.clone();
+        edited["transparent"] = serde_json::json!(true);
+        let merged = merge_edits(&current, &base, &edited).unwrap();
+        assert!(merged.transparent);
+        assert_eq!(merged.history_retention_days, 90);
+        assert!(merge_edits(&current, &serde_json::json!(1), &edited).is_err());
     }
 
     #[test]

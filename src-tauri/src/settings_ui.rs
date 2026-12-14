@@ -12,6 +12,8 @@ use crate::credentials::CREDENTIALS_FILE;
 use crate::settings::{self, Settings, SettingsStore};
 
 pub const WINDOW: &str = "settings";
+/// Logical px; the window can't be made wider or narrower.
+const WIDTH: f64 = 460.0;
 
 /// WebView2 flags, the same as the widget's `additionalBrowserArgs` in
 /// `tauri.conf.json`: windows sharing a WebView2 data folder must use the
@@ -28,8 +30,10 @@ pub fn open(app: &AppHandle) {
     }
     let built = WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::App("settings".into()))
         .title("Cracker settings")
-        .inner_size(460.0, 560.0)
-        .min_inner_size(380.0, 360.0)
+        // Fixed width (the pages are laid out for it); only the height can change.
+        .inner_size(WIDTH, 560.0)
+        .min_inner_size(WIDTH, 360.0)
+        .max_inner_size(WIDTH, 4000.0)
         .additional_browser_args(BROWSER_ARGS)
         .build();
     if let Err(e) = built {
@@ -107,14 +111,25 @@ pub fn get_settings_view(app: AppHandle) -> SettingsView {
 #[tauri::command]
 /// The Settings page's edit: `settings` is its copy of `base` with the
 /// user's change. Only what it changed is applied (`settings::merge_edits`).
-pub fn save_settings(app: AppHandle, base: Settings, settings: Settings) -> SettingsView {
+/// Both arrive as plain JSON, so a bad value is reported with its field name
+/// rather than as Tauri's bare "invalid args".
+pub fn save_settings(
+    app: AppHandle,
+    base: serde_json::Value,
+    settings: serde_json::Value,
+) -> Result<SettingsView, String> {
+    let mut result = Ok(());
     settings::update(&app, |s| {
         // Only `pick_sound_file` sets the custom sound (see there).
         let custom_file = s.notifications.sound.custom_file.clone();
-        *s = settings::merge_edits(s, &base, &settings);
+        match settings::merge_edits(s, &base, &settings) {
+            Ok(merged) => *s = merged,
+            Err(e) => result = Err(e),
+        }
         s.notifications.sound.custom_file = custom_file;
     });
-    view(&app)
+    result.inspect_err(|e| log::warn!("settings not saved: {e}"))?;
+    Ok(view(&app))
 }
 
 #[tauri::command]
