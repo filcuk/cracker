@@ -14,6 +14,7 @@ use tokio::sync::Notify;
 
 use crate::accounts::{self, Account, AccountOptions, Source};
 use crate::cache::{self, Cache, CachedAccount};
+use crate::claude_cache::{self, Reading};
 use crate::credentials::{self, CredentialsError, capitalize};
 use crate::history::{FetchOutcome, History, Plan};
 use crate::sessions::{self, SessionCounts};
@@ -94,6 +95,8 @@ pub struct Snapshot {
 pub struct FetchWindow {
     pub from: DateTime<Utc>,
     pub at: DateTime<Utc>,
+    /// The wait started from a Claude Code reading rather than a fetch.
+    pub from_claude: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -182,6 +185,10 @@ struct Backoff {
     /// Rate-limit cooldown: set to `COOLDOWN_STEPS` by a 429, lowered by one
     /// per success; the interval is doubled this many times (see `interval`).
     penalty: u32,
+    /// Latest Claude Code reading adopted (see `claude_cache`); counts like
+    /// a fetch of ours for when the next one is due. Not saved: the file is
+    /// read again after a restart.
+    read_at: Option<DateTime<Utc>>,
 }
 
 impl Backoff {
@@ -208,8 +215,23 @@ impl Backoff {
         let interval = TimeDelta::from_std(self.interval(interval)).unwrap_or_default();
         self.fetched_at
             .max(self.checked_at)
+            .max(self.read_at)
             .map(|t| t + interval)
             .max(self.retry_at)
+    }
+
+    /// The figures last shown came from Claude Code, not a fetch of ours.
+    fn claude_reading_newer(&self) -> bool {
+        self.read_at.is_some() && self.read_at > self.fetched_at
+    }
+
+    /// A newer Claude Code reading is shown: the next fetch waits an interval
+    /// from it. A pending Retry-After still holds, and the cooldown isn't
+    /// stepped down (only a success of ours does that).
+    fn adopt(&mut self, at: DateTime<Utc>) {
+        self.read_at = self.read_at.max(Some(at));
+        self.failures = 0;
+        self.rate_limited = false;
     }
 
     /// Pull times from the future back to `now` (or `MAX_WAIT` ahead for
@@ -217,6 +239,7 @@ impl Backoff {
     fn clamp_to(&mut self, now: DateTime<Utc>) {
         self.fetched_at = self.fetched_at.map(|t| t.min(now));
         self.checked_at = self.checked_at.map(|t| t.min(now));
+        self.read_at = self.read_at.map(|t| t.min(now));
         self.retry_at = self.retry_at.map(|t| t.min(now + MAX_WAIT));
     }
 
@@ -240,6 +263,7 @@ impl Backoff {
                 *self = Backoff {
                     fetched_at: Some(at),
                     penalty,
+                    read_at: self.read_at,
                     ..Backoff::default()
                 };
                 None
@@ -298,8 +322,12 @@ fn next_fetch<'a>(
         .into_iter()
         .filter_map(|b| {
             let at = b.due(interval)?;
-            let from = b.fetched_at.unwrap_or(at - interval_delta);
-            Some(FetchWindow { from, at })
+            let from = b.fetched_at.max(b.read_at).unwrap_or(at - interval_delta);
+            Some(FetchWindow {
+                from,
+                at,
+                from_claude: b.claude_reading_newer(),
+            })
         })
         .min_by_key(|w| w.at)
 }
@@ -425,6 +453,8 @@ struct AccountPass {
     fetch: Option<(DateTime<Utc>, FetchOutcome)>,
     /// Plan from the credentials, read every pass.
     plan: Option<Plan>,
+    /// A newer Claude Code reading shown in this pass.
+    reading: Option<(DateTime<Utc>, Usage)>,
 }
 
 /// Appends the figures fetched in this pass (since `started`), the outcome
@@ -436,6 +466,11 @@ fn record_history(
     passes: &[AccountPass],
 ) {
     for p in passes {
+        // A Claude Code reading predates `started`, so the loop below skips it.
+        if let Some((at, usage)) = &p.reading {
+            history.record_fetch(&p.id, *at, FetchOutcome::ClaudeCode);
+            history.record(&p.id, *at, usage);
+        }
         if let Some((at, outcome)) = p.fetch {
             history.record_fetch(&p.id, at, outcome);
         }
@@ -443,10 +478,16 @@ fn record_history(
             history.record_plan(&p.id, started, plan);
         }
     }
+    let from_claude = |id: &str, at| {
+        passes
+            .iter()
+            .any(|p| p.id == id && p.reading.as_ref().is_some_and(|(t, _)| *t == at))
+    };
     for a in &snapshot.accounts {
         if a.status == Status::Ok
             && let (Some(at), Some(usage)) = (a.updated_at, &a.usage)
             && at >= started
+            && !from_claude(&a.id, at)
         {
             history.record(&a.id, at, usage);
         }
@@ -518,11 +559,25 @@ fn has_sessions(snapshot: &Snapshot) -> bool {
 }
 
 /// Every `TICK`: wakes the poll loop if its next pass is due by the wall
-/// clock (see `Poller::next_due`), re-counts each account's live sessions and
+/// clock (see `Poller::next_due`) or Claude Code saved a new reading (also
+/// with auto-refresh off), re-counts each account's live sessions and
 /// emits an update only when a count changed.
 async fn tick(poller: Arc<Poller>, app: AppHandle) {
+    let mut watch = claude_cache::Watch::default();
+    let home = dirs::home_dir();
     loop {
         tokio::time::sleep(TICK).await;
+        // A new Claude Code reading: a pass shows it (no request is made
+        // unless one is due anyway).
+        let dirs: Vec<PathBuf> = poller
+            .snapshot()
+            .accounts
+            .iter()
+            .map(|a| PathBuf::from(&a.dir))
+            .collect();
+        let reading = home
+            .as_deref()
+            .is_some_and(|h| watch.changed(dirs.iter().map(PathBuf::as_path), h));
         let due = {
             let mut next = poller.next_due.lock().unwrap();
             let due = next.is_some_and(|t| t <= Utc::now());
@@ -531,7 +586,7 @@ async fn tick(poller: Arc<Poller>, app: AppHandle) {
             }
             due
         };
-        if due {
+        if due || reading {
             poller.wake.notify_one();
         }
         let updated = {
@@ -604,6 +659,7 @@ fn restore(
             retry_at: c.retry_at,
             rate_limited,
             penalty: c.penalty.min(COOLDOWN_STEPS),
+            read_at: None,
         };
         backoff.clamp_to(now);
         // `updated_at` is set just after `fetched_at` on a successful fetch.
@@ -690,17 +746,25 @@ async fn poll_once(
             id: account.id.clone(),
             ..AccountPass::default()
         };
-        out.push(poll_account(account, prev, backoff, client, config, forced, &mut pass).await);
+        let reading = claude_cache::read(&account.dir, &home, Utc::now());
+        out.push(
+            poll_account(
+                account, prev, backoff, reading, client, config, forced, &mut pass,
+            )
+            .await,
+        );
         passes.push(pass);
     }
     backoffs.retain(|id, _| accounts.iter().any(|a| &a.id == id));
     (out, passes)
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn poll_account(
     account: &Account,
     prev: Option<AccountUsage>,
     backoff: &mut Backoff,
+    reading: Option<Reading>,
     client: &reqwest::Client,
     config: &PollConfig,
     forced: bool,
@@ -733,6 +797,25 @@ async fn poll_account(
 
     let now = Utc::now();
     backoff.clamp_to(now);
+    // Claude Code fetched since we did: show its figures, and wait an
+    // interval from them before asking the endpoint ourselves.
+    if let Some(r) = reading
+        && entry.updated_at.is_none_or(|t| r.fetched_at > t)
+    {
+        log::info!(
+            "{}: from Claude Code: session {} · week {}",
+            log_name(account),
+            fmt_pct(r.usage.session.as_ref().map(|w| w.percent)),
+            fmt_pct(r.usage.week.as_ref().map(|w| w.percent)),
+        );
+        backoff.adopt(r.fetched_at);
+        entry.status = Status::Ok;
+        entry.message = None;
+        entry.rate_limited = false;
+        entry.usage = Some(r.usage.clone());
+        entry.updated_at = Some(r.fetched_at);
+        pass.reading = Some((r.fetched_at, r.usage));
+    }
     if !forced && !fetch_due(backoff, config, now) {
         return entry;
     }
@@ -972,8 +1055,42 @@ mod tests {
             retry_at: Some(now + TimeDelta::seconds(15)),
             rate_limited: false,
             penalty: 0,
+            read_at: None,
         };
         assert_eq!(b.due(MIN), Some(now + TimeDelta::seconds(15)));
+    }
+
+    #[test]
+    fn claude_code_reading_counts_like_a_fetch() {
+        let now = Utc::now();
+        let secs = TimeDelta::seconds;
+        let mut b = Backoff::default();
+        b.record(now, &Ok(Usage::default()), MIN);
+        b.adopt(now + secs(30));
+        assert_eq!(b.due(MIN), Some(now + secs(90)));
+        assert!(b.claude_reading_newer());
+        let w = next_fetch([&b], MIN).unwrap();
+        assert_eq!(
+            (w.from, w.at, w.from_claude),
+            (now + secs(30), now + secs(90), true)
+        );
+        // An older reading doesn't move it back.
+        b.adopt(now);
+        assert_eq!(b.due(MIN), Some(now + secs(90)));
+        // Our own fetch after it: no longer from Claude Code.
+        b.record(now + secs(100), &Ok(Usage::default()), MIN);
+        assert!(!b.claude_reading_newer());
+        assert!(!next_fetch([&b], MIN).unwrap().from_claude);
+
+        // Rate limited: the reading clears the error but Retry-After holds,
+        // and the cooldown isn't stepped down.
+        let mut b = Backoff::default();
+        let ra = Duration::from_secs(600);
+        b.record(now, &Err(FetchError::RateLimited(Some(ra))), MIN);
+        b.adopt(now + secs(10));
+        assert!(!b.rate_limited && b.failures == 0);
+        assert_eq!(b.penalty, COOLDOWN_STEPS);
+        assert_eq!(b.due(MIN), Some(now + secs(600)));
     }
 
     #[test]

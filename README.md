@@ -27,7 +27,7 @@ Builds aren't code-signed yet, so Windows SmartScreen may warn on first run (*Mo
 
 ## How it works
 
-Cracker reads the login that Claude Code already stores on your machine (`.credentials.json` in each Claude config folder). With it, Cracker asks Anthropic for the same figures Claude Code's `/usage` command shows. It never logs in or refreshes tokens itself.
+Cracker reads the login that Claude Code already stores on your machine (`.credentials.json` in each Claude config folder). With it, Cracker asks Anthropic for the same figures Claude Code's `/usage` command shows. While Claude Code is running it fetches these figures itself and saves them (in `.claude.json`); Cracker shows those instead of asking again, which keeps it clear of Anthropic's rate limit. It never logs in, refreshes tokens or changes Claude Code's files.
 
 - If a token has expired, that account shows as **stale**. Open Claude Code with that account once and the widget picks up the new token automatically.
 - This relies on an **undocumented** Anthropic endpoint and may break if it changes.
@@ -72,7 +72,7 @@ Settings live in `~/.config/net.filcuk.cracker/` (Linux) or `%APPDATA%\net.filcu
 |---|---|
 | No tray icon on GNOME | Install and enable the *AppIndicator and KStatusNotifierItem Support* extension. |
 | Figures look faded with "5 minutes ago" (or similar) | They're not from the latest refresh: saved from the last run, rate limited or stale. They update on the next successful refresh. |
-| Account shows **stale** | Run Claude Code with that account (`CLAUDE_CONFIG_DIR=… claude`) so it refreshes its login. |
+| Account shows **Not authenticated** | Run Claude Code with that account (`CLAUDE_CONFIG_DIR=… claude`) so it refreshes its login. |
 | Account missing | Add its config folder in Settings. Folders are only found automatically once they contain `.credentials.json` (log in with Claude Code there); an added folder shows *Not logged in* until then. |
 | Widget background missing or text smeared (Linux) | Cracker sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` by default. If you've set it to `0` yourself, unset it. |
 | Notification not arriving | Use *Send test* in Settings; it shows the server's error. No desktop popups on Linux: a notification service (usually part of the desktop) must be running. Check the event's channel is ticked. Errors are also in the app log. No sound on Linux: WebKitGTK needs a GStreamer mp3 decoder (e.g. `gstreamer1.0-plugins-good`). |

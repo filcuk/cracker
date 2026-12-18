@@ -175,6 +175,9 @@ pub enum FetchOutcome {
     Parse,
     /// Not sent: the token's `expiresAt` has passed.
     Expired,
+    /// Not sent: Claude Code's own reading was newer (`claude_cache`); `at`
+    /// is when Claude Code fetched it.
+    ClaudeCode,
 }
 
 impl FetchOutcome {
@@ -203,6 +206,7 @@ impl FetchOutcome {
             Self::Network => ("network", None, None),
             Self::Parse => ("parse", None, None),
             Self::Expired => ("expired", None, None),
+            Self::ClaudeCode => ("claude_code", None, None),
         }
     }
 }

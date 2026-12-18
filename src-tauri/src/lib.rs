@@ -1,6 +1,7 @@
 mod accounts;
 mod cache;
 mod charts;
+mod claude_cache;
 mod credentials;
 mod demo;
 mod history;
