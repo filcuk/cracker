@@ -5,8 +5,8 @@
     describeProjection,
     elapsedShare,
     formatFull,
+    formatEarly,
     formatPercent,
-    formatWhen,
     level,
     projection,
   } from "#lib/format.ts";
@@ -27,8 +27,13 @@
   const pct = $derived(window ? window.percent : null);
   const trend = $derived(projection(window, durationMs, now));
   const pace = $derived(elapsedShare(window, durationMs, now));
-  // When on pace to run out early, say when instead of the reset time.
-  const runsOut = $derived(trend?.runsOutAt ? `out ~${formatWhen(trend.runsOutAt, now)}` : null);
+  // When on pace to run out early, say how early instead of the reset time
+  // (the exact time is in the tooltip).
+  const runsOut = $derived(
+    trend?.runsOutAt && window?.resetsAt
+      ? `out ~${formatEarly(trend.runsOutAt, window.resetsAt)} early`
+      : null,
+  );
   const title = $derived(
     [window?.resetsAt ? `Resets ${formatFull(window.resetsAt)}` : "", describeProjection(trend, now)]
       .filter(Boolean)

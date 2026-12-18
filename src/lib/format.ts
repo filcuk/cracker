@@ -114,6 +114,19 @@ export function formatWhen(d: Date, now: Date): string {
   return `${d.toLocaleDateString(undefined, { day: "numeric", month: "short" })} ${time(d)}`;
 }
 
+/** How long before the reset usage runs out: "3 days", "5 hours", "40 min"
+ *  (rounded; minutes under an hour, at least 1). */
+export function formatEarly(runsOutAt: Date, resetsAt: string): string {
+  const ms = Math.max(0, new Date(resetsAt).getTime() - runsOutAt.getTime());
+  const hours = Math.round(ms / HOUR);
+  if (hours >= 24) {
+    const days = Math.round(ms / DAY);
+    return days === 1 ? "1 day" : `${days} days`;
+  }
+  if (hours >= 1) return hours === 1 ? "1 hour" : `${hours} hours`;
+  return `${Math.max(1, Math.round(ms / MINUTE))} min`;
+}
+
 /** Tooltip line describing a projection. */
 export function describeProjection(p: Projection | null, now: Date): string {
   if (!p) return "";
