@@ -42,8 +42,8 @@
 <section
   class="card"
   class:dim={age !== null}
-  class:busy={account.sessions.active > 0 && account.sessions.waiting === 0}
-  class:waiting={account.sessions.waiting > 0}
+  class:busy={account.sessions.active > 0}
+  class:waiting={account.sessions.waiting > 0 && account.sessions.active === 0}
   class:compact
   class:clickable={onToggle}
   role={onToggle ? "button" : undefined}
@@ -120,7 +120,7 @@
   .card.busy {
     box-shadow: inset 0 0 0 1px var(--ok);
   }
-  /* A session is waiting for the user; wins over working. */
+  /* A session is waiting for the user and none is working (working wins). */
   .card.waiting {
     box-shadow: inset 0 0 0 1px var(--warn);
   }
