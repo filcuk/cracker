@@ -760,7 +760,7 @@ async fn poll_account(
         pass.fetch = Some((now, FetchOutcome::Expired));
         entry.rate_limited = false;
         entry.status = Status::Stale;
-        entry.message = Some("Login expired; open Claude Code to refresh".into());
+        entry.message = Some("Not authenticated".into());
         return entry;
     }
 
@@ -785,7 +785,7 @@ async fn poll_account(
         Err(FetchError::Unauthorized) => {
             log::warn!("{name}: login rejected");
             entry.status = Status::Stale;
-            entry.message = Some("Login rejected; open Claude Code to refresh".into());
+            entry.message = Some("Not authenticated".into());
         }
         Err(e) => {
             let delay = retry.unwrap_or_default();
