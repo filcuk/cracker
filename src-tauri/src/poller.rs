@@ -84,9 +84,10 @@ pub struct AccountUsage {
 pub struct Snapshot {
     pub accounts: Vec<AccountUsage>,
     pub polled_at: Option<DateTime<Utc>>,
-    /// The next automatic fetch (first account due), for the widget's
-    /// countdown ring. `None`: nothing scheduled (no account fetched yet).
-    pub next_fetch: Option<FetchWindow>,
+    /// Each account's next automatic fetch, soonest first, for the widget's
+    /// countdown ring. Empty: nothing scheduled (none fetched yet, or
+    /// auto-refresh off).
+    pub next_fetches: Vec<FetchWindow>,
 }
 
 /// From the last fetch of the account that's due next to when it's due.
@@ -312,13 +313,13 @@ fn next_due<'a>(
         .map_or(latest, |at| at.min(latest))
 }
 
-/// The account fetch due first, with when its wait started.
-fn next_fetch<'a>(
+/// Each account's next fetch with when its wait started, soonest first.
+fn next_fetches<'a>(
     backoffs: impl IntoIterator<Item = &'a Backoff>,
     interval: Duration,
-) -> Option<FetchWindow> {
+) -> Vec<FetchWindow> {
     let interval_delta = TimeDelta::from_std(interval).unwrap_or_default();
-    backoffs
+    let mut windows = backoffs
         .into_iter()
         .filter_map(|b| {
             let at = b.due(interval)?;
@@ -329,7 +330,9 @@ fn next_fetch<'a>(
                 from_claude: b.claude_reading_newer(),
             })
         })
-        .min_by_key(|w| w.at)
+        .collect::<Vec<_>>();
+    windows.sort_by_key(|w| w.at);
+    windows
 }
 
 /// Whether an account is due for an automatic fetch. With auto-refresh off,
@@ -396,10 +399,11 @@ pub async fn run(poller: Arc<Poller>, app: AppHandle) {
                 *shared = Snapshot {
                     accounts,
                     polled_at: Some(Utc::now()),
-                    next_fetch: config
-                        .auto
-                        .then(|| next_fetch(backoffs.values(), config.interval))
-                        .flatten(),
+                    next_fetches: if config.auto {
+                        next_fetches(backoffs.values(), config.interval)
+                    } else {
+                        Vec::new()
+                    },
                 };
                 // Counted now, not before the fetches: the tick may have
                 // published newer counts meanwhile.
@@ -988,7 +992,7 @@ mod tests {
         let snapshot = Snapshot {
             accounts,
             polled_at: None,
-            next_fetch: None,
+            next_fetches: Vec::new(),
         };
         assert_eq!(to_cache(&snapshot, &backoffs), cache);
     }
@@ -1069,7 +1073,7 @@ mod tests {
         b.adopt(now + secs(30));
         assert_eq!(b.due(MIN), Some(now + secs(90)));
         assert!(b.claude_reading_newer());
-        let w = next_fetch([&b], MIN).unwrap();
+        let w = next_fetches([&b], MIN)[0].clone();
         assert_eq!(
             (w.from, w.at, w.from_claude),
             (now + secs(30), now + secs(90), true)
@@ -1080,7 +1084,7 @@ mod tests {
         // Our own fetch after it: no longer from Claude Code.
         b.record(now + secs(100), &Ok(Usage::default()), MIN);
         assert!(!b.claude_reading_newer());
-        assert!(!next_fetch([&b], MIN).unwrap().from_claude);
+        assert!(!next_fetches([&b], MIN)[0].from_claude);
 
         // Rate limited: the reading clears the error but Retry-After holds,
         // and the cooldown isn't stepped down.
@@ -1166,17 +1170,18 @@ mod tests {
     }
 
     #[test]
-    fn next_fetch_is_first_due_with_its_start() {
+    fn next_fetches_are_soonest_first_with_their_start() {
         let now = Utc::now();
         let secs = TimeDelta::seconds;
         let fetched = |ago: i64| Backoff {
             fetched_at: Some(now - secs(ago)),
             ..Backoff::default()
         };
-        let w = next_fetch(&[fetched(10), fetched(50), Backoff::default()], MIN).unwrap();
-        assert_eq!(w.from, now - secs(50));
-        assert_eq!(w.at, now + secs(10));
-        assert_eq!(next_fetch(&[Backoff::default()], MIN), None);
+        let w = next_fetches(&[fetched(10), fetched(50), Backoff::default()], MIN);
+        assert_eq!(w.len(), 2, "never fetched: no window");
+        assert_eq!((w[0].from, w[0].at), (now - secs(50), now + secs(10)));
+        assert_eq!((w[1].from, w[1].at), (now - secs(10), now + secs(50)));
+        assert!(next_fetches(&[Backoff::default()], MIN).is_empty());
     }
 
     #[test]
@@ -1218,7 +1223,7 @@ mod tests {
         let mut snapshot = Snapshot {
             accounts: vec![entry("a"), entry("b")],
             polled_at: None,
-            next_fetch: None,
+            next_fetches: Vec::new(),
         };
         assert!(count_sessions(&mut snapshot));
         assert_eq!(

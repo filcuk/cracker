@@ -4,19 +4,27 @@
   // be `position: relative`; wrap in {#key} to restart it.
   // With `finishMs`, it instead fills quickly from where it is (`elapsedMs`)
   // to complete over `finishMs`, then calls `onfinish`.
+  // `gaps` (0–1 around the ring) cut short breaks into it, over a faint track
+  // so the ones ahead show too.
   let {
     durationMs,
     elapsedMs = 0,
     paused = false,
     finishMs,
     onfinish,
+    gaps = [],
   }: {
     durationMs: number;
     elapsedMs?: number;
     paused?: boolean;
     finishMs?: number;
     onfinish?: () => void;
+    gaps?: number[];
   } = $props();
+
+  const id = $props.id();
+  /** Gap length, in hundredths of the ring. */
+  const GAP = 5;
 
   // Remaining share of the ring at the start of a finish (100 = empty).
   const start = $derived(
@@ -30,7 +38,26 @@
   class:finish={finishMs !== undefined}
   style="--ms: {durationMs}ms; --delay: {-elapsedMs}ms; --state: {paused ? 'paused' : 'running'}; --finish: {finishMs ?? 0}ms; --start: {start}"
 >
-  <circle cx="11" cy="11" r="10" pathLength="100" onanimationend={() => onfinish?.()} />
+  {#if gaps.length > 0}
+    <mask id="gaps-{id}" maskUnits="userSpaceOnUse" x="0" y="0" width="22" height="22">
+      <rect width="22" height="22" fill="white" />
+      {#each gaps as g (g)}
+        <circle
+          class="cut"
+          cx="11"
+          cy="11"
+          r="10"
+          pathLength="100"
+          stroke-dasharray="{GAP} {100 - GAP}"
+          stroke-dashoffset={GAP / 2 - g * 100}
+        />
+      {/each}
+    </mask>
+  {/if}
+  <g mask={gaps.length > 0 ? `url(#gaps-${id})` : undefined}>
+    {#if gaps.length > 0}<circle class="track" cx="11" cy="11" r="10" />{/if}
+    <circle class="fill" cx="11" cy="11" r="10" pathLength="100" onanimationend={() => onfinish?.()} />
+  </g>
 </svg>
 
 <style>
@@ -42,15 +69,26 @@
   }
   circle {
     fill: none;
-    stroke: currentColor;
     stroke-width: 1.5;
+  }
+  .track {
+    stroke: currentColor;
+    opacity: 0.2;
+  }
+  .cut {
+    stroke: black;
+    /* Wider than the ring, so the cut is clean. */
+    stroke-width: 4;
+  }
+  .fill {
+    stroke: currentColor;
     stroke-linecap: round;
     stroke-dasharray: 100;
     stroke-dashoffset: 100;
     animation: fill var(--ms) linear var(--delay) forwards;
     animation-play-state: var(--state);
   }
-  .finish circle {
+  .finish .fill {
     stroke-dashoffset: var(--start);
     animation: fill var(--finish) ease-out forwards;
   }
@@ -61,7 +99,7 @@
   }
   /* Still ends (and fires `onfinish`), just without the motion. */
   @media (prefers-reduced-motion: reduce) {
-    .finish circle {
+    .finish .fill {
       animation-duration: 1ms;
     }
   }
