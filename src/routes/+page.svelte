@@ -110,10 +110,36 @@
     const left = Date.parse(nextAt) - refreshHoverAt;
     return left > 0 ? `Next in ${formatCountdown(left)} (${time(new Date(nextAt))})` : "Next due now";
   });
+  const nextFromClaude = $derived(snapshot?.nextFetch?.fromClaude ?? false);
   const fetchRing = $derived.by(() => {
     if (!nextFrom || !nextAt) return null;
     const from = Date.parse(nextFrom);
-    return { key: nextAt, durationMs: Date.parse(nextAt) - from, elapsedMs: Date.now() - from };
+    const at = Date.parse(nextAt);
+    return { key: nextAt, from, at, durationMs: at - from, elapsedMs: Date.now() - from };
+  });
+  /** How long the ring takes to fill up when Claude Code brings new figures. */
+  const FINISH_MS = 400;
+  // New figures from Claude Code restart the wait early: the old ring fills
+  // up quickly first, then the new one starts. Other restarts (Refresh now,
+  // interval change) start the new ring straight away.
+  let finishing = $state<{ key: string; durationMs: number; elapsedMs: number } | null>(null);
+  let lastRing: typeof fetchRing = null;
+  $effect(() => {
+    const ring = fetchRing;
+    const fromClaude = nextFromClaude;
+    untrack(() => {
+      const prev = lastRing;
+      lastRing = ring;
+      const now = Date.now();
+      if (ring && prev && ring.key !== prev.key && fromClaude && now < prev.at && !refreshing) {
+        const key = `finish-${prev.key}`;
+        finishing = { key, durationMs: prev.durationMs, elapsedMs: now - prev.from };
+        // In case `animationend` never fires (e.g. the window is hidden).
+        setTimeout(() => {
+          if (finishing?.key === key) finishing = null;
+        }, FINISH_MS + 300);
+      }
+    });
   });
   let root: HTMLElement;
   /** Transparent box around `main` that the window is sized to; taller than
@@ -477,7 +503,14 @@
               onclick={refresh}
             >
               <span class="glyph" class:spin={refreshing}><RefreshCw size={14} /></span>
-              {#if fetchRing && !refreshing}
+              {#if finishing && !refreshing}
+                {#key finishing.key}<CountdownRing
+                    durationMs={finishing.durationMs}
+                    elapsedMs={finishing.elapsedMs}
+                    finishMs={FINISH_MS}
+                    onfinish={() => (finishing = null)}
+                  />{/key}
+              {:else if fetchRing && !refreshing}
                 {#key fetchRing.key}<CountdownRing
                     durationMs={fetchRing.durationMs}
                     elapsedMs={fetchRing.elapsedMs}
