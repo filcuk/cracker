@@ -80,7 +80,7 @@ impl Default for Settings {
             manual_dirs: Vec::new(),
             labels: HashMap::new(),
             hidden: Vec::new(),
-            poll_interval_secs: 120,
+            poll_interval_secs: 180,
             auto_refresh: true,
             keep_on_top: OnTop::Always,
             mini_mode: false,
@@ -445,7 +445,7 @@ mod tests {
             OnTop::Off,
             "saved value wins over the default"
         );
-        assert_eq!(s.poll_interval_secs, 120);
+        assert_eq!(s.poll_interval_secs, 180);
         assert!(!s.transparent, "transparency is off by default");
         assert_eq!(s.auto_mini_delay_secs, 30);
         assert_eq!(s.history_retention_days, 90);
