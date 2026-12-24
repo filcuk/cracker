@@ -683,10 +683,17 @@
         <input
           type="checkbox"
           checked={view.autostart}
+          disabled={!view.autostartAvailable && !view.autostart}
           onchange={(e) => toggleAutostart(e.currentTarget.checked)}
         />
         Start at login
       </label>
+      {#if !view.autostartAvailable}
+        <p class="hint">
+          Dev build: only installed builds can start at login.{#if view.autostart}
+            Untick to remove this build's entry.{/if}
+        </p>
+      {/if}
     </section>
     <section>
       {#if update}

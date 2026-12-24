@@ -18,6 +18,7 @@ Open work and things that still need checking. See [AGENTS.md](AGENTS.md#todo) f
   - [ ] change the refresh interval
   - [ ] *Track usage* / *Track sessions* checkboxes save and survive a restart; with *Track usage* off, refreshes add no rows to `history.sqlite3`
   - [ ] *Keep on top* select and *Start at login* checkbox
+  - [ ] in a dev build (`npm run tauri dev`) *Start at login* is disabled with the "Dev build" note; with an old dev entry it's ticked and unticking removes it (Windows: `Cracker` gone from `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`); an installed build still turns it on with the installed exe path
 - [ ] **Demo mode:** run `npm run demo` and check both accounts show (first ahead of pace with `out ~… early`, second slightly behind), the session counts, and that *Refresh now* reloads the file. Also check on Windows (`scripts/demo.mjs` uses `shell: true` for `npm`).
 - [ ] **Not-live styling:** check the faded bars/rings and age note (`5 minutes ago`, exact time on hover) look right for a `cached` account (quit, wait past the next refresh with the network off, start) and a rate-limited one, in full and mini mode.
 - [ ] **Refresh now while rate limited:** check *Refresh now* fetches straight away, even while an account is rate limited. (Fetch timing across restarts is checked.)

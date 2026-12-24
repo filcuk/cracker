@@ -103,7 +103,13 @@ pub struct SettingsView {
     settings: Settings,
     accounts: Vec<AccountInfo>,
     autostart: bool,
+    /// False in dev builds: they'd register a binary that needs the dev server.
+    autostart_available: bool,
 }
+
+/// Dev builds load the dev server's URL and open a console on Windows, so
+/// registering one to start at login gives a broken window at the next login.
+const AUTOSTART_AVAILABLE: bool = !cfg!(debug_assertions);
 
 /// Every listed account, hidden ones included.
 fn all_accounts(settings: &Settings) -> Vec<accounts::Account> {
@@ -132,6 +138,7 @@ fn view(app: &AppHandle) -> SettingsView {
         settings,
         accounts,
         autostart,
+        autostart_available: AUTOSTART_AVAILABLE,
     }
 }
 
@@ -178,6 +185,10 @@ pub fn save_settings(
 
 #[tauri::command]
 pub fn set_autostart(app: AppHandle, enabled: bool) -> Result<SettingsView, String> {
+    // Turning it off stays allowed, so a dev build can remove its own entry.
+    if enabled && !AUTOSTART_AVAILABLE {
+        return Err("only installed builds can start at login".into());
+    }
     let launcher = app.autolaunch();
     let result = if enabled {
         launcher.enable()

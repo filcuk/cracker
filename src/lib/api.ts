@@ -242,6 +242,8 @@ export interface SettingsView {
   settings: Settings;
   accounts: AccountInfo[];
   autostart: boolean;
+  /** False in dev builds, which can't be registered to start at login (only removed). */
+  autostartAvailable: boolean;
 }
 
 export const openSettings = () => invoke<void>("open_settings");
