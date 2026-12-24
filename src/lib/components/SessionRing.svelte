@@ -55,8 +55,7 @@
 </script>
 
 <div
-  class="ring"
-  class:dim={age !== null || account.status === "stale" || account.status === "error"}
+  class={["ring", { dim: age !== null || account.status === "stale" || account.status === "error" }]}
   {title}
   role="progressbar"
   aria-label="{account.label} session"

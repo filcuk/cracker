@@ -46,14 +46,12 @@
 >
   {#if index >= 0}<span class="thumb" aria-hidden="true"></span>{/if}
   {#each options as o, i (o.value)}
-    <label class:selected={i === index}>
+    <label class={{ selected: i === index }}>
       <input type="radio" {name} value={o.value} checked={i === index} onchange={() => pick(o.value)} />
       {o.label}
       {#if o.preview || o.tip}
         <span
-          class="tip"
-          class:first={i === 0}
-          class:last={i === options.length - 1 && i > 0}
+          class={["tip", { first: i === 0, last: i === options.length - 1 && i > 0 }]}
           aria-hidden="true"
         >
           {#if o.preview}{@render o.preview()}{/if}

@@ -58,7 +58,7 @@
       <title>{formatDay(d.day)}: working {span(d.activeSecs)}, waiting {span(d.waitingSecs)}</title>
       <rect class="hit" x={LEFT + i * step} y={TOP} width={step} height={plotH} />
       {#if d.activeSecs > 0}
-        {@const top = Math.min(yH(hours[i]), TOP + plotH - 1)}
+        {const top = $derived(Math.min(yH(hours[i]), TOP + plotH - 1))}
         <rect class="bar" x={LEFT + i * step + 1.5} y={top} width={Math.max(1, step - 3)} height={TOP + plotH - top} rx="1" />
       {/if}
       {#if (days.length - 1 - i) % 7 === 0}

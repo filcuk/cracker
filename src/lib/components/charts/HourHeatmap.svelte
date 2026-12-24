@@ -16,10 +16,9 @@
   {#each cells as row, d (d)}
     <text class="axis" x={LEFT - 4} y={(d + 0.5) * cellH} text-anchor="end" dominant-baseline="middle">{WEEKDAYS[d]}</text>
     {#each row as value, h (h)}
-      {@const s = step(value, max)}
+      {const s = $derived(step(value, max))}
       <rect
-        class="cell"
-        class:empty={s === 0}
+        class={["cell", { empty: s === 0 }]}
         x={LEFT + h * cellW + 0.5}
         y={d * cellH + 0.5}
         width={cellW - 1}

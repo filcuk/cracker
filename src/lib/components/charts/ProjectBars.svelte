@@ -19,7 +19,7 @@
 
 <svg width={CHART_W} height={CHART_H} viewBox="0 0 {CHART_W} {CHART_H}" role="img" aria-label="Tokens per project">
   {#each projects as p, i (p.folder)}
-    {@const y = i * rowH}
+    {const y = $derived(i * rowH)}
     <g>
       <title>{p.folder}: {formatTokens(p.tokens)} tokens</title>
       <rect class="hit" x="0" {y} width={CHART_W} height={rowH} />

@@ -306,7 +306,7 @@
       id="tab-{p.id}"
       aria-selected={page === p.id}
       aria-controls="page"
-      class:selected={page === p.id}
+      class={{ selected: page === p.id }}
       onclick={() => {
         page = p.id;
         pageEl.scrollTop = 0;
@@ -434,7 +434,7 @@
       </p>
 
       {#each view.accounts as account (account.id)}
-        <div class="account" class:hidden={account.hidden}>
+        <div class={["account", { hidden: account.hidden }]}>
           <div class="row">
             <input
               class="label"
@@ -616,7 +616,7 @@
               <td>
                 {ev.label}
                 {#if ev.percent}
-                  {@const key = ev.percent}
+                  {const key = $derived(ev.percent)}
                   <span class="muted">after ≥</span>
                   <input
                     type="number"

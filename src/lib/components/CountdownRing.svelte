@@ -35,7 +35,7 @@
 <svg
   viewBox="0 0 22 22"
   aria-hidden="true"
-  class:finish={finishMs !== undefined}
+  class={{ finish: finishMs !== undefined }}
   style="--ms: {durationMs}ms; --delay: {-elapsedMs}ms; --state: {paused ? 'paused' : 'running'}; --finish: {finishMs ?? 0}ms; --start: {start}"
 >
   {#if gaps.length > 0}

@@ -444,9 +444,7 @@
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <main
     bind:this={root}
-    class:mini
-    class:switching
-    class:opaque={!transparent}
+    class={{ mini, switching, opaque: !transparent }}
     onmousedown={press}
     onmousemove={move}
     onmouseup={() => (pressAt = null)}
@@ -471,8 +469,7 @@
         <span class="title">Cracker{#if version} <span class="version">v{version}</span>{/if}</span>
         <!-- Charts panel under the accounts (hidden while every account is collapsed). -->
         <button
-          class="icon"
-          class:active={showCharts}
+          class={["icon", { active: showCharts }]}
           title={showCharts ? "Hide charts" : "Show charts"}
           aria-label="Charts"
           aria-pressed={showCharts}
@@ -497,9 +494,7 @@
         >
           {#snippet trigger()}
             <button
-              class="icon"
-              class:active={onTop}
-              class:partial={!onTop && keepOnTop === "working"}
+              class={["icon", { active: onTop, partial: !onTop && keepOnTop === "working" }]}
               aria-label="Keep on top ({ON_TOP.find((o) => o.mode === keepOnTop)?.label.toLowerCase()})"
               aria-pressed={keepOnTop !== "off"}
               onclick={() => setKeepOnTop(keepOnTop === "off" ? lastOnTop : "off")}
@@ -534,9 +529,7 @@
         >
           {#snippet trigger()}
             <button
-              class="icon"
-              class:active={autoMode === "mini"}
-              class:partial={autoMode === "collapse"}
+              class={["icon", { active: autoMode === "mini", partial: autoMode === "collapse" }]}
               aria-label="Mini mode (auto-minimise {AUTO_LEVEL[autoMode]})"
               onclick={() => setMiniMode(true)}
             >
@@ -576,7 +569,7 @@
               onpointerenter={() => (refreshHoverAt = Date.now())}
               onclick={refresh}
             >
-              <span class="glyph" class:spin={refreshing}><RefreshCw size={14} /></span>
+              <span class={["glyph", { spin: refreshing }]}><RefreshCw size={14} /></span>
               {#if finishing && cycle && !refreshing}
                 {#key finishing.key}<CountdownRing
                     durationMs={finishing.durationMs}

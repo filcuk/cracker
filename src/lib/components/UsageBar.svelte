@@ -41,10 +41,10 @@
   );
 </script>
 
-<div class="usage" class:bar-above={barAbove} {title}>
+<div class={["usage", { "bar-above": barAbove }]} {title}>
   <div class="row">
     <span class="label">{label}</span>
-    <span class="detail" class:out={runsOut}>{runsOut ?? detail}</span>
+    <span class={["detail", { out: runsOut }]}>{runsOut ?? detail}</span>
     <span class="value"><RollingText text={pct === null ? "n/a" : formatPercent(pct)} /></span>
   </div>
   <div

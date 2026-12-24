@@ -29,8 +29,7 @@
   <div class="window" role="radiogroup" aria-label="Anchor to" bind:this={group}>
     {#each options as o, i (o.value)}
       <label
-        class="spot"
-        class:selected={o.value === value}
+        class={["spot", { selected: o.value === value }]}
         style:left="{(i % 3) * 50}%"
         style:top="{Math.floor(i / 3) * 50}%"
         title={o.label}
@@ -49,7 +48,7 @@
       </label>
     {/each}
   </div>
-  <span class="caption" class:preview={hovered !== null}>{hovered ?? current}</span>
+  <span class={["caption", { preview: hovered !== null }]}>{hovered ?? current}</span>
 </div>
 
 <style>
