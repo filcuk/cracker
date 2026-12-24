@@ -35,17 +35,16 @@
   const hasData = $derived(account.usage !== null);
   const age = $derived(asOf(account, now));
   const note = $derived([account.message, age].filter(Boolean).join(" · "));
+  /** One outline at a time: working wins over waiting. */
+  const outline = $derived(
+    account.sessions.active > 0 ? "busy" : account.sessions.waiting > 0 ? "waiting" : null,
+  );
 </script>
 
 <!-- The role is set to "button" whenever tabindex is (clickable cards); the check can't see that. -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <section
-  class="card"
-  class:dim={age !== null}
-  class:busy={account.sessions.active > 0}
-  class:waiting={account.sessions.waiting > 0 && account.sessions.active === 0}
-  class:compact
-  class:clickable={onToggle}
+  class={["card", outline, { dim: age !== null, compact, clickable: !!onToggle }]}
   role={onToggle ? "button" : undefined}
   tabindex={onToggle ? 0 : undefined}
   aria-expanded={onToggle ? !compact : undefined}
@@ -116,13 +115,13 @@
     box-shadow: inset 0 0 0 1px transparent;
     transition: box-shadow 0.2s linear;
   }
-  /* A Claude Code session is working on this account. */
-  .card.busy {
-    box-shadow: inset 0 0 0 1px var(--ok);
-  }
-  /* A session is waiting for the user and none is working (working wins). */
+  /* A session is waiting for the user and none is working. */
   .card.waiting {
     box-shadow: inset 0 0 0 1px var(--warn);
+  }
+  /* A Claude Code session is working on this account. After .waiting, so it wins if both apply. */
+  .card.busy {
+    box-shadow: inset 0 0 0 1px var(--ok);
   }
   /* The two bars sit together mid-card, closer than the card's other rows. */
   .bars {
