@@ -208,6 +208,60 @@ fn apply_always_on_top(app: &AppHandle, on: bool) {
     crate::tray::refresh(app);
 }
 
+/// How often the widget's real "on top" state is checked (Windows).
+#[cfg(windows)]
+const ON_TOP_CHECK: Duration = Duration::from_secs(5);
+
+/// Windows sometimes drops the widget's topmost flag on its own (seen after
+/// some hours with *Always*; no error, cause unknown). tao only calls
+/// `SetWindowPos` when its remembered flag changes, so asking for "on top"
+/// again does nothing, and `is_always_on_top` returns that remembered flag.
+/// So check the real window style now and then, and re-apply by turning it
+/// off and on. Elsewhere this is a no-op.
+pub fn start_on_top_watch(app: &AppHandle) {
+    #[cfg(windows)]
+    {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            loop {
+                tokio::time::sleep(ON_TOP_CHECK).await;
+                restore_on_top(&app);
+            }
+        });
+    }
+    #[cfg(not(windows))]
+    let _ = app;
+}
+
+/// Re-apply "on top" if it should be on and Windows has dropped it.
+#[cfg(windows)]
+fn restore_on_top(app: &AppHandle) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GetWindowLongW, WS_EX_TOPMOST};
+
+    let state = app.state::<WidgetState>();
+    if !state.always_on_top() || !state.visible.load(Ordering::Relaxed) {
+        return;
+    }
+    let Some(win) = app.get_webview_window(WINDOW) else {
+        return;
+    };
+    let Ok(hwnd) = win.hwnd() else {
+        return;
+    };
+    // SAFETY: a valid window handle owned by this process; reading its style has no side effects.
+    let style = unsafe { GetWindowLongW(hwnd.0, GWL_EXSTYLE) } as u32;
+    if style & WS_EX_TOPMOST != 0 {
+        return;
+    }
+    log::info!("widget lost \"on top\"; applying it again");
+    if let Err(e) = win
+        .set_always_on_top(false)
+        .and_then(|_| win.set_always_on_top(true))
+    {
+        log::warn!("failed to set always on top: {e}");
+    }
+}
+
 /// User toggle (widget button, tray, settings): persisted via settings.
 pub fn set_mini_mode(app: &AppHandle, on: bool) {
     crate::settings::update(app, |s| s.mini_mode = on);

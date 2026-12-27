@@ -140,6 +140,7 @@ pub fn run() {
             tray::init(app.handle())?;
             widget::apply_keep_on_top(app.handle(), initial.keep_on_top);
             widget::apply_mini_mode(app.handle(), initial.mini_mode);
+            widget::start_on_top_watch(app.handle());
             tauri::async_runtime::spawn(poller::run(poller, app.handle().clone()));
             updates::start(app.handle());
             Ok(())
