@@ -4,6 +4,10 @@ Notable changes per release, newest first. Keep entries short: the app's Setting
 
 Format: a `## [x.y.z] - YYYY-MM-DD` heading per release, then `- ` bullets in plain text (the app shows them as-is, without Markdown). An `## [Unreleased]` section is allowed and is skipped by the app.
 
+## [0.3.2] - 2026-12-27
+
+- New logo: a cracked doughnut chart shaped like a C, in the app, the tray and the widget title
+
 ## [0.3.1] - 2026-12-27
 
 - Keep on top no longer stops working after a while on Windows (Windows could drop it without telling the app; the widget now puts itself back on top within a few seconds)
