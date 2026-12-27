@@ -4,6 +4,17 @@ Notable changes per release, newest first. Keep entries short: the app's Setting
 
 Format: a `## [x.y.z] - YYYY-MM-DD` heading per release, then `- ` bullets in plain text (the app shows them as-is, without Markdown). An `## [Unreleased]` section is allowed and is skipped by the app.
 
+## [0.3.0] - 2026-12-27
+
+- Uses the usage figures Claude Code already saves, so Cracker asks the server less often and gets rate limited less
+- The refresh ring shows a gap where each other account is refreshed, and fills up quickly when Claude Code brings new figures
+- New 3-minute refresh interval, now the default for new installs (saved settings are kept)
+- Usage rows say how early a limit runs out (out ~3 days early); the exact time is in the tooltip
+- The Settings window opens centred on the widget's screen
+- Expired or rejected logins now just say "Not authenticated"
+- A working session's blue outline now always wins over a waiting one's orange
+- Much lower CPU use while idle (the refresh ring redrew the widget every frame)
+
 ## [0.2.0] - 2026-12-14
 
 - Charts under the accounts (chart button next to the pin): tokens per day, a daily activity grid, busiest hours, weekly limit peaks, working and waiting time, top projects, tokens per 1% of the session limit and cache misses
