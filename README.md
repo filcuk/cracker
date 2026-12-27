@@ -10,7 +10,7 @@ A small desktop widget and tray app that shows your **Claude plan usage** for on
 
 Runs on **Linux** and **Windows**.
 
-> Status: early release (v0.3.0). Please report problems in [Issues](https://github.com/filcuk/cracker/issues). See [DEVELOPMENT.md](DEVELOPMENT.md) to build from source.
+> Status: early release (v0.3.1). Please report problems in [Issues](https://github.com/filcuk/cracker/issues). See [DEVELOPMENT.md](DEVELOPMENT.md) to build from source.
 
 ## Install
 
