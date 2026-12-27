@@ -4,6 +4,10 @@ Notable changes per release, newest first. Keep entries short: the app's Setting
 
 Format: a `## [x.y.z] - YYYY-MM-DD` heading per release, then `- ` bullets in plain text (the app shows them as-is, without Markdown). An `## [Unreleased]` section is allowed and is skipped by the app.
 
+## [0.3.1] - 2026-12-27
+
+- Keep on top no longer stops working after a while on Windows (Windows could drop it without telling the app; the widget now puts itself back on top within a few seconds)
+
 ## [0.3.0] - 2026-12-27
 
 - Uses the usage figures Claude Code already saves, so Cracker asks the server less often and gets rate limited less
