@@ -61,7 +61,7 @@
   {#each series as s (s.id)}
     <polyline points={s.points.map((p) => `${x(p.t)},${y(p.peak)}`).join(" ")} fill="none" stroke={s.color} stroke-width="1.5" />
     {#each s.points as p (p.t)}
-      <circle class="dot" class:open={p.open} cx={x(p.t)} cy={y(p.peak)} r="3" stroke={s.color} fill={p.open ? "var(--bg-opaque)" : s.color}>
+      <circle class={["dot", { open: p.open }]} cx={x(p.t)} cy={y(p.peak)} r="3" stroke={s.color} fill={p.open ? "var(--bg-opaque)" : s.color}>
         <title>{s.label} · week resetting {formatDay(new Date(p.t))}: {Math.round(p.peak)}%{p.open ? " so far" : ""}</title>
       </circle>
     {/each}

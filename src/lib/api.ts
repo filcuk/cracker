@@ -46,8 +46,10 @@ export interface AccountUsage {
 export interface Snapshot {
   accounts: AccountUsage[];
   polledAt: string | null;
-  /** Next automatic fetch (ISO 8601): from the last fetch to when it's due. */
-  nextFetch: { from: string; at: string } | null;
+  /** Each account's next automatic fetch (ISO 8601), soonest first: from its
+   *  last fetch to when it's due. `fromClaude`: the wait started from a
+   *  reading Claude Code saved. Empty: nothing scheduled. */
+  nextFetches: { from: string; at: string; fromClaude: boolean }[];
 }
 
 export const getSnapshot = () => invoke<Snapshot>("get_snapshot");
@@ -240,6 +242,8 @@ export interface SettingsView {
   settings: Settings;
   accounts: AccountInfo[];
   autostart: boolean;
+  /** False in dev builds, which can't be registered to start at login (only removed). */
+  autostartAvailable: boolean;
 }
 
 export const openSettings = () => invoke<void>("open_settings");

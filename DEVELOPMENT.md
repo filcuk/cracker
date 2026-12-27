@@ -105,7 +105,7 @@ File format (every field optional; times in minutes relative to launch, so the b
 ## Notes
 
 - `target/debug/cracker` loads its UI from the dev server (`localhost:1420`). Run it through `npm run tauri dev`, or build with `npm run tauri build -- --debug --no-bundle` to embed the frontend.
-- *Start at login* registers the binary that's currently running. If you enable it from a dev build, turn it off again (or delete `~/.config/autostart/cracker.desktop`).
+- *Start at login* registers the binary that's currently running, so debug builds can't turn it on (the checkbox is disabled). An entry left by an older dev build can still be removed by unticking it there, or by deleting `~/.config/autostart/cracker.desktop` (Linux) or the `Cracker` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (Windows).
 - `src-tauri/target/` grows with every build (tens of GB over time). If the disk fills up, linking fails with `ld terminated with signal 7 [Bus error]`; free space with one of the `cargo clean` commands above. The next build starts from scratch.
 - Settings and the saved widget position (`widget.json`) are in `~/.config/net.filcuk.cracker/`. Delete them to start fresh.
 - The dev server sends `Cache-Control: no-store` on every response (`noStoreInDev` in `vite.config.js`), so the widget's webview can't reuse a stale page or component. If the widget ever shows a blank or half-styled page after a dependency upgrade anyway, quit the app and delete its webview cache: `rm -rf ~/.local/share/net.filcuk.cracker/WebKitCache` (only the cache; history and logs live next to it).

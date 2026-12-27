@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_dialog::DialogExt;
 
@@ -14,6 +14,8 @@ use crate::settings::{self, Settings, SettingsStore};
 pub const WINDOW: &str = "settings";
 /// Logical px; the window can't be made wider or narrower.
 const WIDTH: f64 = 460.0;
+/// Logical px; the height it opens with.
+const HEIGHT: f64 = 560.0;
 
 /// WebView2 flags, the same as the widget's `additionalBrowserArgs` in
 /// `tauri.conf.json`: windows sharing a WebView2 data folder must use the
@@ -28,17 +30,59 @@ pub fn open(app: &AppHandle) {
         let _ = win.set_focus();
         return;
     }
+    // Hidden until it's been moved, so it doesn't show up elsewhere first.
     let built = WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::App("settings".into()))
         .title("Cracker settings")
         // Fixed width (the pages are laid out for it); only the height can change.
-        .inner_size(WIDTH, 560.0)
+        .inner_size(WIDTH, HEIGHT)
         .min_inner_size(WIDTH, 360.0)
         .max_inner_size(WIDTH, 4000.0)
         .additional_browser_args(BROWSER_ARGS)
+        .visible(false)
         .build();
-    if let Err(e) = built {
-        log::warn!("failed to open settings: {e}");
+    let win = match built {
+        Ok(w) => w,
+        Err(e) => {
+            log::warn!("failed to open settings: {e}");
+            return;
+        }
+    };
+    place(app, &win);
+    let _ = win.show();
+    let _ = win.set_focus();
+}
+
+/// Centre the settings window on the widget's screen, or the primary one
+/// without a widget. If that fails, the platform's placement stands (as on
+/// Wayland, which ignores the move).
+fn place(app: &AppHandle, win: &tauri::WebviewWindow) {
+    let monitor = app
+        .get_webview_window(crate::widget::WINDOW)
+        .and_then(|w| w.current_monitor().ok().flatten())
+        .or_else(|| app.primary_monitor().ok().flatten());
+    let Some(m) = monitor else {
+        return;
+    };
+    let a = m.work_area();
+    let area = (a.position.x, a.position.y, a.size.width, a.size.height);
+    // Size on that screen (its scale may differ from where it was built).
+    let scale = m.scale_factor();
+    let size = (
+        (WIDTH * scale).round() as u32,
+        (HEIGHT * scale).round() as u32,
+    );
+    let (x, y) = centred(area, size);
+    if let Err(e) = win.set_position(PhysicalPosition::new(x, y)) {
+        log::warn!("failed to place settings: {e}");
     }
+}
+
+/// Top-left that centres a window of `size` in `area` (x, y, w, h), keeping
+/// its top-left on screen when it's bigger than the area.
+fn centred(area: (i32, i32, u32, u32), size: (u32, u32)) -> (i32, i32) {
+    let (x, y, w, h) = area;
+    let off = |avail: u32, len: u32| (avail.saturating_sub(len) / 2) as i32;
+    (x + off(w, size.0), y + off(h, size.1))
 }
 
 #[derive(Debug, Serialize)]
@@ -59,7 +103,13 @@ pub struct SettingsView {
     settings: Settings,
     accounts: Vec<AccountInfo>,
     autostart: bool,
+    /// False in dev builds: they'd register a binary that needs the dev server.
+    autostart_available: bool,
 }
+
+/// Dev builds load the dev server's URL and open a console on Windows, so
+/// registering one to start at login gives a broken window at the next login.
+const AUTOSTART_AVAILABLE: bool = !cfg!(debug_assertions);
 
 /// Every listed account, hidden ones included.
 fn all_accounts(settings: &Settings) -> Vec<accounts::Account> {
@@ -88,6 +138,7 @@ fn view(app: &AppHandle) -> SettingsView {
         settings,
         accounts,
         autostart,
+        autostart_available: AUTOSTART_AVAILABLE,
     }
 }
 
@@ -134,6 +185,10 @@ pub fn save_settings(
 
 #[tauri::command]
 pub fn set_autostart(app: AppHandle, enabled: bool) -> Result<SettingsView, String> {
+    // Turning it off stays allowed, so a dev build can remove its own entry.
+    if enabled && !AUTOSTART_AVAILABLE {
+        return Err("only installed builds can start at login".into());
+    }
     let launcher = app.autolaunch();
     let result = if enabled {
         launcher.enable()
@@ -243,6 +298,15 @@ fn expand_path(path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn centred_in_the_work_area() {
+        assert_eq!(centred((0, 0, 1920, 1040), (460, 560)), (730, 240));
+        // Second monitor, offset to the right and up.
+        assert_eq!(centred((1920, -200, 2560, 1400), (920, 1120)), (2740, -60));
+        // Bigger than the area: top-left stays on screen.
+        assert_eq!(centred((100, 50, 400, 300), (460, 560)), (100, 50));
+    }
 
     #[test]
     fn browser_args_match_the_widget() {

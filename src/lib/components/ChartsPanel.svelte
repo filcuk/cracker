@@ -185,7 +185,7 @@
         aria-selected={i === index}
         aria-controls="chart-plot"
         tabindex={i === index ? 0 : -1}
-        class:selected={i === index}
+        class={{ selected: i === index }}
         onpointerenter={() => pick(i)}
         onfocus={() => pick(i)}
         onclick={() => pick(i)}

@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use crate::credentials::CREDENTIALS_FILE;
 
-const DEFAULT_DIR: &str = ".claude";
+pub const DEFAULT_DIR: &str = ".claude";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -107,22 +107,19 @@ pub fn resolve(home: &Path, env_config_dir: Option<&Path>, opts: &AccountOptions
     accounts
 }
 
-/// The account email Claude Code stores in `.claude.json`.
-/// With `CLAUDE_CONFIG_DIR` the file is inside the folder; for the default
-/// `~/.claude` it lives next to it, at `~/.claude.json`.
+/// The account email Claude Code stores in `.claude.json`
+/// (see [`crate::claude_cache::claude_json_paths`]).
 fn email_for(dir: &Path, home: &Path) -> Option<String> {
-    let mut candidates = vec![dir.join(".claude.json")];
-    if dir == home.join(DEFAULT_DIR) {
-        candidates.push(home.join(".claude.json"));
-    }
-    candidates.iter().find_map(|p| {
-        let text = std::fs::read_to_string(p).ok()?;
-        let json: Value = serde_json::from_str(&text).ok()?;
-        json.pointer("/oauthAccount/emailAddress")?
-            .as_str()
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned)
-    })
+    crate::claude_cache::claude_json_paths(dir, home)
+        .iter()
+        .find_map(|p| {
+            let text = std::fs::read_to_string(p).ok()?;
+            let json: Value = serde_json::from_str(&text).ok()?;
+            json.pointer("/oauthAccount/emailAddress")?
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        })
 }
 
 fn fallback_label(dir: &Path) -> String {

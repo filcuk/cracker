@@ -79,13 +79,12 @@
   <div class="drop" bind:this={drop} style:translate={shift ? `${-shift}px 0` : null}>
     <div class="pill">
       {#each sections as section, s (section.heading)}
-        <div class="section" class:divided={s > 0} role="group" aria-labelledby="{id}-{s}">
+        <div class={["section", { divided: s > 0 }]} role="group" aria-labelledby="{id}-{s}">
           <span class="heading" id="{id}-{s}">{section.heading}</span>
           {#if section.note}<span class="sub">{section.note}</span>{/if}
           {#each section.items as item (item.label)}
             <button
-              class="item"
-              class:active={item.active}
+              class={["item", { active: item.active }]}
               aria-pressed={item.active ?? undefined}
               onclick={item.onclick}
             >

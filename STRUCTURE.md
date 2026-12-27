@@ -13,6 +13,7 @@ src/                     Frontend (SvelteKit 3 in SPA mode, Svelte 5 + TS)
     components/          ChartsPanel (charts under the accounts; the charts themselves are in charts/), AccountCard, UsageBar, SessionRing (mini mode), CountdownRing (button timers), RollingText (odometer-style % changes), HoverMenu (header button with a drop-down menu), Segmented (Settings choice row with hover cards), ViewPreview (animated window-mode outline), AnchorPicker (anchor dots on a window outline)
     chart.ts             Chart sizes, colours, token and day formatting, axis and shading helpers
     format.ts            Percent / reset-time / countdown formatting, bar colour levels, burn trend and run-out estimate
+    fetchCycle.ts        Refresh ring cycle: per-account fetch times as gaps, no backward jumps
     api.ts               Typed wrappers for Tauri commands and events
     changelog.ts         Newest release notes from CHANGELOG.md (shown in Settings)
     sound.ts             Bundled alert sounds list + player (widget and Settings)
@@ -30,6 +31,7 @@ src-tauri/               Rust backend (Tauri 2)
     lib.rs               App setup: plugins, windows, commands
     accounts.rs          Account discovery + manual folders + labels
     credentials.rs       Read token + expiry from .credentials.json
+    claude_cache.rs      Read Claude Code's saved usage reading from .claude.json
     updates.rs           Update notification: newer GitHub release, opens its page
     usage.rs             Usage endpoint client + lenient types
     sessions.rs          Count live Claude Code sessions (busy/waiting/idle) per account

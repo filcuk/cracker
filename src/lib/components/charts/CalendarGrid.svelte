@@ -53,10 +53,9 @@
     <text class="axis" x={x0 + m.col * ROW_H} y={ROW_STRIP_H - 3}>{m.label}</text>
   {/each}
   {#each days as d, i (d.day)}
-    {@const s = step(d.tokens, max)}
+    {const s = $derived(step(d.tokens, max))}
     <rect
-      class="cell"
-      class:empty={s === 0}
+      class={["cell", { empty: s === 0 }]}
       x={x0 + Math.floor(i / 7) * ROW_H + 0.5}
       y={ROW_STRIP_H + (i % 7) * ROW_H + 0.5}
       width={ROW_H - 1}

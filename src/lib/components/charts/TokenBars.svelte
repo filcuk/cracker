@@ -26,7 +26,7 @@
       <title>{formatDay(d.day)}: {formatTokens(d.tokens)} tokens</title>
       <rect class="hit" x={LEFT + i * barW} y={TOP} width={barW} height={plotH} />
       {#if d.tokens > 0}
-        {@const top = Math.min(y(d.tokens), TOP + plotH - 1)}
+        {const top = $derived(Math.min(y(d.tokens), TOP + plotH - 1))}
         <rect class="bar" x={LEFT + i * barW + 0.75} y={top} width={Math.max(1, barW - 1.5)} height={TOP + plotH - top} rx="1" />
       {/if}
       {#if (days.length - 1 - i) % 7 === 0}

@@ -49,6 +49,15 @@
   import { INTERVALS } from "#lib/options.ts";
   import { formatCountdown, time } from "#lib/format.ts";
   import CountdownRing from "#lib/components/CountdownRing.svelte";
+  import {
+    type Cycle,
+    effectiveEnd,
+    endedByClaude,
+    type FetchWait,
+    gaps as cycleGaps,
+    newCycle,
+    update as updateCycle,
+  } from "#lib/fetchCycle.ts";
   import AccountCard from "#lib/components/AccountCard.svelte";
   import ChartsPanel from "#lib/components/ChartsPanel.svelte";
   import SessionRing from "#lib/components/SessionRing.svelte";
@@ -82,10 +91,17 @@
   let refreshing = $state(false);
   /** A newer release (badge on the Settings button). */
   let update = $state<Update | null>(null);
-  // Countdown to the next automatic fetch. Derived from the strings so it only
-  // restarts when the schedule changes, not on every session-count update.
-  const nextFrom = $derived(snapshot?.nextFetch?.from ?? null);
-  const nextAt = $derived(snapshot?.nextFetch?.at ?? null);
+  // Each account's next automatic fetch. Keyed by the JSON so it only changes
+  // when the schedule does, not on every session-count update.
+  const waitsKey = $derived(JSON.stringify(snapshot?.nextFetches ?? []));
+  const waits = $derived<FetchWait[]>(
+    (JSON.parse(waitsKey) as Snapshot["nextFetches"]).map((w) => ({
+      from: Date.parse(w.from),
+      at: Date.parse(w.at),
+      fromClaude: w.fromClaude,
+    })),
+  );
+  const nextAt = $derived(waits.length > 0 ? Math.min(...waits.map((w) => w.at)) : null);
   // Refresh button colour from the last fetches: red if any failed, amber if
   // any was rate limited (and none failed), otherwise normal.
   const fetchTone = $derived.by(() => {
@@ -106,14 +122,98 @@
   let refreshHoverAt = $state(Date.now());
   const refreshNote = $derived.by(() => {
     if (!autoRefresh) return "Off: click to refresh";
-    if (!nextAt) return "";
-    const left = Date.parse(nextAt) - refreshHoverAt;
+    if (nextAt === null) return "";
+    const left = nextAt - refreshHoverAt;
     return left > 0 ? `Next in ${formatCountdown(left)} (${time(new Date(nextAt))})` : "Next due now";
   });
-  const fetchRing = $derived.by(() => {
-    if (!nextFrom || !nextAt) return null;
-    const from = Date.parse(nextFrom);
-    return { key: nextAt, durationMs: Date.parse(nextAt) - from, elapsedMs: Date.now() - from };
+  // The refresh ring: one cycle up to the last account's next fetch, with a
+  // gap where each other account is fetched (see `fetchCycle.ts`).
+  /** How long the ring takes to fill up when Claude Code ends a cycle early. */
+  const FINISH_MS = 400;
+  /** Slack for "due now": the fetch's new schedule arrives a moment later. */
+  const DUE_SLACK_MS = 1000;
+  let cycle = $state<Cycle | null>(null);
+  let cycleId = $state(0);
+  let finishing = $state<{ key: string; durationMs: number; elapsedMs: number } | null>(null);
+  /** The cycle has ended; the next starts once the due fetches are rescheduled. */
+  let awaitingNext = false;
+  let endTimer: ReturnType<typeof setTimeout> | undefined;
+  let finishTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function startCycle(start?: number) {
+    clearTimeout(endTimer);
+    awaitingNext = false;
+    cycle = newCycle(waits, start);
+    cycleId++;
+    if (!cycle) return;
+    const now = Date.now();
+    endTimer = setTimeout(cycleEnded, Math.max(0, effectiveEnd(cycle, waits, now) - now));
+  }
+  /** The fill reached the end, or the last account still due in this cycle. */
+  function cycleEnded() {
+    if (!cycle) return;
+    const now = Date.now();
+    if (now < cycle.end - DUE_SLACK_MS) finish(now);
+    else nextCycle();
+  }
+  /** Fill the rest of the ring quickly, then start the next cycle. */
+  function finish(now: number) {
+    if (!cycle) return;
+    clearTimeout(endTimer);
+    const key = `finish-${cycleId}`;
+    finishing = { key, durationMs: cycle.end - cycle.start, elapsedMs: now - cycle.start };
+    // In case `animationend` never fires (e.g. the window is hidden).
+    finishTimer = setTimeout(() => {
+      if (finishing?.key === key) finished();
+    }, FINISH_MS + 300);
+  }
+  function finished() {
+    clearTimeout(finishTimer);
+    finishing = null;
+    nextCycle();
+  }
+  /** Start from empty, unless a fetch is due right now: then wait (the ring
+   *  stays full) for its new schedule. */
+  function nextCycle() {
+    if (waits.some((w) => w.at <= Date.now() + DUE_SLACK_MS)) awaitingNext = true;
+    else startCycle(Date.now());
+  }
+  $effect(() => {
+    const w = waits;
+    untrack(() => {
+      const now = Date.now();
+      if (w.length === 0) {
+        clearTimeout(endTimer);
+        clearTimeout(finishTimer);
+        cycle = null;
+        finishing = null;
+        awaitingNext = false;
+        return;
+      }
+      if (!cycle) return startCycle();
+      if (finishing) return;
+      if (awaitingNext) {
+        if (w.every((x) => x.at > now + DUE_SLACK_MS)) startCycle(now);
+        return;
+      }
+      const end = effectiveEnd(cycle, w, now);
+      if (end <= now) {
+        // Nothing of this cycle is still due: it ran out (the end account
+        // was just fetched), Claude Code ended it early, or *Refresh now* /
+        // a settings change rescheduled everything.
+        if (cycle.end <= now + DUE_SLACK_MS) startCycle(now);
+        else if (endedByClaude(cycle, w)) finish(now);
+        else startCycle();
+        return;
+      }
+      cycle = updateCycle(cycle, w, now);
+      clearTimeout(endTimer);
+      endTimer = setTimeout(cycleEnded, end - now);
+    });
+  });
+  $effect(() => () => {
+    clearTimeout(endTimer);
+    clearTimeout(finishTimer);
   });
   let root: HTMLElement;
   /** Transparent box around `main` that the window is sized to; taller than
@@ -344,9 +444,7 @@
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <main
     bind:this={root}
-    class:mini
-    class:switching
-    class:opaque={!transparent}
+    class={{ mini, switching, opaque: !transparent }}
     onmousedown={press}
     onmousemove={move}
     onmouseup={() => (pressAt = null)}
@@ -371,8 +469,7 @@
         <span class="title">Cracker{#if version} <span class="version">v{version}</span>{/if}</span>
         <!-- Charts panel under the accounts (hidden while every account is collapsed). -->
         <button
-          class="icon"
-          class:active={showCharts}
+          class={["icon", { active: showCharts }]}
           title={showCharts ? "Hide charts" : "Show charts"}
           aria-label="Charts"
           aria-pressed={showCharts}
@@ -397,9 +494,7 @@
         >
           {#snippet trigger()}
             <button
-              class="icon"
-              class:active={onTop}
-              class:partial={!onTop && keepOnTop === "working"}
+              class={["icon", { active: onTop, partial: !onTop && keepOnTop === "working" }]}
               aria-label="Keep on top ({ON_TOP.find((o) => o.mode === keepOnTop)?.label.toLowerCase()})"
               aria-pressed={keepOnTop !== "off"}
               onclick={() => setKeepOnTop(keepOnTop === "off" ? lastOnTop : "off")}
@@ -434,9 +529,7 @@
         >
           {#snippet trigger()}
             <button
-              class="icon"
-              class:active={autoMode === "mini"}
-              class:partial={autoMode === "collapse"}
+              class={["icon", { active: autoMode === "mini", partial: autoMode === "collapse" }]}
               aria-label="Mini mode (auto-minimise {AUTO_LEVEL[autoMode]})"
               onclick={() => setMiniMode(true)}
             >
@@ -476,11 +569,20 @@
               onpointerenter={() => (refreshHoverAt = Date.now())}
               onclick={refresh}
             >
-              <span class="glyph" class:spin={refreshing}><RefreshCw size={14} /></span>
-              {#if fetchRing && !refreshing}
-                {#key fetchRing.key}<CountdownRing
-                    durationMs={fetchRing.durationMs}
-                    elapsedMs={fetchRing.elapsedMs}
+              <span class={["glyph", { spin: refreshing }]}><RefreshCw size={14} /></span>
+              {#if finishing && cycle && !refreshing}
+                {#key finishing.key}<CountdownRing
+                    durationMs={finishing.durationMs}
+                    elapsedMs={finishing.elapsedMs}
+                    finishMs={FINISH_MS}
+                    onfinish={finished}
+                    gaps={cycleGaps(cycle)}
+                  />{/key}
+              {:else if cycle && !refreshing}
+                {#key cycleId}<CountdownRing
+                    durationMs={cycle.end - cycle.start}
+                    elapsedMs={Date.now() - cycle.start}
+                    gaps={cycleGaps(cycle)}
                   />{/key}
               {/if}
             </button>
