@@ -22,8 +22,9 @@ static/                  Static assets served as-is
   favicon.png            Page icon
 vite.config.js           Vite + SvelteKit config (adapter, CSS injection, Tauri dev server)
 assets/                  Maintainer-supplied artwork
-  icon-design.svg        Inkscape source of the app icon; edit this, not used by the app
-  icon.svg               Plain SVG export: source for src-tauri/icons/
+  logo-concepts.html     Logo source and design notebook: draws every concept at all sizes (open in a browser)
+  icon.svg               Shaded logo exported from logo-concepts.html: source for src-tauri/icons/, shown in README.md
+  icon-small.svg         Flat logo for small UI sizes (widget header)
   screenshot.png         Widget screenshot shown in README.md
 src-tauri/               Rust backend (Tauri 2)
   src/
@@ -47,11 +48,11 @@ src-tauri/               Rust backend (Tauri 2)
     settings.rs          Persisted settings (JSON) + applying changes
     settings_ui.rs       Settings window + its commands (folder picker, autostart)
   capabilities/          Which windows may call which APIs (one file per window)
-  icons/                 App and tray icons, generated from assets/icon.svg (see DEVELOPMENT.md)
+  icons/                 App icons generated from assets/icon.svg; tray.png from assets/icon-small.svg (see DEVELOPMENT.md)
   build.rs               Tauri build script
   Cargo.toml             Rust dependencies and package metadata
   tauri.conf.json        Windows, bundling, app metadata, CSP
-scripts/                 Dev environment setup (Linux / Windows), widget screenshot (Linux X11), demo launcher
+scripts/                 Dev environment setup (Linux / Windows), widget screenshot (Linux X11), demo launcher, logo export
 demo/                    Example demo-mode files (see DEVELOPMENT.md)
 .github/workflows/       CI checks + release builds (Linux + Windows)
 package.json             Frontend dependencies and npm scripts

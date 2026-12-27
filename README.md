@@ -1,4 +1,4 @@
-# Cracker
+# <img src="assets/icon.svg" alt="" width="40" align="top"> Cracker
 
 A small desktop widget and tray app that shows your **Claude plan usage** for one or more accounts:
 

@@ -61,6 +61,8 @@
   import AccountCard from "#lib/components/AccountCard.svelte";
   import ChartsPanel from "#lib/components/ChartsPanel.svelte";
   import SessionRing from "#lib/components/SessionRing.svelte";
+  // Simplified logo (flat colours) for small sizes like the header.
+  import logo from "../../assets/icon-small.svg";
 
   const appWindow = getCurrentWindow();
   /** Each half of the full/mini switch (keep in sync with the CSS). */
@@ -466,7 +468,7 @@
       </button>
     {:else}
       <header>
-        <span class="title">Cracker{#if version} <span class="version">v{version}</span>{/if}</span>
+        <span class="title"><img class="logo" src={logo} alt="" />Cracker{#if version} <span class="version">v{version}</span>{/if}</span>
         <!-- Charts panel under the accounts (hidden while every account is collapsed). -->
         <button
           class={["icon", { active: showCharts }]}
@@ -668,11 +670,18 @@
   }
   .title {
     flex: 1;
+    display: flex;
+    align-items: center;
     font-size: 11px;
     font-weight: 600;
     letter-spacing: 0.04em;
     text-transform: uppercase;
     color: var(--muted);
+  }
+  .logo {
+    width: 14px;
+    height: 14px;
+    margin-right: 5px;
   }
   .version {
     margin-left: 4px;

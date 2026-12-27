@@ -46,7 +46,7 @@ struct MenuModel {
 
 pub fn init(app: &AppHandle) -> tauri::Result<()> {
     app.manage(TrayState::default());
-    let mut builder = TrayIconBuilder::with_id(TRAY_ID)
+    let builder = TrayIconBuilder::with_id(TRAY_ID)
         .tooltip("Claude usage")
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| on_menu(app, event.id().as_ref()))
@@ -59,10 +59,10 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
             {
                 widget::toggle(tray.app_handle());
             }
-        });
-    if let Some(icon) = app.default_window_icon() {
-        builder = builder.icon(icon.clone());
-    }
+        })
+        // The flat logo: the shaded app icon's soft shadow turns into a dark
+        // halo at tray size.
+        .icon(tauri::include_image!("icons/tray.png"));
     let model = current_model(app);
     builder.menu(&build_menu(app, &model)?).build(app)?;
     *app.state::<TrayState>().last.lock().unwrap() = Some(model);
