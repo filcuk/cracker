@@ -1,4 +1,4 @@
-# Cracker
+# <img src="assets/icon.svg" alt="" width="40" align="top"> Cracker
 
 A small desktop widget and tray app that shows your **Claude plan usage** for one or more accounts:
 
@@ -10,7 +10,7 @@ A small desktop widget and tray app that shows your **Claude plan usage** for on
 
 Runs on **Linux** and **Windows**.
 
-> Status: early release (v0.3.1). Please report problems in [Issues](https://github.com/filcuk/cracker/issues). See [DEVELOPMENT.md](DEVELOPMENT.md) to build from source.
+> Status: early release (v0.3.2). Please report problems in [Issues](https://github.com/filcuk/cracker/issues). See [DEVELOPMENT.md](DEVELOPMENT.md) to build from source.
 
 ## Install
 

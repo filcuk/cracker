@@ -115,13 +115,20 @@ File format (every field optional; times in minutes relative to launch, so the b
 
 The icon artwork is in `assets/` (see STRUCTURE.md). To change it:
 
-1. Edit `assets/icon-design.svg` in Inkscape (the editable source; keep it in the repo).
-2. Export it over `assets/icon.svg` as a plain SVG (*Save As → Optimized SVG* or *Plain SVG*).
+1. The logo is drawn in code in `assets/logo-concepts.html` (open it in a browser to preview every size). The shipped design is the `softLight` concept; edit its `doughnutSoft` function.
+2. Export it: `node scripts/export-logo.mjs` writes `assets/icon.svg` (shaded) and `assets/icon-small.svg` (flat, for small UI sizes such as the widget header).
 3. Regenerate the app and tray icons from it, then delete the mobile icons (the app is desktop only):
 
    ```bash
    npm run tauri icon assets/icon.svg
    rm -rf src-tauri/icons/android src-tauri/icons/ios src-tauri/icons/64x64.png
+   ```
+
+   The tray has its own flat icon (the shaded one's shadow looks like a dark halo at tray size). Regenerate it from the small logo:
+
+   ```bash
+   npm run tauri -- icon assets/icon-small.svg -p 64 -o tray-tmp
+   mv tray-tmp/64x64.png src-tauri/icons/tray.png && rm -rf tray-tmp
    ```
 
 4. The icon is embedded at compile time; `build.rs` watches `src-tauri/icons/`, so `npm run tauri dev` rebuilds on its own. If a Linux panel still shows the old tray icon, restart the app (some panels cache it).
