@@ -1,7 +1,7 @@
 <script lang="ts">
   // Chart 2: GitHub-style grid of tokens per day; a column per week (Monday
   // on top), the latest weeks that fit, shaded in four steps of the busiest
-  // day. Rows match the hour heatmap's.
+  // day. Rows match the hour heatmap's. Today (the last day) is outlined.
   import type { DayTokens } from "#lib/api.ts";
   import {
     CALENDAR_COLS,
@@ -55,7 +55,7 @@
   {#each days as d, i (d.day)}
     {const s = $derived(step(d.tokens, max))}
     <rect
-      class={["cell", { empty: s === 0 }]}
+      class={["cell", { empty: s === 0, now: i === days.length - 1 }]}
       x={x0 + Math.floor(i / 7) * ROW_H + 0.5}
       y={ROW_STRIP_H + (i % 7) * ROW_H + 0.5}
       width={ROW_H - 1}
@@ -78,6 +78,11 @@
   }
   .cell.empty {
     fill: var(--track);
+  }
+  .cell.now {
+    stroke: var(--text);
+    stroke-opacity: 0.6;
+    stroke-width: 1;
   }
   .cell:hover {
     stroke: var(--text);

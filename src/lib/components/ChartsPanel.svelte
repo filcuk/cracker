@@ -47,9 +47,12 @@
   let index = $state(Math.min(lastIndex, CHARTS.length - 1));
   let tabs: HTMLButtonElement[] = $state([]);
   let loadedAt = 0;
+  /** When the data was loaded (the heatmap's current-hour outline). */
+  let loadedNow = $state(new Date());
 
   function load() {
     loadedAt = Date.now();
+    loadedNow = new Date(loadedAt);
     getCharts()
       .then((c) => (charts = c))
       .catch((e) => console.warn("chart data failed:", e));
@@ -181,7 +184,7 @@
     {:else if chart.id === "calendar"}
       <CalendarGrid days={calendar} />
     {:else if chart.id === "heatmap"}
-      <HourHeatmap cells={charts.heatmap} />
+      <HourHeatmap cells={charts.heatmap} now={loadedNow} />
     {:else if chart.id === "peaks"}
       <PeakTrend peaks={charts.weekPeaks} {accounts} />
     {:else if chart.id === "activity"}
