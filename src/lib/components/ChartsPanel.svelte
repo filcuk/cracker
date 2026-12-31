@@ -11,7 +11,8 @@
   // after a poll at most once a minute.
   import { onMount, untrack } from "svelte";
   import { getCharts, setChartLock, type Charts } from "#lib/api.ts";
-  import { CALENDAR_COLS, CHART_H, formatDay, formatTokens } from "#lib/chart.ts";
+  import { CALENDAR_COLS, CHART_H, SERIES, formatDay, formatTokens, shortAccount, shortModel } from "#lib/chart.ts";
+  import type { PerPercentChange } from "#lib/api.ts";
   import TokenBars from "#lib/components/charts/TokenBars.svelte";
   import CalendarGrid from "#lib/components/charts/CalendarGrid.svelte";
   import HourHeatmap from "#lib/components/charts/HourHeatmap.svelte";
@@ -42,7 +43,8 @@
     { id: "activity", title: "Working and waiting", needs: "sessions" },
     { id: "projects", title: "Top projects", needs: "sessions" },
     { id: "models", title: "Tokens by model", needs: "sessions" },
-    { id: "perPercent", title: "Tokens per 1% of session", needs: "sessions" },
+    { id: "perPercent", title: "Tokens/1% by account", needs: "sessions" },
+    { id: "perPercentModels", title: "Tokens/1% by model", needs: "sessions" },
   ];
 
   let charts = $state<Charts | null>(null);
@@ -122,6 +124,24 @@
     return days.slice(Math.max(0, Math.ceil(days.length / 7) - CALENDAR_COLS) * 7);
   });
   const sum = (xs: { tokens: number }[]) => xs.reduce((n, d) => n + d.tokens, 0);
+  /** Lines of the per-1% charts: accounts in widget order, models biggest
+   *  first (then any only seen in the estimate). */
+  const accountLines = $derived(
+    accounts.map((a, i) => ({ key: a.id, name: shortAccount(a.label), full: a.label, color: SERIES[i % SERIES.length] })),
+  );
+  const modelLines = $derived.by(() => {
+    const ids = [...new Set([...(charts?.models ?? []).map((m) => m.model), ...(charts?.perPercentModels ?? []).map((p) => p.key)])];
+    return ids.map((m, i) => ({ key: m, name: shortModel(m), full: m, color: SERIES[i % SERIES.length] }));
+  });
+  /** Per-1% subtitle: an estimate, and the latest change on a shown line in
+   *  place of "30 days" (so the row still fits). Indexing, not `at(-1)`:
+   *  older WebKitGTK lacks it. */
+  function changeNote(changes: PerPercentChange[], lines: { key: string }[]): string {
+    const shown = changes.filter((c) => lines.some((l) => l.key === c.key));
+    const last = shown[shown.length - 1];
+    if (!last) return "estimate · 30 days";
+    return `estimate · ${last.factor >= 1 ? "▲" : "▼"}${last.factor.toFixed(1)}× ${formatDay(last.day)}`;
+  }
   /** Right side of the chart's title row. */
   const subtitle = $derived.by(() => {
     if (!charts) return "";
@@ -140,15 +160,10 @@
         return `30 days · ${formatTokens(sum(charts.projects))}`;
       case "models":
         return `30 days · ${formatTokens(sum(charts.models))}`;
-      case "perPercent": {
-        // The latest detected change on a shown account, if any.
-        // (Indexing, not `at(-1)`: older WebKitGTK lacks it.) Replaces "30
-        // days" so the row still fits.
-        const shown = charts.changes.filter((c) => accounts.some((a) => a.id === c.account));
-        const last = shown[shown.length - 1];
-        if (!last) return "estimate · 30 days";
-        return `estimate · ${last.factor >= 1 ? "▲" : "▼"}${last.factor.toFixed(1)}× ${formatDay(last.day)}`;
-      }
+      case "perPercent":
+        return changeNote(charts.changes, accountLines);
+      case "perPercentModels":
+        return changeNote(charts.modelChanges, modelLines);
       default:
         return "";
     }
@@ -172,7 +187,9 @@
       case "models":
         return charts.models.length > 0;
       case "perPercent":
-        return charts.perPercent.some((p) => accounts.some((a) => a.id === p.account));
+        return charts.perPercent.some((p) => accountLines.some((l) => l.key === p.key));
+      case "perPercentModels":
+        return charts.perPercentModels.length > 0;
       default:
         return false;
     }
@@ -184,7 +201,7 @@
     if (!charts.tracking[chart.needs])
       return `Turn on Track ${chart.needs} in Settings › History to collect this.`;
     // Needs both: tokens from transcripts and the session % from refreshes.
-    if (chart.id === "perPercent" && !charts.tracking.usage)
+    if (chart.id.startsWith("perPercent") && !charts.tracking.usage)
       return "Turn on Track usage in Settings › History to collect this.";
     if (chart.id === "peaks") return "Not enough history yet: shows once a weekly limit has reset.";
     return "No data yet.";
@@ -217,9 +234,17 @@
     {:else if chart.id === "projects"}
       <ProjectBars {onhover} projects={charts.projects} />
     {:else if chart.id === "models"}
-      <ModelBars {onhover} models={charts.models} />
+      <ModelBars {onhover} models={charts.models} {accounts} />
     {:else if chart.id === "perPercent"}
-      <PerPercentLine {onhover} points={charts.perPercent} changes={charts.changes} days={charts.daily.map((d) => d.day)} {accounts} />
+      <PerPercentLine {onhover} points={charts.perPercent} changes={charts.changes} days={charts.daily.map((d) => d.day)} lines={accountLines} />
+    {:else if chart.id === "perPercentModels"}
+      <PerPercentLine
+        {onhover}
+        points={charts.perPercentModels}
+        changes={charts.modelChanges}
+        days={charts.daily.map((d) => d.day)}
+        lines={modelLines}
+      />
     {/if}
   </div>
   <div

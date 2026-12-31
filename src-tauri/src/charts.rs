@@ -58,13 +58,19 @@ pub struct Charts {
     pub activity: Vec<DayActivity>,
     /// Top projects of the last `DAILY_DAYS` days, most tokens first.
     pub projects: Vec<ProjectTokens>,
+    /// Tokens per 1% per account (`key`: account id), all models together.
     pub per_percent: Vec<DayPerPercent>,
+    /// Tokens per 1% per model (`key`: model id), accounts summed.
+    pub per_percent_models: Vec<DayPerPercent>,
     /// Last `DAILY_DAYS` days, per account; days without tokens left out.
     pub daily_accounts: Vec<DayAccountTokens>,
-    /// Tokens per model over the last `DAILY_DAYS` days, most first.
+    /// Tokens per model and account over the last `DAILY_DAYS` days, the
+    /// biggest models first.
     pub models: Vec<ModelTokens>,
-    /// Steps in tokens per 1% per account and model, oldest first.
+    /// Steps in `per_percent`, oldest first.
     pub changes: Vec<PerPercentChange>,
+    /// Steps in `per_percent_models`, oldest first.
+    pub model_changes: Vec<PerPercentChange>,
 }
 
 /// Which history toggles are on (Settings: *Track usage*, *Track sessions*).
@@ -114,9 +120,8 @@ pub struct ProjectTokens {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct DayPerPercent {
     pub day: String,
-    pub account: String,
-    /// The model that used most of the tokens (see `DOMINANT_SHARE`).
-    pub model: String,
+    /// The series: an account id or a model id.
+    pub key: String,
     /// Estimated tokens per 1% of the session limit.
     pub tokens: f64,
 }
@@ -132,16 +137,16 @@ pub struct DayAccountTokens {
 pub struct ModelTokens {
     /// As in the transcripts, e.g. `claude-opus-5-6`.
     pub model: String,
+    pub account: String,
     pub tokens: i64,
 }
 
-/// From `day` on, an account's tokens per 1% for `model` moved by `factor`
+/// From `day` on, the series `key`'s tokens per 1% moved by `factor`
 /// (new ÷ old median) and stayed there for at least the next day.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PerPercentChange {
     pub day: String,
-    pub account: String,
-    pub model: String,
+    pub key: String,
     pub factor: f64,
 }
 
@@ -237,7 +242,7 @@ pub fn build<Tz: TimeZone>(
     let mut heatmap = vec![[0i64; 24]; 7];
     let mut projects: HashMap<&str, i64> = HashMap::new();
     let mut per_account: HashMap<(NaiveDate, &str), i64> = HashMap::new();
-    let mut models: HashMap<&str, i64> = HashMap::new();
+    let mut models: HashMap<(&str, &str), i64> = HashMap::new();
     for t in &tokens {
         let at = local(tz, t.at);
         let day = at.date_naive();
@@ -251,7 +256,7 @@ pub fn build<Tz: TimeZone>(
                 *projects.entry(p.as_str()).or_default() += t.tokens();
             }
             if let Some(m) = &t.model {
-                *models.entry(m.as_str()).or_default() += t.tokens();
+                *models.entry((m.as_str(), t.account.as_str())).or_default() += t.tokens();
             }
         }
     }
@@ -265,16 +270,28 @@ pub fn build<Tz: TimeZone>(
         })
         .collect();
     daily_accounts.sort_by(|a, b| (&a.day, &a.account).cmp(&(&b.day, &b.account)));
+    let mut model_totals: HashMap<&str, i64> = HashMap::new();
+    for ((m, _), n) in &models {
+        *model_totals.entry(m).or_default() += n;
+    }
     let mut models: Vec<ModelTokens> = models
         .into_iter()
         .filter(|(_, n)| *n > 0)
-        .map(|(model, tokens)| ModelTokens {
+        .map(|((model, account), tokens)| ModelTokens {
             model: model.to_owned(),
+            account: account.to_owned(),
             tokens,
         })
         .collect();
-    models.sort_by(|a, b| b.tokens.cmp(&a.tokens).then_with(|| a.model.cmp(&b.model)));
-    let per_percent = per_percent(&usage, &tokens, &day_of);
+    // Biggest model first, then its accounts by name.
+    models.sort_by(|a, b| {
+        model_totals[b.model.as_str()]
+            .cmp(&model_totals[a.model.as_str()])
+            .then_with(|| a.model.cmp(&b.model))
+            .then_with(|| a.account.cmp(&b.account))
+    });
+    let (per_percent, per_percent_models) = per_percent(&usage, &tokens, &day_of);
+    let model_changes = changes(&per_percent_models);
     let changes = changes(&per_percent);
     let day_tokens = |d: &NaiveDate| DayTokens {
         day: d.to_string(),
@@ -290,9 +307,11 @@ pub fn build<Tz: TimeZone>(
         activity: activity(&counts, &days(ACTIVITY_DAYS), now.timestamp_millis(), tz),
         projects: top_projects(projects),
         per_percent,
+        per_percent_models,
         daily_accounts,
         models,
         changes,
+        model_changes,
     }
 }
 
@@ -504,18 +523,19 @@ fn per_day<Tz: TimeZone>(spans: &[(i64, i64)], tz: &Tz) -> HashMap<NaiveDate, i6
     out
 }
 
-/// Tokens per 1% of the session limit per account, model and day: tokens
-/// used while the session % rose, over how far it rose. Within one 5-hour
-/// window, tokens since the last rise count towards the next one; a new
-/// window starts over. Each stretch counts for the model with at least
-/// `DOMINANT_SHARE` of its tokens; mixed stretches are skipped. Days with
-/// less than `MIN_DAY_PERCENT` of growth, or no tokens on this computer, are
-/// left out.
+/// Tokens per 1% of the session limit per day, by account and by model:
+/// tokens used while the session % rose, over how far it rose. Within one
+/// 5-hour window, tokens since the last rise count towards the next one; a
+/// new window starts over. By account, every stretch counts. By model, a
+/// stretch counts for the model with at least `DOMINANT_SHARE` of its tokens
+/// (mixed stretches are skipped), summed over the accounts. Days with less
+/// than `MIN_DAY_PERCENT` of growth, or no tokens on this computer, are left
+/// out.
 fn per_percent(
     usage: &HashMap<String, Vec<SessionPoint>>,
     tokens: &[Tok],
     day_of: &impl Fn(i64) -> NaiveDate,
-) -> Vec<DayPerPercent> {
+) -> (Vec<DayPerPercent>, Vec<DayPerPercent>) {
     // Running token totals per (account, model), and per account under the
     // model "", to sum any span quickly.
     /// Message times and the running sum up to each.
@@ -546,7 +566,9 @@ fn per_percent(
     };
     let used = |key: (&str, &str), from: i64, to: i64| upto(key, to) - upto(key, from);
 
-    let mut days: HashMap<(NaiveDate, &str, &str), (i64, f64)> = HashMap::new();
+    // (day, account or model) → (tokens, % rise).
+    let mut by_account: HashMap<(NaiveDate, &str), (i64, f64)> = HashMap::new();
+    let mut by_model: HashMap<(NaiveDate, &str), (i64, f64)> = HashMap::new();
     for (account, points) in usage {
         let account = account.as_str();
         let mut anchor: Option<SessionPoint> = None;
@@ -560,12 +582,16 @@ fn per_percent(
                                 used((account, m), a.at, p.at) as f64 >= DOMINANT_SHARE * all as f64
                             })
                         });
-                        if all > 0
-                            && let Some(model) = dominant
-                        {
-                            let e = days.entry((day_of(p.at), account, model)).or_default();
+                        if all > 0 {
+                            let (day, rise) = (day_of(p.at), p.percent - a.percent);
+                            let e = by_account.entry((day, account)).or_default();
                             e.0 += all;
-                            e.1 += p.percent - a.percent;
+                            e.1 += rise;
+                            if let Some(model) = dominant {
+                                let e = by_model.entry((day, model)).or_default();
+                                e.0 += all;
+                                e.1 += rise;
+                            }
                         }
                         anchor = Some(p);
                     } else if p.percent < a.percent {
@@ -576,33 +602,35 @@ fn per_percent(
             }
         }
     }
+    (per_day_values(by_account), per_day_values(by_model))
+}
+
+fn per_day_values(days: HashMap<(NaiveDate, &str), (i64, f64)>) -> Vec<DayPerPercent> {
     let mut out: Vec<DayPerPercent> = days
         .into_iter()
         // No tokens here while the % rose: used from elsewhere (another
         // computer, claude.ai), so there's nothing to estimate from.
         .filter(|(_, (used, percent))| *percent >= MIN_DAY_PERCENT && *used > 0)
-        .map(|((day, account, model), (used, percent))| DayPerPercent {
+        .map(|((day, key), (used, percent))| DayPerPercent {
             day: day.to_string(),
-            account: account.to_owned(),
-            model: model.to_owned(),
+            key: key.to_owned(),
             tokens: used as f64 / percent,
         })
         .collect();
-    out.sort_by(|a, b| (&a.day, &a.account, &a.model).cmp(&(&b.day, &b.account, &b.model)));
+    out.sort_by(|a, b| (&a.day, &a.key).cmp(&(&b.day, &b.key)));
     out
 }
 
-/// Steps in each (account, model) series of tokens per 1%: a day at least
+/// Steps in each series (`key`) of tokens per 1%: a day at least
 /// `CHANGE_FACTOR` times (or at most its inverse) the median of the last
 /// `CHANGE_BASELINE_DAYS` values, with the next value past it the same way,
 /// after at least `CHANGE_MIN_DAYS` values. The baseline then starts over,
 /// so a lasting step shows once and a one-day spike not at all.
 fn changes(points: &[DayPerPercent]) -> Vec<PerPercentChange> {
-    // (account, model) → its days, in first-seen order.
-    type Series<'a> = ((&'a str, &'a str), Vec<&'a DayPerPercent>);
-    let mut series: Vec<Series> = Vec::new();
+    // Key → its days, in first-seen order.
+    let mut series: Vec<(&str, Vec<&DayPerPercent>)> = Vec::new();
     for p in points {
-        let key = (p.account.as_str(), p.model.as_str());
+        let key = p.key.as_str();
         match series.iter_mut().find(|(k, _)| *k == key) {
             Some((_, s)) => s.push(p),
             None => series.push((key, vec![p])),
@@ -639,8 +667,7 @@ fn changes(points: &[DayPerPercent]) -> Vec<PerPercentChange> {
                 if side(f) != 0 && side(f) == side(g) {
                     out.push(PerPercentChange {
                         day: s[i].day.clone(),
-                        account: s[i].account.clone(),
-                        model: s[i].model.clone(),
+                        key: s[i].key.clone(),
                         factor: (f + g) / 2.0,
                     });
                     base = vec![s[i].tokens, s[i + 1].tokens];
@@ -836,20 +863,19 @@ mod tests {
             tok("2026-12-01T15:15:00Z", 2000),
         ];
         let day_of = |ms: i64| local(&tz, ms).date_naive();
-        let out = per_percent(&usage, &tokens, &day_of);
+        let (accounts, models) = per_percent(&usage, &tokens, &day_of);
         // (4000 + 2000) tokens over (2 + 2)%.
-        assert_eq!(
-            out,
-            [DayPerPercent {
-                day: "2026-12-01".into(),
-                account: "a".into(),
-                model: "m".into(),
-                tokens: 1500.0,
-            }]
-        );
+        let value = |key: &str| DayPerPercent {
+            day: "2026-12-01".into(),
+            key: key.into(),
+            tokens: 1500.0,
+        };
+        assert_eq!(accounts, [value("a")]);
+        assert_eq!(models, [value("m")]);
         // Under MIN_DAY_PERCENT of growth: left out.
         let usage = HashMap::from([("a".to_owned(), usage["a"][..3].to_vec())]);
-        assert!(per_percent(&usage, &tokens, &day_of).is_empty());
+        let (accounts, models) = per_percent(&usage, &tokens, &day_of);
+        assert!(accounts.is_empty() && models.is_empty());
     }
 
     #[test]
@@ -885,9 +911,16 @@ mod tests {
             tok("2026-12-01T10:16:00Z", Some("small"), 2000),
         ];
         let day_of = |ms: i64| local(&tz, ms).date_naive();
-        let out = per_percent(&usage, &tokens, &day_of);
-        assert_eq!(out.len(), 1);
-        assert_eq!((out[0].model.as_str(), out[0].tokens), ("big", 1000.0));
+        let (accounts, models) = per_percent(&usage, &tokens, &day_of);
+        // By account: both stretches, 8000 tokens over 8%.
+        assert_eq!(accounts.len(), 1);
+        assert_eq!(
+            (accounts[0].key.as_str(), accounts[0].tokens),
+            ("a", 1000.0)
+        );
+        // By model: only the first, 4000 tokens over 4%.
+        assert_eq!(models.len(), 1);
+        assert_eq!((models[0].key.as_str(), models[0].tokens), ("big", 1000.0));
     }
 
     fn day_values(values: &[f64]) -> Vec<DayPerPercent> {
@@ -896,8 +929,7 @@ mod tests {
             .enumerate()
             .map(|(i, &tokens)| DayPerPercent {
                 day: format!("2026-12-{:02}", i + 1),
-                account: "a".into(),
-                model: "m".into(),
+                key: "a".into(),
                 tokens,
             })
             .collect()
@@ -988,6 +1020,7 @@ mod tests {
             charts.models,
             [ModelTokens {
                 model: "claude-2".into(),
+                account: "a".into(),
                 tokens: 215,
             }]
         );
