@@ -16,10 +16,12 @@
     formatTokens,
     parseDay,
     step,
+    hoverOn,
+    type Hover,
   } from "#lib/chart.ts";
 
   /** Starts on a Monday; already cut to `CALENDAR_COLS` weeks. */
-  let { days }: { days: DayTokens[] } = $props();
+  let { days, onhover }: { days: DayTokens[]; onhover: Hover } = $props();
 
   const cols = $derived(Math.min(CALENDAR_COLS, Math.ceil(days.length / 7)));
   const max = $derived(Math.max(0, ...days.map((d) => d.tokens)));
@@ -45,7 +47,7 @@
   });
 </script>
 
-<svg width={CHART_W} height={CHART_H} viewBox="0 0 {CHART_W} {CHART_H}" role="img" aria-label="Tokens per day, by week">
+<svg onpointerover={hoverOn(onhover)} onpointerleave={() => onhover(null)} width={CHART_W} height={CHART_H} viewBox="0 0 {CHART_W} {CHART_H}" role="img" aria-label="Tokens per day, by week">
   {#each WEEKDAYS as name, row (name)}
     <text class="axis" x={ROW_LABEL_W - 4} y={ROW_STRIP_H + (row + 0.5) * ROW_H} text-anchor="end" dominant-baseline="middle">{name}</text>
   {/each}
@@ -54,7 +56,8 @@
   {/each}
   {#each days as d, i (d.day)}
     {const s = $derived(step(d.tokens, max))}
-    <rect
+    {const label = $derived(`${formatDay(d.day)}: ${formatTokens(d.tokens)} tokens`)}
+    <rect data-hover={label}
       class={["cell", { empty: s === 0, now: i === days.length - 1 }]}
       x={x0 + Math.floor(i / 7) * ROW_H + 0.5}
       y={ROW_STRIP_H + (i % 7) * ROW_H + 0.5}
@@ -63,7 +66,7 @@
       rx="2"
       fill-opacity={s === 0 ? 1 : STEP_OPACITY[s]}
     >
-      <title>{formatDay(d.day)}: {formatTokens(d.tokens)} tokens</title>
+      <title>{label}</title>
     </rect>
   {/each}
 </svg>

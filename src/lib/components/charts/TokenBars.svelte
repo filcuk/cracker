@@ -1,9 +1,9 @@
 <script lang="ts">
   // Chart 1: tokens per day as bars, oldest left, with a 0 / half / max axis.
   import type { DayTokens } from "#lib/api.ts";
-  import { CHART_H, CHART_W, axisWidth, fitLabel, formatDay, formatTokens, niceMax } from "#lib/chart.ts";
+  import { CHART_H, CHART_W, axisWidth, fitLabel, formatDay, formatTokens, niceMax, hoverOn, type Hover } from "#lib/chart.ts";
 
-  let { days }: { days: DayTokens[] } = $props();
+  let { days, onhover }: { days: DayTokens[]; onhover: Hover } = $props();
 
   const TOP = 4;
   const BOTTOM = 14;
@@ -17,14 +17,15 @@
   const y = (v: number) => TOP + plotH * (1 - v / max);
 </script>
 
-<svg width={CHART_W} height={CHART_H} viewBox="0 0 {CHART_W} {CHART_H}" role="img" aria-label="Tokens per day">
+<svg onpointerover={hoverOn(onhover)} onpointerleave={() => onhover(null)} width={CHART_W} height={CHART_H} viewBox="0 0 {CHART_W} {CHART_H}" role="img" aria-label="Tokens per day">
   {#each ticks as tick (tick)}
     <line class="grid" x1={LEFT} x2={CHART_W} y1={y(tick)} y2={y(tick)} />
     <text class="axis" x={LEFT - 4} y={y(tick)} text-anchor="end" dominant-baseline="middle">{formatTokens(tick)}</text>
   {/each}
   {#each days as d, i (d.day)}
-    <g>
-      <title>{formatDay(d.day)}: {formatTokens(d.tokens)} tokens</title>
+    {const label = $derived(`${formatDay(d.day)}: ${formatTokens(d.tokens)} tokens`)}
+    <g data-hover={label}>
+      <title>{label}</title>
       <rect class="hit" x={LEFT + i * barW} y={TOP} width={barW} height={plotH} />
       {#if d.tokens > 0}
         {const top = $derived(Math.min(y(d.tokens), TOP + plotH - 1))}

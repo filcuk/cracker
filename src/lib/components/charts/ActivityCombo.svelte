@@ -2,9 +2,9 @@
   // Chart 5: hours a session was working per day (bars, left axis) and
   // minutes one was waiting for the user (line, right axis).
   import type { Charts } from "#lib/api.ts";
-  import { CHART_H, CHART_W, axisWidth, fitLabel, formatDay, niceMax } from "#lib/chart.ts";
+  import { CHART_H, CHART_W, axisWidth, fitLabel, formatDay, niceMax, hoverOn, type Hover } from "#lib/chart.ts";
 
-  let { days }: { days: Charts["activity"] } = $props();
+  let { days, onhover }: { days: Charts["activity"]; onhover: Hover } = $props();
 
   const TOP = 16;
   const BOTTOM = 14;
@@ -42,7 +42,7 @@
     secs >= 3600 ? `${Math.floor(secs / 3600)}h ${Math.round((secs % 3600) / 60)}m` : `${Math.round(secs / 60)}m`;
 </script>
 
-<svg width={CHART_W} height={CHART_H} viewBox="0 0 {CHART_W} {CHART_H}" role="img" aria-label="Time working and waiting per day">
+<svg onpointerover={hoverOn(onhover)} onpointerleave={() => onhover(null)} width={CHART_W} height={CHART_H} viewBox="0 0 {CHART_W} {CHART_H}" role="img" aria-label="Time working and waiting per day">
   <g transform="translate({LEFT} 6)">
     <rect x="0" y="-3" width="7" height="7" rx="1.5" class="bar" />
     <text class="legend" x="10" y="0" dominant-baseline="middle">working (h)</text>
@@ -55,8 +55,9 @@
     <text class="axis waiting" x={CHART_W - RIGHT + 4} y={TOP + plotH * (1 - f)} dominant-baseline="middle">{round(maxM * f)}</text>
   {/each}
   {#each days as d, i (d.day)}
-    <g>
-      <title>{formatDay(d.day)}: working {span(d.activeSecs)}, waiting {span(d.waitingSecs)}</title>
+    {const label = $derived(`${formatDay(d.day)}: working ${span(d.activeSecs)}, waiting ${span(d.waitingSecs)}`)}
+    <g data-hover={label}>
+      <title>{label}</title>
       <rect class="hit" x={LEFT + i * step} y={TOP} width={step} height={plotH} />
       {#if d.activeSecs > 0}
         {const top = $derived(Math.min(yH(hours[i]), TOP + plotH - 1))}

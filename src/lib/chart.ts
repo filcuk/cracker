@@ -101,3 +101,11 @@ export function step(value: number, max: number): number {
 
 /** Fill opacity per `step`. */
 export const STEP_OPACITY = [0, 0.3, 0.5, 0.75, 1];
+
+/** Hover readout from a chart to the panel's title row (null: none). */
+export type Hover = (text: string | null) => void;
+
+/** Pointer handler for a chart's `<svg>`: reports the `data-hover` text of
+ *  the mark under the pointer (one handler, so marks need no ARIA role). */
+export const hoverOn = (onhover: Hover) => (e: PointerEvent) =>
+  onhover((e.target as Element).closest("[data-hover]")?.getAttribute("data-hover") ?? null);

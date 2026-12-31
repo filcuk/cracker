@@ -107,6 +107,13 @@
   }
 
   const chart = $derived(CHARTS[index]);
+  /** Text of the mark under the pointer, shown instead of the subtitle. */
+  let hovered = $state<string | null>(null);
+  const onhover = (text: string | null) => (hovered = text);
+  $effect(() => {
+    void index;
+    hovered = null;
+  });
   /** The calendar's latest weeks that fit the width (it starts on a Monday). */
   const calendar = $derived.by(() => {
     const days = charts?.calendar ?? [];
@@ -174,25 +181,25 @@
 <section class="charts" aria-label="Charts">
   <header>
     <span class="title">{chart.title}</span>
-    <span class="sub">{subtitle}</span>
+    <span class={["sub", { hovered }]}>{hovered ?? subtitle}</span>
   </header>
   <div class="plot" id="chart-plot" role="tabpanel" aria-labelledby="chart-tab-{chart.id}" style:height="{CHART_H}px">
     {#if empty || !charts}
       <p class="empty">{empty}</p>
     {:else if chart.id === "daily"}
-      <TokenBars days={charts.daily} />
+      <TokenBars {onhover} days={charts.daily} />
     {:else if chart.id === "calendar"}
-      <CalendarGrid days={calendar} />
+      <CalendarGrid {onhover} days={calendar} />
     {:else if chart.id === "heatmap"}
-      <HourHeatmap cells={charts.heatmap} now={loadedNow} />
+      <HourHeatmap {onhover} cells={charts.heatmap} now={loadedNow} />
     {:else if chart.id === "peaks"}
-      <PeakTrend peaks={charts.weekPeaks} {accounts} />
+      <PeakTrend {onhover} peaks={charts.weekPeaks} {accounts} />
     {:else if chart.id === "activity"}
-      <ActivityCombo days={charts.activity} />
+      <ActivityCombo {onhover} days={charts.activity} />
     {:else if chart.id === "projects"}
-      <ProjectBars projects={charts.projects} />
+      <ProjectBars {onhover} projects={charts.projects} />
     {:else if chart.id === "perPercent"}
-      <PerPercentLine points={charts.perPercent} days={charts.daily.map((d) => d.day)} {accounts} />
+      <PerPercentLine {onhover} points={charts.perPercent} days={charts.daily.map((d) => d.day)} {accounts} />
     {/if}
   </div>
   <div
@@ -246,11 +253,18 @@
   }
   .title {
     flex: 1;
+    flex-shrink: 0;
     color: var(--text);
     font-weight: 600;
   }
   .sub {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     font-variant-numeric: tabular-nums;
+  }
+  .sub.hovered {
+    color: var(--text);
   }
   .plot {
     display: flex;

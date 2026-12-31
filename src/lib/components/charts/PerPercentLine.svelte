@@ -2,15 +2,16 @@
   // Chart 7: estimated tokens per 1% of the session limit, a line per
   // account over the last 30 days; gaps where a day had no estimate.
   import type { Charts } from "#lib/api.ts";
-  import { CHART_H, CHART_W, SERIES, axisWidth, fitLabel, formatDay, formatTokens, niceMax } from "#lib/chart.ts";
+  import { CHART_H, CHART_W, SERIES, axisWidth, fitLabel, formatDay, formatTokens, niceMax, hoverOn, type Hover } from "#lib/chart.ts";
 
   interface Props {
     points: Charts["perPercent"];
     /** The 30 days on the x axis, oldest first. */
     days: string[];
     accounts: { id: string; label: string }[];
+    onhover: Hover;
   }
-  let { points, days, accounts }: Props = $props();
+  let { points, days, accounts, onhover }: Props = $props();
 
   const RIGHT = 4;
   const BOTTOM = 14;
@@ -48,7 +49,7 @@
   const y = (v: number) => top + (1 - v / max) * (CHART_H - top - BOTTOM);
 </script>
 
-<svg width={CHART_W} height={CHART_H} viewBox="0 0 {CHART_W} {CHART_H}" role="img" aria-label="Estimated tokens per 1% of the session limit">
+<svg onpointerover={hoverOn(onhover)} onpointerleave={() => onhover(null)} width={CHART_W} height={CHART_H} viewBox="0 0 {CHART_W} {CHART_H}" role="img" aria-label="Estimated tokens per 1% of the session limit">
   {#if series.length > 1}
     {#each series as s, i (s.id)}
       <g transform="translate({LEFT + i * ((CHART_W - LEFT) / series.length)} 6)">
@@ -70,8 +71,9 @@
     {#each s.runs as run, r (r)}
       <polyline points={run.map((p) => `${x(p.i)},${y(p.v)}`).join(" ")} fill="none" stroke={s.color} stroke-width="1.5" />
       {#each run as p (p.i)}
-        <circle class="dot" cx={x(p.i)} cy={y(p.v)} r="2.5" fill={s.color}>
-          <title>{s.label} · {formatDay(days[p.i])}: ~{formatTokens(p.v)} tokens per 1%</title>
+        {const label = $derived(`${s.label} · ${formatDay(days[p.i])}: ~${formatTokens(p.v)} tokens per 1%`)}
+        <circle data-hover={label} class="dot" cx={x(p.i)} cy={y(p.v)} r="2.5" fill={s.color}>
+          <title>{label}</title>
         </circle>
       {/each}
     {/each}

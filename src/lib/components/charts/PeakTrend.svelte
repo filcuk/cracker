@@ -2,14 +2,15 @@
   // Chart 4: highest weekly-limit % each week reached, a line per account;
   // the current week (peak so far) is a hollow dot.
   import type { Charts } from "#lib/api.ts";
-  import { CHART_H, CHART_W, SERIES, axisWidth, formatDay } from "#lib/chart.ts";
+  import { CHART_H, CHART_W, SERIES, axisWidth, formatDay, hoverOn, type Hover } from "#lib/chart.ts";
 
   interface Props {
     peaks: Charts["weekPeaks"];
     /** Shown accounts, in widget order (sets each line's colour). */
     accounts: { id: string; label: string }[];
+    onhover: Hover;
   }
-  let { peaks, accounts }: Props = $props();
+  let { peaks, accounts, onhover }: Props = $props();
 
   const LEFT = axisWidth(["100%"]);
   const RIGHT = 6;
@@ -42,7 +43,7 @@
   const ends = $derived([span.lo, span.hi]);
 </script>
 
-<svg width={CHART_W} height={CHART_H} viewBox="0 0 {CHART_W} {CHART_H}" role="img" aria-label="Weekly limit peaks">
+<svg onpointerover={hoverOn(onhover)} onpointerleave={() => onhover(null)} width={CHART_W} height={CHART_H} viewBox="0 0 {CHART_W} {CHART_H}" role="img" aria-label="Weekly limit peaks">
   {#if series.length > 1}
     {#each series as s, i (s.id)}
       <g transform="translate({LEFT + i * ((CHART_W - LEFT) / series.length)} 6)">
@@ -61,8 +62,9 @@
   {#each series as s (s.id)}
     <polyline points={s.points.map((p) => `${x(p.t)},${y(p.peak)}`).join(" ")} fill="none" stroke={s.color} stroke-width="1.5" />
     {#each s.points as p (p.t)}
-      <circle class={["dot", { open: p.open }]} cx={x(p.t)} cy={y(p.peak)} r="3" stroke={s.color} fill={p.open ? "var(--bg-opaque)" : s.color}>
-        <title>{s.label} · week resetting {formatDay(new Date(p.t))}: {Math.round(p.peak)}%{p.open ? " so far" : ""}</title>
+      {const label = $derived(`${s.label} · week resetting ${formatDay(new Date(p.t))}: ${Math.round(p.peak)}%${p.open ? " so far" : ""}`)}
+      <circle data-hover={label} class={["dot", { open: p.open }]} cx={x(p.t)} cy={y(p.peak)} r="3" stroke={s.color} fill={p.open ? "var(--bg-opaque)" : s.color}>
+        <title>{label}</title>
       </circle>
     {/each}
   {/each}
