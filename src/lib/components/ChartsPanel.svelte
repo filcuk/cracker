@@ -11,7 +11,7 @@
   // after a poll at most once a minute.
   import { onMount, untrack } from "svelte";
   import { getCharts, setChartLock, type Charts } from "#lib/api.ts";
-  import { CALENDAR_COLS, CHART_H, formatTokens } from "#lib/chart.ts";
+  import { CALENDAR_COLS, CHART_H, formatDay, formatTokens } from "#lib/chart.ts";
   import TokenBars from "#lib/components/charts/TokenBars.svelte";
   import CalendarGrid from "#lib/components/charts/CalendarGrid.svelte";
   import HourHeatmap from "#lib/components/charts/HourHeatmap.svelte";
@@ -136,8 +136,15 @@
         return "14 days";
       case "projects":
         return `30 days · ${formatTokens(sum(charts.projects))}`;
-      case "perPercent":
-        return "estimate · 30 days";
+      case "perPercent": {
+        // The latest detected change on a shown account, if any.
+        // (Indexing, not `at(-1)`: older WebKitGTK lacks it.) Replaces "30
+        // days" so the row still fits.
+        const shown = charts.changes.filter((c) => accounts.some((a) => a.id === c.account));
+        const last = shown[shown.length - 1];
+        if (!last) return "estimate · 30 days";
+        return `estimate · ${last.factor >= 1 ? "▲" : "▼"}${last.factor.toFixed(1)}× ${formatDay(last.day)}`;
+      }
       default:
         return "";
     }
@@ -204,7 +211,7 @@
     {:else if chart.id === "projects"}
       <ProjectBars {onhover} projects={charts.projects} />
     {:else if chart.id === "perPercent"}
-      <PerPercentLine {onhover} points={charts.perPercent} days={charts.daily.map((d) => d.day)} {accounts} />
+      <PerPercentLine {onhover} points={charts.perPercent} changes={charts.changes} days={charts.daily.map((d) => d.day)} {accounts} />
     {/if}
   </div>
   <div

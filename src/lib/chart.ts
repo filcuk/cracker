@@ -117,3 +117,6 @@ export const hoverOn = (onhover: Hover, onseries?: (id: string | null) => void) 
 
 /** Short account name for legends: the label before any `@`. */
 export const shortAccount = (label: string) => label.split("@")[0] || label;
+
+/** Short model name: `claude-opus-5-6` → `opus-5-6`. */
+export const shortModel = (model: string) => model.replace(/^claude-/, "");
