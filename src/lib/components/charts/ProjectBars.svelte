@@ -24,7 +24,8 @@
   {#each projects as p, i (p.folder)}
     {const y = $derived(i * rowH)}
     {const label = $derived(`${p.folder}: ${formatTokens(p.tokens)} tokens`)}
-    <g data-hover={label}>
+    {const short = $derived(`${p.name}: ${formatTokens(p.tokens)} tokens`)}
+    <g data-hover={short}>
       <title>{label}</title>
       <rect class="hit" x="0" {y} width={CHART_W} height={rowH} />
       <text class="name" x={nameW} y={y + rowH / 2} text-anchor="end" dominant-baseline="middle">{ellipsize(p.name, nameW, FONT_PX)}</text>

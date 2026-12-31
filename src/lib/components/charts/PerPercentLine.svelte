@@ -47,12 +47,24 @@
   const step = $derived((CHART_W - LEFT - RIGHT) / Math.max(1, days.length));
   const x = (i: number) => LEFT + (i + 0.5) * step;
   const y = (v: number) => top + (1 - v / max) * (CHART_H - top - BOTTOM);
+  /** Account of the hovered dot: its legend and line stay, the others dim. */
+  let hot = $state<string | null>(null);
 </script>
 
-<svg onpointerover={hoverOn(onhover)} onpointerleave={() => onhover(null)} width={CHART_W} height={CHART_H} viewBox="0 0 {CHART_W} {CHART_H}" role="img" aria-label="Estimated tokens per 1% of the session limit">
+<svg
+  onpointerover={hoverOn(onhover, (id) => (hot = id))}
+  onpointerleave={() => {
+    onhover(null);
+    hot = null;
+  }}
+  width={CHART_W}
+  height={CHART_H}
+  viewBox="0 0 {CHART_W} {CHART_H}"
+  role="img"
+  aria-label="Estimated tokens per 1% of the session limit">
   {#if series.length > 1}
     {#each series as s, i (s.id)}
-      <g transform="translate({LEFT + i * ((CHART_W - LEFT) / series.length)} 6)">
+      <g class={{ dim: hot && hot !== s.id }} transform="translate({LEFT + i * ((CHART_W - LEFT) / series.length)} 6)">
         <circle cx="3" cy="0" r="3" fill={s.color} />
         <text class="legend" x="9" y="0" dominant-baseline="middle">{s.short}</text>
       </g>
@@ -68,19 +80,26 @@
     {/if}
   {/each}
   {#each series as s (s.id)}
-    {#each s.runs as run, r (r)}
-      <polyline points={run.map((p) => `${x(p.i)},${y(p.v)}`).join(" ")} fill="none" stroke={s.color} stroke-width="1.5" />
-      {#each run as p (p.i)}
-        {const label = $derived(`${s.label} · ${formatDay(days[p.i])}: ~${formatTokens(p.v)} tokens per 1%`)}
-        <circle data-hover={label} class="dot" cx={x(p.i)} cy={y(p.v)} r="2.5" fill={s.color}>
-          <title>{label}</title>
-        </circle>
+    <g class={{ dim: hot && hot !== s.id }}>
+      {#each s.runs as run, r (r)}
+        <polyline points={run.map((p) => `${x(p.i)},${y(p.v)}`).join(" ")} fill="none" stroke={s.color} stroke-width="1.5" />
+        {#each run as p (p.i)}
+          {const label = $derived(`${s.label} · ${formatDay(days[p.i])}: ~${formatTokens(p.v)} tokens per 1%`)}
+          {const short = $derived(`${formatDay(days[p.i])}: ~${formatTokens(p.v)} tokens per 1%`)}
+          <circle data-hover={short} data-series={s.id} class="dot" cx={x(p.i)} cy={y(p.v)} r="2.5" fill={s.color}>
+            <title>{label}</title>
+          </circle>
+        {/each}
       {/each}
-    {/each}
+    </g>
   {/each}
 </svg>
 
 <style>
+  .dim {
+    opacity: 0.3;
+    transition: opacity 0.12s linear;
+  }
   .grid {
     stroke: var(--track);
   }

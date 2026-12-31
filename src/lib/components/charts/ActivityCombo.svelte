@@ -55,7 +55,7 @@
     <text class="axis waiting" x={CHART_W - RIGHT + 4} y={TOP + plotH * (1 - f)} dominant-baseline="middle">{round(maxM * f)}</text>
   {/each}
   {#each days as d, i (d.day)}
-    {const label = $derived(`${formatDay(d.day)}: working ${span(d.activeSecs)}, waiting ${span(d.waitingSecs)}`)}
+    {const label = $derived(`${formatDay(d.day)}: ${span(d.activeSecs)} working · ${span(d.waitingSecs)} waiting`)}
     <g data-hover={label}>
       <title>{label}</title>
       <rect class="hit" x={LEFT + i * step} y={TOP} width={step} height={plotH} />

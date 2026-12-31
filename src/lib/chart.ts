@@ -106,6 +106,10 @@ export const STEP_OPACITY = [0, 0.3, 0.5, 0.75, 1];
 export type Hover = (text: string | null) => void;
 
 /** Pointer handler for a chart's `<svg>`: reports the `data-hover` text of
- *  the mark under the pointer (one handler, so marks need no ARIA role). */
-export const hoverOn = (onhover: Hover) => (e: PointerEvent) =>
-  onhover((e.target as Element).closest("[data-hover]")?.getAttribute("data-hover") ?? null);
+ *  the mark under the pointer (one handler, so marks need no ARIA role) and,
+ *  for per-account charts, its `data-series` id. */
+export const hoverOn = (onhover: Hover, onseries?: (id: string | null) => void) => (e: PointerEvent) => {
+  const mark = (e.target as Element).closest("[data-hover]");
+  onhover(mark?.getAttribute("data-hover") ?? null);
+  onseries?.(mark?.getAttribute("data-series") ?? null);
+};

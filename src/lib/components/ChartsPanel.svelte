@@ -180,8 +180,13 @@
 
 <section class="charts" aria-label="Charts">
   <header>
-    <span class="title">{chart.title}</span>
-    <span class={["sub", { hovered }]}>{hovered ?? subtitle}</span>
+    {#if hovered}
+      <!-- The hovered mark's text takes the whole row. -->
+      <span class="readout">{hovered}</span>
+    {:else}
+      <span class="title">{chart.title}</span>
+      <span class="sub">{subtitle}</span>
+    {/if}
   </header>
   <div class="plot" id="chart-plot" role="tabpanel" aria-labelledby="chart-tab-{chart.id}" style:height="{CHART_H}px">
     {#if empty || !charts}
@@ -253,18 +258,19 @@
   }
   .title {
     flex: 1;
-    flex-shrink: 0;
     color: var(--text);
     font-weight: 600;
   }
   .sub {
+    font-variant-numeric: tabular-nums;
+  }
+  .readout {
+    flex: 1;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-    font-variant-numeric: tabular-nums;
-  }
-  .sub.hovered {
     color: var(--text);
+    font-variant-numeric: tabular-nums;
   }
   .plot {
     display: flex;
