@@ -81,6 +81,7 @@
   let switchTimer: ReturnType<typeof setTimeout> | undefined;
   let transparent = $state(false);
   let showCharts = $state(false);
+  let chartLock = $state<string | null>(null);
   let autoMode = $state<AutoMode>("off");
   let autoRefresh = $state(true);
   let pollIntervalSecs = $state(0);
@@ -267,6 +268,7 @@
   function applySettings(s: Settings) {
     transparent = s.transparent;
     showCharts = s.showCharts;
+    chartLock = s.chartLock;
     keepOnTop = s.keepOnTop;
     if (s.keepOnTop !== "off") lastOnTop = s.keepOnTop;
     autoRefresh = s.autoRefresh;
@@ -620,7 +622,7 @@
         {/each}
         <!-- Hidden along with the accounts when auto-minimise has collapsed them all. -->
         {#if showCharts && snapshot.accounts.some((a) => !isCompact(a))}
-          <ChartsPanel accounts={snapshot.accounts} polledAt={snapshot.polledAt} />
+          <ChartsPanel accounts={snapshot.accounts} polledAt={snapshot.polledAt} locked={chartLock} />
         {/if}
       {/if}
     {/if}

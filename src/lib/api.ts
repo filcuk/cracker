@@ -85,6 +85,7 @@ export interface Charts {
 
 export const getCharts = () => invoke<Charts>("get_charts");
 export const setShowCharts = (on: boolean) => invoke<void>("set_show_charts", { on });
+export const setChartLock = (id: string | null) => invoke<void>("set_chart_lock", { id });
 export const refreshNow = () => invoke<void>("refresh_now");
 
 export const onUsageUpdated = (cb: (s: Snapshot) => void): Promise<UnlistenFn> =>
@@ -182,6 +183,8 @@ export interface Settings {
   transparent: boolean;
   /** Charts panel below the accounts (default off). */
   showCharts: boolean;
+  /** Chart locked by clicking its pill; null: the panel follows hover. */
+  chartLock: string | null;
   /** Look for a newer release on GitHub daily (default on). */
   checkForUpdates: boolean;
   /** The point of the widget that stays put when it resizes (default top-left). */

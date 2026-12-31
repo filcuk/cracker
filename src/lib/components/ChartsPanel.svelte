@@ -5,10 +5,12 @@
 
 <script lang="ts">
   // Charts panel under the accounts: one chart at a time, picked from a row
-  // of pills (hover, focus, click or arrow keys). Data comes from the usage
-  // history (`get_charts`), reloaded after a poll at most once a minute.
+  // of pills (hover, focus or arrow keys). Clicking a pill locks its chart
+  // (saved): hovering others still previews them, and leaving the pills goes
+  // back to it. Data comes from the usage history (`get_charts`), reloaded
+  // after a poll at most once a minute.
   import { onMount, untrack } from "svelte";
-  import { getCharts, type Charts } from "#lib/api.ts";
+  import { getCharts, setChartLock, type Charts } from "#lib/api.ts";
   import { CALENDAR_COLS, CHART_H, formatTokens } from "#lib/chart.ts";
   import TokenBars from "#lib/components/charts/TokenBars.svelte";
   import CalendarGrid from "#lib/components/charts/CalendarGrid.svelte";
@@ -23,8 +25,10 @@
     accounts: { id: string; label: string }[];
     /** Changes after each poll pass; triggers a reload. */
     polledAt: string | null;
+    /** Locked chart id from the settings (null: follows hover). */
+    locked: string | null;
   }
-  let { accounts, polledAt }: Props = $props();
+  let { accounts, polledAt, locked }: Props = $props();
 
   const RELOAD_MS = 60_000;
 
@@ -59,9 +63,34 @@
     });
   });
 
+  /** Set at once on click (the saved setting follows); an unknown id (e.g.
+   *  a removed chart) counts as unlocked. */
+  let lockId = $state<string | null>(untrack(() => locked));
+  $effect(() => {
+    lockId = locked;
+  });
+  const lockIndex = $derived(CHARTS.findIndex((c) => c.id === lockId));
+  // Show the locked chart whenever the lock is set or moves.
+  $effect(() => {
+    if (lockIndex >= 0) untrack(() => (index = lockIndex));
+  });
+
+  /** Show a chart (hover, focus, keys); remembered only while unlocked. */
   function pick(i: number) {
     index = i;
-    lastIndex = i;
+    if (lockIndex < 0) lastIndex = i;
+  }
+
+  /** Lock `i`, or unlock it if it's the locked one. */
+  function lock(i: number | null) {
+    lockId = i === null ? null : CHARTS[i].id;
+    if (i !== null) pick(i);
+    setChartLock(lockId).catch((e) => console.warn("saving the chart lock failed:", e));
+  }
+
+  /** Back to the locked chart after a preview. */
+  function release() {
+    if (lockIndex >= 0) index = lockIndex;
   }
 
   function key(e: KeyboardEvent) {
@@ -69,7 +98,8 @@
     if (move === undefined) return;
     e.preventDefault();
     const next = (index + move + CHARTS.length) % CHARTS.length;
-    pick(next);
+    if (lockIndex >= 0) lock(next);
+    else pick(next);
     tabs[next]?.focus();
   }
 
@@ -162,20 +192,30 @@
       <PerPercentLine points={charts.perPercent} days={charts.daily.map((d) => d.day)} {accounts} />
     {/if}
   </div>
-  <div class="pills" role="tablist" aria-label="Charts">
+  <div
+    class="pills"
+    role="tablist"
+    aria-label="Charts"
+    tabindex="-1"
+    onpointerleave={release}
+    onfocusout={(e) => {
+      if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null)) release();
+    }}
+  >
     {#each CHARTS as c, i (c.id)}
       <button
         bind:this={tabs[i]}
         role="tab"
         id="chart-tab-{c.id}"
-        aria-label={c.title}
+        aria-label={i === lockIndex ? `${c.title} (locked)` : c.title}
+        title={i === lockIndex ? "Locked: click to unlock" : "Click to keep this chart"}
         aria-selected={i === index}
         aria-controls="chart-plot"
         tabindex={i === index ? 0 : -1}
-        class={{ selected: i === index }}
+        class={{ selected: i === index, locked: i === lockIndex }}
         onpointerenter={() => pick(i)}
         onfocus={() => pick(i)}
-        onclick={() => pick(i)}
+        onclick={() => lock(i === lockIndex ? null : i)}
         onkeydown={key}
       >
         <span></span>
@@ -252,6 +292,12 @@
   }
   .pills button.selected span {
     background: var(--ok);
+  }
+  /* Locked: a ring around the pill, with a gap in the card colour. */
+  .pills button.locked span {
+    box-shadow:
+      0 0 0 1px var(--card),
+      0 0 0 2px var(--ok);
   }
   .pills button:focus-visible {
     outline: 1px solid var(--ok);

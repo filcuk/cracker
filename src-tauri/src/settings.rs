@@ -65,6 +65,9 @@ pub struct Settings {
     pub transparent: bool,
     /// Charts panel below the accounts in the full view.
     pub show_charts: bool,
+    /// Chart locked by clicking its pill (`ChartsPanel` id); `None`: the
+    /// panel follows hover.
+    pub chart_lock: Option<String>,
     /// Look for a newer release on GitHub daily (`updates.rs`).
     pub check_for_updates: bool,
     /// The point of the widget that stays put when its size changes.
@@ -93,6 +96,7 @@ impl Default for Settings {
             track_sessions: false,
             transparent: false,
             show_charts: false,
+            chart_lock: None,
             check_for_updates: true,
             widget_anchor: Anchor::TopLeft,
             notifications: NotifySettings::default(),
@@ -478,6 +482,7 @@ mod tests {
             track_sessions: false,
             transparent: false,
             show_charts: true,
+            chart_lock: Some("projects".into()),
             check_for_updates: false,
             widget_anchor: Anchor::BottomRight,
             notifications: NotifySettings {
@@ -507,6 +512,7 @@ mod tests {
             track_sessions: true,
             transparent: true,
             show_charts: false,
+            chart_lock: None,
             check_for_updates: true,
             widget_anchor: Anchor::TopLeft,
             notifications: NotifySettings::default(),
