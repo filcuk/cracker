@@ -107,9 +107,10 @@ export type Hover = (text: string | null) => void;
 
 /** Pointer handler for a chart's `<svg>`: reports the `data-hover` text of
  *  the mark under the pointer (one handler, so marks need no ARIA role) and,
- *  for per-account charts, its `data-series` id. */
+ *  for per-account charts, the `data-series` id of the dot or legend entry
+ *  under it. */
 export const hoverOn = (onhover: Hover, onseries?: (id: string | null) => void) => (e: PointerEvent) => {
   const mark = (e.target as Element).closest("[data-hover]");
   onhover(mark?.getAttribute("data-hover") ?? null);
-  onseries?.(mark?.getAttribute("data-series") ?? null);
+  onseries?.((e.target as Element).closest("[data-series]")?.getAttribute("data-series") ?? null);
 };

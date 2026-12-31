@@ -41,7 +41,8 @@
   const x = (t: number) => LEFT + ((t - span.lo) / (span.hi - span.lo)) * (CHART_W - LEFT - RIGHT);
   const y = (p: number) => top + (1 - Math.min(100, p) / 100) * (CHART_H - top - BOTTOM);
   const ends = $derived([span.lo, span.hi]);
-  /** Account of the hovered dot: its legend and line stay, the others dim. */
+  /** Account of the hovered dot or legend entry: its legend and line stay,
+   *  the others dim. */
   let hot = $state<string | null>(null);
 </script>
 
@@ -58,7 +59,7 @@
   aria-label="Weekly limit peaks">
   {#if series.length > 1}
     {#each series as s, i (s.id)}
-      <g class={{ dim: hot && hot !== s.id }} transform="translate({LEFT + i * ((CHART_W - LEFT) / series.length)} 6)">
+      <g class={["legend-item", { dim: hot && hot !== s.id }]} data-series={s.id} data-hover={s.label} transform="translate({LEFT + i * ((CHART_W - LEFT) / series.length)} 6)">
         <circle cx="3" cy="0" r="3" fill={s.color} />
         <text class="legend" x="9" y="0" dominant-baseline="middle">{s.short}</text>
       </g>
@@ -86,6 +87,9 @@
 </svg>
 
 <style>
+  .legend-item {
+    cursor: default;
+  }
   .dim {
     opacity: 0.3;
     transition: opacity 0.12s linear;
