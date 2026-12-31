@@ -114,3 +114,6 @@ export const hoverOn = (onhover: Hover, onseries?: (id: string | null) => void) 
   onhover(mark?.getAttribute("data-hover") ?? null);
   onseries?.((e.target as Element).closest("[data-series]")?.getAttribute("data-series") ?? null);
 };
+
+/** Short account name for legends: the label before any `@`. */
+export const shortAccount = (label: string) => label.split("@")[0] || label;

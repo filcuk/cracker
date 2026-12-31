@@ -192,7 +192,7 @@
     {#if empty || !charts}
       <p class="empty">{empty}</p>
     {:else if chart.id === "daily"}
-      <TokenBars {onhover} days={charts.daily} />
+      <TokenBars {onhover} days={charts.daily} perAccount={charts.dailyAccounts} {accounts} />
     {:else if chart.id === "calendar"}
       <CalendarGrid {onhover} days={calendar} />
     {:else if chart.id === "heatmap"}
