@@ -9,7 +9,7 @@
   // history (`get_charts`), reloaded after a poll at most once a minute.
   import { onMount, untrack } from "svelte";
   import { getCharts, type Charts } from "#lib/api.ts";
-  import { CALENDAR_COLS, CHART_H, formatDay, formatTokens } from "#lib/chart.ts";
+  import { CALENDAR_COLS, CHART_H, formatTokens } from "#lib/chart.ts";
   import TokenBars from "#lib/components/charts/TokenBars.svelte";
   import CalendarGrid from "#lib/components/charts/CalendarGrid.svelte";
   import HourHeatmap from "#lib/components/charts/HourHeatmap.svelte";
@@ -17,7 +17,6 @@
   import ActivityCombo from "#lib/components/charts/ActivityCombo.svelte";
   import ProjectBars from "#lib/components/charts/ProjectBars.svelte";
   import PerPercentLine from "#lib/components/charts/PerPercentLine.svelte";
-  import CacheShare from "#lib/components/charts/CacheShare.svelte";
 
   interface Props {
     /** Shown accounts, in widget order (labels and line colours). */
@@ -38,7 +37,6 @@
     { id: "activity", title: "Working and waiting", needs: "sessions" },
     { id: "projects", title: "Top projects", needs: "sessions" },
     { id: "perPercent", title: "Tokens per 1% of session", needs: "sessions" },
-    { id: "cache", title: "Cache misses", needs: "sessions" },
   ];
 
   let charts = $state<Charts | null>(null);
@@ -100,13 +98,6 @@
         return `30 days · ${formatTokens(sum(charts.projects))}`;
       case "perPercent":
         return "estimate · 30 days";
-      case "cache": {
-        // Latest day with any input (not `findLast`: older WebKitGTK lacks it).
-        const last = [...charts.cache].reverse().find((d) => d.read + d.write + d.input > 0);
-        if (!last) return "";
-        const when = last === charts.cache[charts.cache.length - 1] ? "today" : formatDay(last.day);
-        return `${Math.round((last.read / (last.read + last.write + last.input)) * 100)}% hits ${when}`;
-      }
       default:
         return "";
     }
@@ -129,8 +120,6 @@
         return charts.projects.length > 0;
       case "perPercent":
         return charts.perPercent.some((p) => accounts.some((a) => a.id === p.account));
-      case "cache":
-        return charts.cache.some((d) => d.write + d.input > 0);
       default:
         return false;
     }
@@ -171,8 +160,6 @@
       <ProjectBars projects={charts.projects} />
     {:else if chart.id === "perPercent"}
       <PerPercentLine points={charts.perPercent} days={charts.daily.map((d) => d.day)} {accounts} />
-    {:else if chart.id === "cache"}
-      <CacheShare days={charts.cache} />
     {/if}
   </div>
   <div class="pills" role="tablist" aria-label="Charts">

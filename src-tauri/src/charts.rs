@@ -14,7 +14,7 @@ use tauri::{AppHandle, Manager};
 use crate::history::{self, History};
 use crate::poller::Poller;
 
-/// Days in the token bar chart, the cache chart and tokens per 1%.
+/// Days in the token bar chart and tokens per 1%.
 const DAILY_DAYS: i64 = 30;
 /// Weeks in the calendar grid (Monday to Sunday, the current one last); the
 /// widget shows as many of the latest as fit.
@@ -49,8 +49,6 @@ pub struct Charts {
     /// Top projects of the last `DAILY_DAYS` days, most tokens first.
     pub projects: Vec<ProjectTokens>,
     pub per_percent: Vec<DayPerPercent>,
-    /// Last `DAILY_DAYS` days, oldest first.
-    pub cache: Vec<DayCache>,
 }
 
 /// Which history toggles are on (Settings: *Track usage*, *Track sessions*).
@@ -105,16 +103,6 @@ pub struct DayPerPercent {
     pub tokens: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct DayCache {
-    pub day: String,
-    pub input: i64,
-    /// Cache writes (5 min and 1 h).
-    pub write: i64,
-    /// Cache reads.
-    pub read: i64,
-}
-
 #[tauri::command]
 pub async fn get_charts(app: AppHandle) -> Charts {
     let accounts: Vec<String> = app
@@ -139,7 +127,6 @@ struct Tok {
     project: Option<String>,
     input: i64,
     output: i64,
-    read: i64,
     write: i64,
 }
 
@@ -202,17 +189,13 @@ pub fn build<Tz: TimeZone>(
     };
 
     let day_of = |ms: i64| local(tz, ms).date_naive();
-    let mut per_day: HashMap<NaiveDate, (i64, i64, i64, i64)> = HashMap::new();
+    let mut per_day: HashMap<NaiveDate, i64> = HashMap::new();
     let mut heatmap = vec![[0i64; 24]; 7];
     let mut projects: HashMap<&str, i64> = HashMap::new();
     for t in &tokens {
         let at = local(tz, t.at);
         let day = at.date_naive();
-        let e = per_day.entry(day).or_default();
-        e.0 += t.tokens();
-        e.1 += t.input;
-        e.2 += t.write;
-        e.3 += t.read;
+        *per_day.entry(day).or_default() += t.tokens();
         if day >= heatmap_from {
             heatmap[at.weekday().num_days_from_monday() as usize][at.hour() as usize] += t.tokens();
         }
@@ -224,7 +207,7 @@ pub fn build<Tz: TimeZone>(
     }
     let day_tokens = |d: &NaiveDate| DayTokens {
         day: d.to_string(),
-        tokens: per_day.get(d).map_or(0, |e| e.0),
+        tokens: per_day.get(d).copied().unwrap_or(0),
     };
 
     Charts {
@@ -236,18 +219,6 @@ pub fn build<Tz: TimeZone>(
         activity: activity(&counts, &days(ACTIVITY_DAYS), now.timestamp_millis(), tz),
         projects: top_projects(projects),
         per_percent: per_percent(&usage, &tokens, &day_of),
-        cache: days(DAILY_DAYS)
-            .iter()
-            .map(|d| {
-                let e = per_day.get(d).copied().unwrap_or_default();
-                DayCache {
-                    day: d.to_string(),
-                    input: e.1,
-                    write: e.2,
-                    read: e.3,
-                }
-            })
-            .collect(),
     }
 }
 
@@ -284,8 +255,7 @@ fn load_tokens(c: &Connection, accounts: &[String], since: i64) -> rusqlite::Res
     let (filter, mut args) = accounts_in(accounts, 2);
     args.insert(0, Value::Integer(since));
     let mut stmt = c.prepare(&format!(
-        "SELECT account, at, project, input, output, cache_read,
-                cache_write_5m + cache_write_1h
+        "SELECT account, at, project, input, output, cache_write_5m + cache_write_1h
          FROM tokens WHERE at >= ?1 AND {filter} ORDER BY at"
     ))?;
     let rows = stmt.query_map(params_from_iter(&args), |r| {
@@ -295,8 +265,7 @@ fn load_tokens(c: &Connection, accounts: &[String], since: i64) -> rusqlite::Res
             project: r.get(2)?,
             input: r.get(3)?,
             output: r.get(4)?,
-            read: r.get(5)?,
-            write: r.get(6)?,
+            write: r.get(5)?,
         })
     })?;
     rows.collect()
@@ -751,8 +720,6 @@ mod tests {
         assert_eq!(charts.calendar.last().unwrap().day, "2026-12-14");
         assert_eq!(charts.heatmap[0][1], 115);
         assert_eq!(charts.heatmap[0][10], 215);
-        let last = charts.cache.last().unwrap();
-        assert_eq!((last.input, last.write, last.read), (300, 10, 1000));
         let names: Vec<&str> = charts.projects.iter().map(|p| p.name.as_str()).collect();
         assert_eq!(names, ["two", "one"]);
         assert_eq!(charts.week_peaks.len(), 1);

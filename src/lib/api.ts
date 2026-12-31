@@ -81,8 +81,6 @@ export interface Charts {
   projects: { name: string; folder: string; tokens: number }[];
   /** Estimated tokens per 1% of the session limit, per day and account. */
   perPercent: { day: string; account: string; tokens: number }[];
-  /** Last 30 days: input, cache writes and cache reads. */
-  cache: { day: string; input: number; write: number; read: number }[];
 }
 
 export const getCharts = () => invoke<Charts>("get_charts");
