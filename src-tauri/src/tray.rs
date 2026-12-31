@@ -392,6 +392,7 @@ mod tests {
                 resets_at: Some(utc("2026-12-10T10:00:00Z")),
             }),
             extra: Vec::new(),
+            week_elsewhere: None,
         };
         let snap = Snapshot {
             accounts: vec![

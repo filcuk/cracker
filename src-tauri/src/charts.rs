@@ -199,6 +199,8 @@ struct SessionPoint {
     at: i64,
     percent: f64,
     resets_at: i64,
+    /// Weekly % used outside Claude Code, when the response had it.
+    elsewhere: Option<f64>,
 }
 
 pub fn build<Tz: TimeZone>(
@@ -406,7 +408,7 @@ fn load_session_points(
     let (filter, mut args) = accounts_in(accounts, 2);
     args.insert(0, Value::Integer(since));
     let mut stmt = c.prepare(&format!(
-        "SELECT account, fetched_at, session_percent, session_resets_at FROM usage
+        "SELECT account, fetched_at, session_percent, session_resets_at, week_elsewhere FROM usage
          WHERE fetched_at >= ?1 AND {filter}
            AND session_percent IS NOT NULL AND session_resets_at IS NOT NULL
          ORDER BY fetched_at"
@@ -418,6 +420,7 @@ fn load_session_points(
                 at: r.get(1)?,
                 percent: r.get(2)?,
                 resets_at: r.get(3)?,
+                elsewhere: r.get(4)?,
             },
         ))
     })?;
@@ -575,7 +578,13 @@ fn per_percent(
         for &p in points {
             match anchor {
                 Some(a) if (p.resets_at - a.resets_at).abs() <= history::SAME_WINDOW_MS => {
-                    if p.percent > a.percent {
+                    // Weekly use outside Claude Code grew meanwhile (claude.ai,
+                    // Cowork…): part of the rise isn't from these tokens.
+                    let used_elsewhere =
+                        matches!((a.elsewhere, p.elsewhere), (Some(x), Some(y)) if y > x);
+                    if p.percent > a.percent && used_elsewhere {
+                        anchor = Some(p);
+                    } else if p.percent > a.percent {
                         let all = used((account, ""), a.at, p.at);
                         let dominant = models.get(account).and_then(|ms| {
                             ms.iter().copied().find(|&m| {
@@ -836,6 +845,7 @@ mod tests {
             at: ms(s),
             percent,
             resets_at,
+            elsewhere: None,
         };
         let usage = HashMap::from([(
             "a".to_owned(),
@@ -886,6 +896,7 @@ mod tests {
             at: ms(s),
             percent,
             resets_at: reset,
+            elsewhere: None,
         };
         let usage = HashMap::from([(
             "a".to_owned(),
@@ -921,6 +932,47 @@ mod tests {
         // By model: only the first, 4000 tokens over 4%.
         assert_eq!(models.len(), 1);
         assert_eq!((models[0].key.as_str(), models[0].tokens), ("big", 1000.0));
+    }
+
+    #[test]
+    fn per_percent_skips_rises_with_use_elsewhere() {
+        let tz = FixedOffset::east_opt(0).unwrap();
+        let reset = ms("2026-12-01T15:00:00Z");
+        let p = |s: &str, percent: f64, elsewhere: Option<f64>| SessionPoint {
+            at: ms(s),
+            percent,
+            resets_at: reset,
+            elsewhere,
+        };
+        let usage = HashMap::from([(
+            "a".to_owned(),
+            vec![
+                p("2026-12-01T10:00:00Z", 0.0, Some(1.0)),
+                // claude.ai use meanwhile: skipped.
+                p("2026-12-01T10:10:00Z", 10.0, Some(2.0)),
+                p("2026-12-01T10:20:00Z", 14.0, Some(2.0)),
+                // Unknown on one side: counted as before.
+                p("2026-12-01T10:30:00Z", 18.0, None),
+            ],
+        )]);
+        let tok = |s: &str, n: i64| Tok {
+            account: "a".into(),
+            at: ms(s),
+            model: Some("m".into()),
+            input: n,
+            ..Tok::default()
+        };
+        let tokens = [
+            tok("2026-12-01T10:05:00Z", 99_000),
+            tok("2026-12-01T10:15:00Z", 4000),
+            tok("2026-12-01T10:25:00Z", 4000),
+        ];
+        let day_of = |ms: i64| local(&tz, ms).date_naive();
+        let (accounts, models) = per_percent(&usage, &tokens, &day_of);
+        // (4000 + 4000) tokens over (4 + 4)%, without the first stretch.
+        assert_eq!(accounts.len(), 1);
+        assert_eq!(accounts[0].tokens, 1000.0);
+        assert_eq!(models[0].tokens, 1000.0);
     }
 
     fn day_values(values: &[f64]) -> Vec<DayPerPercent> {

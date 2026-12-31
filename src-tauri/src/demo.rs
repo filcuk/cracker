@@ -139,6 +139,7 @@ fn to_account(i: usize, a: DemoAccount, now: DateTime<Utc>) -> AccountUsage {
             session: window(a.session),
             week: window(a.week),
             extra: Vec::new(),
+            week_elsewhere: None,
         }),
         updated_at: has_usage
             .then(|| minutes_from(now, a.updated_mins_ago.saturating_neg()))

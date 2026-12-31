@@ -150,6 +150,7 @@ mod tests {
                 session: window(session, start + TimeDelta::hours(5)),
                 week: window(week, start + TimeDelta::days(3)),
                 extra: Vec::new(),
+                week_elsewhere: None,
             };
             history.record(account, start + TimeDelta::minutes(mins), &usage);
         };

@@ -20,8 +20,8 @@ use crate::usage::{FetchError, Usage, Window};
 pub const FILE: &str = "history.sqlite3";
 /// Stored in `PRAGMA user_version`; bump with a migration when the schema changes.
 /// v2 only added tables, which `SCHEMA` creates on an older file; v3 added
-/// `session_counts.waiting` (see `migrate`).
-const SCHEMA_VERSION: i64 = 3;
+/// `session_counts.waiting`, v4 `usage.week_elsewhere` (see `migrate`).
+const SCHEMA_VERSION: i64 = 4;
 
 /// Window kinds for the session and weekly limits; extra windows use their
 /// field name in the usage response (e.g. `seven_day_opus`).
@@ -36,7 +36,8 @@ pub(crate) const SAME_WINDOW_MS: i64 = 60_000;
 /// (e.g. no weekly figure) is `NULL`. `account` is the account id (its
 /// Claude config folder path), the same key as settings and the cache.
 ///
-/// - `usage`: session and weekly figures, one row per successful fetch.
+/// - `usage`: session and weekly figures, one row per successful fetch, with
+///   the weekly % used outside Claude Code when known.
 /// - `usage_windows`: other limit windows in the same fetch, one row each.
 /// - `window_peaks`: the highest % a window reached, written once it has reset.
 /// - `fetches`: the outcome of every request to the usage endpoint.
@@ -51,7 +52,9 @@ const SCHEMA: &str = "
         session_percent   REAL,
         session_resets_at INTEGER,
         week_percent      REAL,
-        week_resets_at    INTEGER
+        week_resets_at    INTEGER,
+        -- Weekly % used outside Claude Code (seven_day_breakdown); NULL if unknown.
+        week_elsewhere    REAL
     );
     CREATE INDEX IF NOT EXISTS usage_account_time ON usage (account, fetched_at);
     CREATE INDEX IF NOT EXISTS usage_time ON usage (fetched_at);
@@ -299,9 +302,9 @@ impl History {
             }
             tx.execute(
                 "INSERT INTO usage (account, fetched_at, session_percent, session_resets_at,
-                                    week_percent, week_resets_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![account, at, sp, sr, wp, wr],
+                                    week_percent, week_resets_at, week_elsewhere)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![account, at, sp, sr, wp, wr, usage.week_elsewhere],
             )?;
             for (kind, w) in &usage.extra {
                 let (p, r) = columns(Some(w));
@@ -754,6 +757,9 @@ fn migrate(conn: &Connection, version: i64) -> rusqlite::Result<()> {
             "ALTER TABLE session_counts ADD COLUMN waiting INTEGER NOT NULL DEFAULT 0",
         )?;
     }
+    if version < 4 && !has_column(conn, "usage", "week_elsewhere")? {
+        conn.execute_batch("ALTER TABLE usage ADD COLUMN week_elsewhere REAL")?;
+    }
     Ok(())
 }
 
@@ -787,6 +793,7 @@ mod tests {
             }),
             week: None,
             extra: Vec::new(),
+            week_elsewhere: None,
         }
     }
 
@@ -903,6 +910,7 @@ mod tests {
             session: window(session, resets),
             week: None,
             extra: vec![("seven_day_opus".into(), window(opus, resets).unwrap())],
+            week_elsewhere: None,
         };
 
         h.record("/a", t0, &fetch(10.0, reset, 1.0));
@@ -936,6 +944,7 @@ mod tests {
             session: window(session, resets),
             week: window(session / 2.0, week_reset),
             extra: Vec::new(),
+            week_elsewhere: None,
         };
         let h = History::open(Some(dir.path().into()), 0);
         h.record("/a", t0, &u(40.0, reset));
@@ -983,6 +992,46 @@ mod tests {
             )
             .unwrap();
         assert_eq!(tables, 2);
+    }
+
+    #[test]
+    fn adds_week_elsewhere_to_a_version_3_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE);
+        {
+            let c = Connection::open(&path).unwrap();
+            c.execute_batch(
+                "CREATE TABLE usage (account TEXT NOT NULL, fetched_at INTEGER NOT NULL,
+                    session_percent REAL, session_resets_at INTEGER,
+                    week_percent REAL, week_resets_at INTEGER);
+                 INSERT INTO usage VALUES ('/a', 1, 5.0, NULL, 10.0, NULL);
+                 PRAGMA user_version = 3;",
+            )
+            .unwrap();
+        }
+        let h = History::open(Some(dir.path().into()), 0);
+        let mut u = usage(7.0);
+        u.week_elsewhere = Some(2.5);
+        h.record("/a", Utc::now(), &u);
+
+        let c = Connection::open(&path).unwrap();
+        let version: i64 = c
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, SCHEMA_VERSION);
+        let mut stmt = c
+            .prepare("SELECT session_percent, week_elsewhere FROM usage ORDER BY rowid")
+            .unwrap();
+        let rows: Vec<(f64, Option<f64>)> = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(
+            rows,
+            [(5.0, None), (7.0, Some(2.5))],
+            "old row kept as unknown"
+        );
     }
 
     #[test]
