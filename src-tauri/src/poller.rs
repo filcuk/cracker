@@ -77,6 +77,9 @@ pub struct AccountUsage {
     pub rate_limited: bool,
     /// Running Claude Code sessions on this machine (read locally every poll).
     pub sessions: SessionCounts,
+    /// Weekly % one session % costs, from the usage history (`estimate.rs`);
+    /// `None` without enough history or with *Track usage* off.
+    pub week_per_session: Option<f64>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -416,11 +419,12 @@ pub async fn run(poller: Arc<Poller>, app: AppHandle) {
         // SQLite writes off the async runtime (the transcript scan may hold
         // the connection for a while).
         let (recorded, at) = (snapshot.clone(), Utc::now());
-        let handle = app.clone();
+        let (handle, shared) = (app.clone(), poller.clone());
         tauri::async_runtime::spawn_blocking(move || {
             let history = handle.state::<History>();
             record_history(&history, &recorded, started, &passes);
             record_sessions(&history, &recorded, at);
+            update_estimates(&shared, &handle, &history, at);
         });
         scan_transcripts(&app, &snapshot);
         if let Some(path) = &cache_path {
@@ -495,6 +499,49 @@ fn record_history(
         {
             history.record(&a.id, at, usage);
         }
+    }
+}
+
+/// Re-reads each account's weekly % per session % from the history (just
+/// written) and publishes the snapshot again if any changed.
+fn update_estimates(poller: &Poller, app: &AppHandle, history: &History, at: DateTime<Utc>) {
+    let ids: Vec<String> = poller
+        .snapshot()
+        .accounts
+        .into_iter()
+        .map(|a| a.id)
+        .collect();
+    let estimates: HashMap<String, Option<f64>> = ids
+        .into_iter()
+        .map(|id| {
+            let r = if history.tracks_usage() {
+                history
+                    .read("estimate weekly use per session", |c| {
+                        crate::estimate::week_per_session(c, &id, at.timestamp_millis())
+                    })
+                    .flatten()
+            } else {
+                None
+            };
+            (id, r)
+        })
+        .collect();
+    let _publishing = poller.publishing.lock().unwrap();
+    let updated = {
+        let mut snapshot = poller.snapshot.lock().unwrap();
+        let mut changed = false;
+        for a in &mut snapshot.accounts {
+            if let Some(&r) = estimates.get(&a.id)
+                && a.week_per_session != r
+            {
+                a.week_per_session = r;
+                changed = true;
+            }
+        }
+        changed.then(|| snapshot.clone())
+    };
+    if let Some(snapshot) = &updated {
+        publish(app, snapshot);
     }
 }
 
@@ -691,6 +738,7 @@ fn restore(
             plan: None,
             rate_limited,
             sessions: SessionCounts::default(),
+            week_per_session: None,
         });
     }
     (entries, backoffs)
@@ -786,6 +834,7 @@ async fn poll_account(
         updated_at: None,
         plan: None,
         rate_limited: false,
+        week_per_session: None,
         sessions: SessionCounts::default(),
     });
     entry.label = account.label.clone();
@@ -1218,6 +1267,7 @@ mod tests {
             updated_at: None,
             plan: None,
             rate_limited: false,
+            week_per_session: None,
             sessions: SessionCounts::default(),
         };
         let mut snapshot = Snapshot {

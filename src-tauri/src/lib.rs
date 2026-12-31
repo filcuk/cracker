@@ -4,6 +4,7 @@ mod charts;
 mod claude_cache;
 mod credentials;
 mod demo;
+mod estimate;
 mod history;
 mod notify;
 mod poller;

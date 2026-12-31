@@ -41,6 +41,9 @@ export interface AccountUsage {
   /** The last fetch was rate limited (status is then "error"). */
   rateLimited: boolean;
   sessions: SessionCounts;
+  /** Weekly % one session % costs, learned from the usage history; null
+   *  without enough history or with *Track usage* off. */
+  weekPerSession: number | null;
 }
 
 export interface Snapshot {
