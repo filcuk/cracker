@@ -2,21 +2,23 @@
   // Chart 5: hours a session was working per day (bars, left axis) and
   // minutes one was waiting for the user (line, right axis).
   import type { Charts } from "#lib/api.ts";
-  import { CHART_H, CHART_W, formatDay, niceMax } from "#lib/chart.ts";
+  import { CHART_H, CHART_W, axisWidth, fitLabel, formatDay, niceMax } from "#lib/chart.ts";
 
   let { days }: { days: Charts["activity"] } = $props();
 
-  const LEFT = 24;
-  const RIGHT = 26;
   const TOP = 16;
   const BOTTOM = 14;
-  const plotW = CHART_W - LEFT - RIGHT;
   const plotH = CHART_H - TOP - BOTTOM;
+  const FRACTIONS = [0, 0.5, 1];
 
   const hours = $derived(days.map((d) => d.activeSecs / 3600));
   const minutes = $derived(days.map((d) => d.waitingSecs / 60));
   const maxH = $derived(niceMax(Math.max(0, ...hours)));
   const maxM = $derived(niceMax(Math.max(0, ...minutes)));
+  const round = (v: number) => (v >= 10 ? Math.round(v) : Math.round(v * 10) / 10);
+  const LEFT = $derived(axisWidth(FRACTIONS.map((f) => String(round(maxH * f)))));
+  const RIGHT = $derived(axisWidth(FRACTIONS.map((f) => String(round(maxM * f)))));
+  const plotW = $derived(CHART_W - LEFT - RIGHT);
   const step = $derived(plotW / Math.max(1, days.length));
   const yH = (v: number) => TOP + plotH * (1 - v / maxH);
   const yM = (v: number) => TOP + plotH * (1 - v / maxM);
@@ -36,7 +38,6 @@
     if (run.length) out.push(run);
     return out;
   });
-  const round = (v: number) => (v >= 10 ? Math.round(v) : Math.round(v * 10) / 10);
   const span = (secs: number) =>
     secs >= 3600 ? `${Math.floor(secs / 3600)}h ${Math.round((secs % 3600) / 60)}m` : `${Math.round(secs / 60)}m`;
 </script>
@@ -48,7 +49,7 @@
     <line x1="76" x2="88" y1="0" y2="0" class="line" />
     <text class="legend" x="92" y="0" dominant-baseline="middle">waiting for you (min)</text>
   </g>
-  {#each [0, 0.5, 1] as f (f)}
+  {#each FRACTIONS as f (f)}
     <line class="grid" x1={LEFT} x2={CHART_W - RIGHT} y1={TOP + plotH * (1 - f)} y2={TOP + plotH * (1 - f)} />
     <text class="axis" x={LEFT - 4} y={TOP + plotH * (1 - f)} text-anchor="end" dominant-baseline="middle">{round(maxH * f)}</text>
     <text class="axis waiting" x={CHART_W - RIGHT + 4} y={TOP + plotH * (1 - f)} dominant-baseline="middle">{round(maxM * f)}</text>
@@ -62,7 +63,7 @@
         <rect class="bar" x={LEFT + i * step + 1.5} y={top} width={Math.max(1, step - 3)} height={TOP + plotH - top} rx="1" />
       {/if}
       {#if (days.length - 1 - i) % 7 === 0}
-        <text class="axis" x={cx(i)} y={CHART_H - 2} text-anchor="middle">{formatDay(d.day)}</text>
+        <text class="axis" x={fitLabel(cx(i), formatDay(d.day))} y={CHART_H - 2} text-anchor="middle">{formatDay(d.day)}</text>
       {/if}
     </g>
   {/each}

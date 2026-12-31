@@ -79,6 +79,7 @@ The refresh token is single-use: refreshing it ourselves would log Claude Code o
   6. *Top projects*: horizontal bars with the short name (cut by length; SVG text doesn't ellipsise) and the total; the full folder on hover.
   7. *Tokens per 1% of session*: a line per account over 30 days, broken where a day has no estimate; the subtitle says it's an estimate. Needs both toggles.
   8. *Cache misses*: 100% stacked area per day of cache writes and uncached input, broken on days with neither (a lone day is a narrow block). Cache reads (the hits, usually over 90%) are left out of the area, because next to them the misses were too thin to read. The subtitle gives the latest day's hit rate, `read ÷ (read + write + input)`, and each day's hover text has its hit rate too.
+- **Axis margins:** the y-axis margins fit their widest label (measured with the widget font, `axisWidth` in `src/lib/chart.ts`) instead of a fixed width, so short labels like `2M` don't leave a gap on the left. Date labels under the x axis are moved in to stay inside the chart (`fitLabel`), so today's date isn't cut off at the right edge.
 
 ## Settings
 

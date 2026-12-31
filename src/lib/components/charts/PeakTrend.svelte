@@ -2,7 +2,7 @@
   // Chart 4: highest weekly-limit % each week reached, a line per account;
   // the current week (peak so far) is a hollow dot.
   import type { Charts } from "#lib/api.ts";
-  import { CHART_H, CHART_W, SERIES, formatDay } from "#lib/chart.ts";
+  import { CHART_H, CHART_W, SERIES, axisWidth, formatDay } from "#lib/chart.ts";
 
   interface Props {
     peaks: Charts["weekPeaks"];
@@ -11,7 +11,7 @@
   }
   let { peaks, accounts }: Props = $props();
 
-  const LEFT = 30;
+  const LEFT = axisWidth(["100%"]);
   const RIGHT = 6;
   const BOTTOM = 14;
 

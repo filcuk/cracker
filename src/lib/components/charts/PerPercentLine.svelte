@@ -2,7 +2,7 @@
   // Chart 7: estimated tokens per 1% of the session limit, a line per
   // account over the last 30 days; gaps where a day had no estimate.
   import type { Charts } from "#lib/api.ts";
-  import { CHART_H, CHART_W, SERIES, formatDay, formatTokens, niceMax } from "#lib/chart.ts";
+  import { CHART_H, CHART_W, SERIES, axisWidth, fitLabel, formatDay, formatTokens, niceMax } from "#lib/chart.ts";
 
   interface Props {
     points: Charts["perPercent"];
@@ -12,7 +12,6 @@
   }
   let { points, days, accounts }: Props = $props();
 
-  const LEFT = 30;
   const RIGHT = 4;
   const BOTTOM = 14;
 
@@ -42,6 +41,8 @@
   );
   const top = $derived(series.length > 1 ? 16 : 6);
   const max = $derived(niceMax(Math.max(0, ...points.map((p) => p.tokens))));
+  const ticks = $derived([0, max / 2, max]);
+  const LEFT = $derived(axisWidth(ticks.map(formatTokens)));
   const step = $derived((CHART_W - LEFT - RIGHT) / Math.max(1, days.length));
   const x = (i: number) => LEFT + (i + 0.5) * step;
   const y = (v: number) => top + (1 - v / max) * (CHART_H - top - BOTTOM);
@@ -56,13 +57,13 @@
       </g>
     {/each}
   {/if}
-  {#each [0, max / 2, max] as tick (tick)}
+  {#each ticks as tick (tick)}
     <line class="grid" x1={LEFT} x2={CHART_W - RIGHT} y1={y(tick)} y2={y(tick)} />
     <text class="axis" x={LEFT - 4} y={y(tick)} text-anchor="end" dominant-baseline="middle">{formatTokens(tick)}</text>
   {/each}
   {#each days as day, i (day)}
     {#if (days.length - 1 - i) % 7 === 0}
-      <text class="axis" x={x(i)} y={CHART_H - 2} text-anchor="middle">{formatDay(day)}</text>
+      <text class="axis" x={fitLabel(x(i), formatDay(day))} y={CHART_H - 2} text-anchor="middle">{formatDay(day)}</text>
     {/if}
   {/each}
   {#each series as s (s.id)}

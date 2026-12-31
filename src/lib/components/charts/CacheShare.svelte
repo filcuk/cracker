@@ -4,11 +4,11 @@
   // Cache reads (the hits, usually well over 90%) are left out of the area so
   // the misses are readable; the panel subtitle and hover text give the hit rate.
   import type { Charts } from "#lib/api.ts";
-  import { CHART_H, CHART_W, SERIES, formatDay, formatTokens } from "#lib/chart.ts";
+  import { CHART_H, CHART_W, SERIES, axisWidth, fitLabel, formatDay, formatTokens } from "#lib/chart.ts";
 
   let { days }: { days: Charts["cache"] } = $props();
 
-  const LEFT = 30;
+  const LEFT = axisWidth(["100%"]);
   const RIGHT = 4;
   const TOP = 16;
   const BOTTOM = 14;
@@ -82,7 +82,7 @@
       {/if}
       <rect class="hit" x={LEFT + i * step} y={TOP} width={step} height={plotH} />
       {#if (days.length - 1 - i) % 7 === 0}
-        <text class="axis" x={x(i)} y={CHART_H - 2} text-anchor="middle">{formatDay(d.day)}</text>
+        <text class="axis" x={fitLabel(x(i), formatDay(d.day))} y={CHART_H - 2} text-anchor="middle">{formatDay(d.day)}</text>
       {/if}
     </g>
   {/each}
