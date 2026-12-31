@@ -80,7 +80,13 @@ export interface Charts {
   /** Top 6 projects, last 30 days; `name` is the short form of `folder`. */
   projects: { name: string; folder: string; tokens: number }[];
   /** Estimated tokens per 1% of the session limit, per day and account. */
-  perPercent: { day: string; account: string; tokens: number }[];
+  perPercent: { day: string; account: string; model: string; tokens: number }[];
+  /** Last 30 days per account (days without tokens left out). */
+  dailyAccounts: { day: string; account: string; tokens: number }[];
+  /** Tokens per model over the last 30 days, most first (full ids). */
+  models: { model: string; tokens: number }[];
+  /** Steps in tokens per 1% per account and model: from `day`, × `factor`. */
+  changes: { day: string; account: string; model: string; factor: number }[];
 }
 
 export const getCharts = () => invoke<Charts>("get_charts");
