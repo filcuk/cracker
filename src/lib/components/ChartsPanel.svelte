@@ -18,6 +18,7 @@
   import PeakTrend from "#lib/components/charts/PeakTrend.svelte";
   import ActivityCombo from "#lib/components/charts/ActivityCombo.svelte";
   import ProjectBars from "#lib/components/charts/ProjectBars.svelte";
+  import ModelBars from "#lib/components/charts/ModelBars.svelte";
   import PerPercentLine from "#lib/components/charts/PerPercentLine.svelte";
 
   interface Props {
@@ -40,6 +41,7 @@
     { id: "peaks", title: "Weekly limit peaks", needs: "usage" },
     { id: "activity", title: "Working and waiting", needs: "sessions" },
     { id: "projects", title: "Top projects", needs: "sessions" },
+    { id: "models", title: "Tokens by model", needs: "sessions" },
     { id: "perPercent", title: "Tokens per 1% of session", needs: "sessions" },
   ];
 
@@ -136,6 +138,8 @@
         return "14 days";
       case "projects":
         return `30 days · ${formatTokens(sum(charts.projects))}`;
+      case "models":
+        return `30 days · ${formatTokens(sum(charts.models))}`;
       case "perPercent": {
         // The latest detected change on a shown account, if any.
         // (Indexing, not `at(-1)`: older WebKitGTK lacks it.) Replaces "30
@@ -165,6 +169,8 @@
         return charts.activity.some((d) => d.activeSecs > 0 || d.waitingSecs > 0);
       case "projects":
         return charts.projects.length > 0;
+      case "models":
+        return charts.models.length > 0;
       case "perPercent":
         return charts.perPercent.some((p) => accounts.some((a) => a.id === p.account));
       default:
@@ -210,6 +216,8 @@
       <ActivityCombo {onhover} days={charts.activity} />
     {:else if chart.id === "projects"}
       <ProjectBars {onhover} projects={charts.projects} />
+    {:else if chart.id === "models"}
+      <ModelBars {onhover} models={charts.models} />
     {:else if chart.id === "perPercent"}
       <PerPercentLine {onhover} points={charts.perPercent} changes={charts.changes} days={charts.daily.map((d) => d.day)} {accounts} />
     {/if}

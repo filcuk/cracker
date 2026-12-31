@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Chart 7: estimated tokens per 1% of the session limit, a line per account
+  // Chart 8: estimated tokens per 1% of the session limit, a line per account
   // and model over the last 30 days; gaps where a day had no estimate. Each
   // account keeps its colour; its other models are dashed. Detected changes
   // (`changes`) are dashed vertical markers with ▲/▼.
