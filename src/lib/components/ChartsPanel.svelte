@@ -125,7 +125,7 @@
     if (!charts) return "";
     switch (chart.id) {
       case "daily":
-        return `30 days · ${formatTokens(sum(charts.daily))}`;
+        return `30 days · ${formatTokens(sum(charts.daily))} · line: 7d avg`;
       case "calendar":
         return `${calendar.length} days · ${formatTokens(sum(calendar))}`;
       case "heatmap":
