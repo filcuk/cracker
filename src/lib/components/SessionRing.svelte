@@ -18,8 +18,10 @@
   interface Props {
     account: AccountUsage;
     now: Date;
+    /** How long figures from the latest poll count as live (`liveFor`). */
+    liveForMs?: number;
   }
-  let { account, now }: Props = $props();
+  let { account, now, liveForMs }: Props = $props();
 
   const SIZE = 34;
   const STROKE = 3.5;
@@ -30,7 +32,7 @@
   const pct = $derived(session ? Math.min(100, Math.max(0, session.percent)) : null);
   const trend = $derived(projection(session, SESSION_MS, now));
   const spent = $derived(pct !== null && pct >= 100);
-  const age = $derived(asOf(account, now));
+  const age = $derived(asOf(account, now, liveForMs));
 
   const text = $derived.by(() => {
     if (pct === null) return account.usage === null && account.status === "loading" ? "…" : "n/a";

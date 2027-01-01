@@ -181,13 +181,24 @@ export function describeProjection(p: Projection | null, now: Date): string {
 }
 
 /**
- * "as of 14:30" when the shown figures didn't come from the latest poll
- * (saved from a previous run, rate limited, stale…); null when they're live.
+ * "5 minutes ago" when the shown figures didn't come from the latest poll
+ * (saved from a previous run, rate limited, stale…), or "updated 2 hours ago"
+ * when they did but that was over `liveForMs` ago (auto-refresh off, or
+ * left paused); null when they're live.
  */
-export function asOf(account: AccountUsage, now: Date): string | null {
-  if (account.status === "ok" || account.usage === null || !account.updatedAt) return null;
-  return timeAgo(new Date(account.updatedAt), now);
+export function asOf(account: AccountUsage, now: Date, liveForMs = LIVE_FOR_MS): string | null {
+  if (account.usage === null || !account.updatedAt) return null;
+  const updated = new Date(account.updatedAt);
+  if (account.status !== "ok") return timeAgo(updated, now);
+  return now.getTime() - updated.getTime() > liveForMs ? `updated ${timeAgo(updated, now)}` : null;
 }
+
+/** Figures from the latest poll count as live for at least this long. */
+export const LIVE_FOR_MS = 30 * MINUTE;
+
+/** How long figures count as live: 30 minutes, or two poll intervals if longer. */
+export const liveFor = (autoRefresh: boolean, pollIntervalSecs: number) =>
+  Math.max(LIVE_FOR_MS, autoRefresh ? 2 * pollIntervalSecs * 1000 : 0);
 
 /** Tooltip for an `asOf` note: the exact time, e.g. "Updated 9 Dec 2026, 10:02". */
 export const asOfExact = (account: AccountUsage) =>
