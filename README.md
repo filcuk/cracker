@@ -74,6 +74,7 @@ Settings live in `~/.config/net.filcuk.cracker/` (Linux) or `%APPDATA%\net.filcu
 | Figures look faded with "5 minutes ago" (or similar) | They're not from the latest refresh: saved from the last run, rate limited or stale. They update on the next successful refresh. |
 | Figures look faded with "updated 2 hours ago" | The last refresh was over 30 minutes ago (or two refresh intervals, if longer), usually because auto-refresh is off. Refresh to update them. |
 | Account shows **Not authenticated** | Run Claude Code with that account (`CLAUDE_CONFIG_DIR=… claude`) so it refreshes its login. |
+| Account shows **No access to usage** | The server accepted the login but refused the usage request (HTTP 403). Log in again with `claude` (`/login`); if it persists, the account or plan may not expose usage. |
 | Account missing | Add its config folder in Settings. Folders are only found automatically once they contain `.credentials.json` (log in with Claude Code there); an added folder shows *Not logged in* until then. |
 | Widget background missing or text smeared (Linux) | Cracker sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` by default. If you've set it to `0` yourself, unset it. |
 | Notification not arriving | Use *Send test* in Settings; it shows the server's error. No desktop popups on Linux: a notification service (usually part of the desktop) must be running. Check the event's channel is ticked. Errors are also in the app log. No sound on Linux: WebKitGTK needs a GStreamer mp3 decoder (e.g. `gstreamer1.0-plugins-good`). |

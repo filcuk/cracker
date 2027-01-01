@@ -56,9 +56,11 @@ impl fmt::Display for CredentialsError {
     }
 }
 
+/// Reads and parses `<dir>/.credentials.json`. Blocking: on Windows, if
+/// Claude Code has the file open for writing, it's retried once shortly after.
 pub fn read(dir: &Path) -> Result<Credentials, CredentialsError> {
     let path = dir.join(CREDENTIALS_FILE);
-    let text = match std::fs::read_to_string(&path) {
+    let text = match read_text(&path) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             return Err(CredentialsError::Missing);
@@ -66,6 +68,25 @@ pub fn read(dir: &Path) -> Result<Credentials, CredentialsError> {
         Err(e) => return Err(CredentialsError::Invalid(e.kind().to_string())),
     };
     parse(&text)
+}
+
+/// Wait before retrying a read the file's writer blocked.
+const BUSY_RETRY: std::time::Duration = std::time::Duration::from_millis(100);
+
+fn read_text(path: &Path) -> std::io::Result<String> {
+    match std::fs::read_to_string(path) {
+        Err(e) if is_busy(&e) => {
+            std::thread::sleep(BUSY_RETRY);
+            std::fs::read_to_string(path)
+        }
+        result => result,
+    }
+}
+
+/// Windows `ERROR_SHARING_VIOLATION` or `ERROR_LOCK_VIOLATION`: another
+/// process (Claude Code rewriting the file) has it open.
+fn is_busy(e: &std::io::Error) -> bool {
+    cfg!(windows) && matches!(e.raw_os_error(), Some(32 | 33))
 }
 
 pub fn parse(text: &str) -> Result<Credentials, CredentialsError> {

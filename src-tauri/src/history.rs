@@ -168,8 +168,8 @@ pub enum FetchOutcome {
     Ok,
     /// 429, with the server's Retry-After if given.
     RateLimited(Option<Duration>),
-    /// 401/403: token rejected.
-    Unauthorized,
+    /// 401 or 403 (the status): token rejected, or no access to usage.
+    Unauthorized(u16),
     /// Other HTTP error status.
     Http(u16),
     /// Didn't reach the server (DNS, connection, timeout).
@@ -188,7 +188,8 @@ impl FetchOutcome {
         match result {
             Ok(_) => Self::Ok,
             Err(FetchError::RateLimited(retry)) => Self::RateLimited(*retry),
-            Err(FetchError::Unauthorized) => Self::Unauthorized,
+            Err(FetchError::Unauthorized) => Self::Unauthorized(401),
+            Err(FetchError::Forbidden) => Self::Unauthorized(403),
             Err(FetchError::Http(code)) => Self::Http(*code),
             Err(FetchError::Network(_)) => Self::Network,
             Err(FetchError::Parse) => Self::Parse,
@@ -204,7 +205,7 @@ impl FetchOutcome {
                 Some(429),
                 retry.map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX)),
             ),
-            Self::Unauthorized => ("unauthorized", None, None),
+            Self::Unauthorized(code) => ("unauthorized", Some(code), None),
             Self::Http(code) => ("http", Some(code), None),
             Self::Network => ("network", None, None),
             Self::Parse => ("parse", None, None),
@@ -1141,7 +1142,11 @@ mod tests {
             ("rate_limited", Some(429), Some(30))
         );
         assert_eq!(of(FetchError::RateLimited(None)).2, None);
-        assert_eq!(of(FetchError::Unauthorized).0, "unauthorized");
+        assert_eq!(
+            of(FetchError::Unauthorized),
+            ("unauthorized", Some(401), None)
+        );
+        assert_eq!(of(FetchError::Forbidden), ("unauthorized", Some(403), None));
         assert_eq!(of(FetchError::Http(503)), ("http", Some(503), None));
         assert_eq!(of(FetchError::Network("x".into())).0, "network");
         assert_eq!(of(FetchError::Parse).0, "parse");

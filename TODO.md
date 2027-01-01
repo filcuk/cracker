@@ -38,6 +38,7 @@ Open work and things that still need checking. See [AGENTS.md](AGENTS.md#todo) f
 - [ ] **Settings saves and concurrency:** in Settings, type a label and click *Show/Hide* straight away; check both stick. With Settings open, toggle mini or the pin from the widget, then change something in Settings; check the widget change isn't undone. Add `~/.claude/` (trailing slash) or a symlink to a listed folder and check it's rejected as already listed. Pick *Minimise* in Settings with no session working and check the widget goes mini at once. Put a typo in `settings.json`, start the app and check `settings.json.bad` keeps the old file.
 - [ ] **Security hardening (built app):** run a release build (`npm run tauri build -- --no-bundle`, with `tauri dev` stopped) and check the widget and Settings look and work as before under the new CSP: styles, the rings and rolling numbers (inline `style`), the bundled sounds and a custom sound (*Play*), and *Choose…* for a sound file (saved straight away, shown in the list). On Windows, check that the Settings window opens at all (same WebView2 flags as the widget). Check the tray shows an `&` in an account label.
 - [ ] **Poller fixes (unit-tested only):** with an account whose login has expired (or a logged-out manual folder), check the log doesn't show a pass every second; after a network error followed by a 401, check fetches don't repeat every second; check that "Claude finished" fires once per finished turn even while a fetch is slow (e.g. offline with 20s timeouts).
+  - [ ] accounts fetch concurrently: with two or more accounts and the network off, a pass ends after one ~20s timeout, not one per account; order in the widget is unchanged
 - [ ] **Rate-limit cooldown:** run at the 3-minute default for a day with Claude Code in use, then check `fetches` in `history.sqlite3` for 429s (there should be few or none). After any 429, the next successful fetches should be about 4, 2, then 1 intervals apart (`at` gaps 12m, 6m, 3m), with no ok / 429 alternation. A saved `pollIntervalSecs` of 30 should come back as 60.
 - [ ] **Unreachable weekly usage (hatch):** checked so far only with `weeklyReach` run by hand on sample figures (no TS test runner).
   - [ ] `npm run demo`: the second account's Week bar shows chevrons from ~81% (≈18% lost); its tooltip has the `can't be used before reset` line. The first account (92%) shows none. Edit the week % or `resetsInMins` and *Refresh now*: the hatch moves, and it never covers the fill.
@@ -111,10 +112,6 @@ Open work and things that still need checking. See [AGENTS.md](AGENTS.md#todo) f
 - [ ] **Later (from the v0.1.0 review):** known gaps not worth fixing before the first release:
   - [ ] Windows PID reuse in `sessions::is_alive`: compare the session file's `startedAt` with the process creation time (`GetProcessTimes`)
   - [ ] parse session files per field, so one unexpected type doesn't drop a session
-  - [ ] a separate message for 403 (token lacks the scope) vs 401 (expired/rejected)
-  - [ ] honour `Retry-After` in HTTP-date form, not only seconds
-  - [ ] fetch accounts concurrently, so offline with N accounts a pass doesn't take N × 20s
-  - [ ] retry a credentials read once on a Windows sharing violation (Claude Code rewriting the file)
   - [ ] cache `.claude.json` by mtime instead of parsing it for every account every pass
   - [ ] detect a rewritten transcript that grew past its stored offset (store mtime or a first-line hash)
   - [ ] a detected account that logs out disappears instead of showing *Not logged in* (only added folders show it): decide which is wanted

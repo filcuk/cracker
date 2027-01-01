@@ -51,8 +51,10 @@ pub struct Usage {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FetchError {
-    /// 401/403: token rejected; Claude Code needs to refresh it.
+    /// 401: token expired or rejected; Claude Code needs to refresh it.
     Unauthorized,
+    /// 403: the token is valid but can't read usage (e.g. lacks the scope).
+    Forbidden,
     /// 429, with the server's Retry-After if given.
     RateLimited(Option<Duration>),
     Http(u16),
@@ -64,6 +66,7 @@ impl fmt::Display for FetchError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Unauthorized => write!(f, "login expired"),
+            Self::Forbidden => write!(f, "login has no access to usage"),
             Self::RateLimited(_) => write!(f, "rate limited"),
             Self::Http(code) => write!(f, "server error (HTTP {code})"),
             Self::Network(why) => write!(f, "network error: {why}"),
@@ -91,16 +94,14 @@ pub async fn fetch(client: &reqwest::Client, token: &str) -> Result<Usage, Fetch
     let status = resp.status().as_u16();
     match status {
         200..=299 => {}
-        401 | 403 => return Err(FetchError::Unauthorized),
+        401 => return Err(FetchError::Unauthorized),
+        403 => return Err(FetchError::Forbidden),
         429 => {
             let retry = resp
                 .headers()
                 .get(reqwest::header::RETRY_AFTER)
                 .and_then(|v| v.to_str().ok())
-                .and_then(|s| s.trim().parse::<u64>().ok())
-                // `Retry-After: 0` (common) says nothing; the backoff decides.
-                .filter(|&secs| secs > 0)
-                .map(|secs| Duration::from_secs(secs.min(MAX_RETRY_AFTER_SECS)));
+                .and_then(|s| retry_after(s, Utc::now()));
             return Err(FetchError::RateLimited(retry));
         }
         _ => return Err(FetchError::Http(status)),
@@ -108,6 +109,22 @@ pub async fn fetch(client: &reqwest::Client, token: &str) -> Result<Usage, Fetch
 
     let json: Value = resp.json().await.map_err(|_| FetchError::Parse)?;
     Ok(parse(&json))
+}
+
+/// A `Retry-After` value, in seconds or as an HTTP date, capped at a day.
+/// `None` for 0 (common, and says nothing: the backoff decides), a date
+/// already past, or anything unreadable.
+fn retry_after(value: &str, now: DateTime<Utc>) -> Option<Duration> {
+    let value = value.trim();
+    let secs = match value.parse::<u64>() {
+        Ok(secs) => secs,
+        // IMF-fixdate (`Sun, 06 Nov 1994 08:49:37 GMT`) is RFC 2822 shaped.
+        Err(_) => {
+            let at = DateTime::parse_from_rfc2822(value).ok()?;
+            u64::try_from((at.to_utc() - now).num_seconds()).ok()?
+        }
+    };
+    (secs > 0).then(|| Duration::from_secs(secs.min(MAX_RETRY_AFTER_SECS)))
 }
 
 /// Extract what we display; anything missing or malformed becomes `None`.
@@ -199,6 +216,25 @@ fn short_reason(e: &reqwest::Error) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn reads_retry_after_in_seconds_or_as_a_date() {
+        let now = DateTime::parse_from_rfc3339("2026-12-17T15:00:00Z")
+            .unwrap()
+            .to_utc();
+        assert_eq!(retry_after(" 120 ", now), Some(Duration::from_secs(120)));
+        assert_eq!(retry_after("0", now), None);
+        assert_eq!(
+            retry_after("999999999", now),
+            Some(Duration::from_secs(MAX_RETRY_AFTER_SECS))
+        );
+        assert_eq!(
+            retry_after("Thu, 17 Dec 2026 15:05:00 GMT", now),
+            Some(Duration::from_secs(300))
+        );
+        assert_eq!(retry_after("Thu, 17 Dec 2026 14:00:00 GMT", now), None);
+        assert_eq!(retry_after("soon", now), None);
+    }
 
     #[test]
     fn parses_known_shape_and_ignores_extras() {
