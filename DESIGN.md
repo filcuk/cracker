@@ -13,6 +13,7 @@
   - Undocumented, so lenient: ignored if missing or odd, if nothing in it parses as a session or week window, if `fetchedAtMs` is over a minute in the future, or if its `accountUuid` differs from the file's `oauthAccount.accountUuid` (another login). Read only, like every Claude file.
   - History: an adopted reading adds a `fetches` row with outcome `claude_code` at Claude Code's fetch time, and its usage row like a fetch.
 - **An account is a Claude config folder.** The default is `~/.claude`; others are set via `CLAUDE_CONFIG_DIR`.
+  - Detection (`accounts::detect`) lists folders with a credentials file. Each detected folder seen logged in is remembered in `seenDetected` (settings, by `poller::remember_detected`, saved only when the list changes), so when it logs out it stays listed and shows *Not logged in*, like an added folder. Folders that no longer exist are dropped from the list.
   - Token: `<dir>/.credentials.json` → `claudeAiOauth.accessToken`, `claudeAiOauth.expiresAt` (ms epoch).
   - Plan: same file, `claudeAiOauth.subscriptionType` (`pro`, `max`, …) plus the Max tier from `rateLimitTier` (`…_max_5x`/`…_max_20x`), shown as e.g. "Pro" or "Max 5x" after the account label (`· Pro`). Undocumented, so unknown values are shown capitalised and a missing one shows nothing. Read every poll pass (not only when a fetch is due), so it shows right after start.
   - Label: `oauthAccount.emailAddress` from `.claude.json`. For the default folder that file is `~/.claude.json`; for other folders it's `<dir>/.claude.json`. The user can override the label. The file can be large, so `claude_cache::load` keeps the parts used (`oauthAccount`, the usage reading) until its modification time or size changes.
@@ -133,6 +134,7 @@ Owned by `notify.rs`; settings under `notifications` in `settings.json`.
   - All usage figures are shown as text items in the menu.
   - *Show/Hide widget* is a menu item.
   - Left click toggles the widget only where the platform supports it (Windows).
+  - Without a tray at all (GNOME without the AppIndicator extension) closing the widget still hides it, so the widget's ✕ has a hover menu with *Hide to tray* and *Quit Cracker* (`quit_app`, the same `app.exit(0)` as the tray's *Quit*).
 - The tray tooltip is reliable only on Windows. Don't rely on it for information.
 - **Tray menu updates:**
   - The menu is rebuilt after each poll, but only when its content changed, because rebuilding closes an open menu on some platforms.

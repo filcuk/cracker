@@ -22,6 +22,7 @@
     onSettingsChanged,
     onUsageUpdated,
     openSettings,
+    quitApp,
     refreshNow,
     setKeepOnTop,
     type OnTop,
@@ -603,9 +604,25 @@
           <SettingsIcon size={14} />
           {#if update}<span class="badge" aria-hidden="true">!</span>{/if}
         </button>
-        <button class="icon" title="Hide to tray" aria-label="Hide to tray" onclick={() => appWindow.close()}>
-          <X size={14} />
-        </button>
+        <!-- Click: hide to the tray. Hover: also Quit (the only way out without a tray). -->
+        <HoverMenu
+          onroom={(px) => (menuRoom = px)}
+          sections={[
+            {
+              heading: "Window",
+              items: [
+                { label: "Hide to tray", onclick: () => appWindow.close() },
+                { label: "Quit Cracker", onclick: () => quitApp() },
+              ],
+            },
+          ]}
+        >
+          {#snippet trigger()}
+            <button class="icon" aria-label="Hide to tray" onclick={() => appWindow.close()}>
+              <X size={14} />
+            </button>
+          {/snippet}
+        </HoverMenu>
       </header>
 
       {#if snapshot === null}

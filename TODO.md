@@ -103,6 +103,8 @@ Open work and things that still need checking. See [AGENTS.md](AGENTS.md#todo) f
 - [ ] **Waiting sessions:** trigger a permission prompt in Claude Code (e.g. a Bash command not on the allowlist) and check the card shows `sessions 0 · 1 · …` with the waiting count in orange, and it goes back to working after approving. Check on Linux too (the `waiting` status was only seen in the Windows 2.1.x binary; it's undocumented). After a run on an old `history.sqlite3`, `PRAGMA user_version` is 3 and `session_counts` has a `waiting` column.
   - [ ] the card gets an orange outline while a session waits and none is working (blue once another session on the account is working, also when the waiting one came first: one waiting, then two working was seen staying orange before the outline was reworked; demo mode `sessions: { "active": 2, "waiting": 1 }`), stays expanded with *Auto-collapse*, and with *Auto-minimise* the widget goes full when a session starts waiting
   - [ ] *Claude needs input* alert: with its Desktop channel ticked, a permission prompt pops one alert and no *Claude finished*; approving and letting the turn end gives *Claude finished* once
+- [ ] **Logged-out detected accounts:** log in with a `~/.claude-*` folder, let one poll run (it's added to `seenDetected` in `settings.json`), then move its `.credentials.json` away: the card stays and shows *Not logged in*; put it back and it returns to normal. Deleting the folder removes the card and its `seenDetected` entry.
+- [ ] **Quit from the widget:** hover ✕: the menu shows *Hide to tray* and *Quit Cracker*; Quit exits (session counts are closed in the history as with the tray's Quit). Click on ✕ still hides.
 
 ## To do
 
@@ -110,8 +112,6 @@ Open work and things that still need checking. See [AGENTS.md](AGENTS.md#todo) f
 - [ ] **Code signing (Windows):** installers aren't signed, so SmartScreen warns on install. Needs a code-signing certificate and `bundle.windows` signing config in `tauri.conf.json` plus a CI secret.
 - [ ] **Auto-updater:** only an update *notification* exists (`updates.rs`). Installing updates needs `tauri-plugin-updater`, a signing key pair and a release feed (`latest.json`) published by `release.yml`.
 - [ ] **Later (from the v0.1.0 review):** known gaps not worth fixing before the first release:
-  - [ ] a detected account that logs out disappears instead of showing *Not logged in* (only added folders show it): decide which is wanted
-  - [ ] no way to quit when the tray icon is invisible (GNOME without the AppIndicator extension); document or don't hide on close then
   - [ ] a CI `tauri build --no-bundle` run, so bundle config errors show before a release tag
   - [ ] keyboard focus for mini-mode rings (their tooltip details can't be reached by keyboard)
   - [ ] shared CSS for the not-live dimming and trend styles repeated in `AccountCard` and `SessionRing`

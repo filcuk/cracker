@@ -113,6 +113,7 @@ export const getCharts = () => invoke<Charts>("get_charts");
 export const setShowCharts = (on: boolean) => invoke<void>("set_show_charts", { on });
 export const setChartLock = (id: string | null) => invoke<void>("set_chart_lock", { id });
 export const refreshNow = () => invoke<void>("refresh_now");
+export const quitApp = () => invoke<void>("quit_app");
 
 export const onUsageUpdated = (cb: (s: Snapshot) => void): Promise<UnlistenFn> =>
   listen<Snapshot>("usage-updated", (e) => cb(e.payload));

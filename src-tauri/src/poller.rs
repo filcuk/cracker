@@ -416,6 +416,7 @@ pub async fn run(poller: Arc<Poller>, app: AppHandle) {
             publish(&app, &snapshot);
             snapshot
         };
+        remember_detected(&app, &snapshot, &config.accounts.seen_detected);
         // SQLite writes off the async runtime (the transcript scan may hold
         // the connection for a while).
         let (recorded, at) = (snapshot.clone(), Utc::now());
@@ -763,6 +764,30 @@ fn to_cache(snapshot: &Snapshot, backoffs: &HashMap<String, Backoff>) -> Cache {
         })
         .collect();
     Cache { accounts }
+}
+
+/// Adds detected folders that are logged in to `seen_detected` and drops
+/// ones that no longer exist, so a folder that logs out stays listed as
+/// *Not logged in* (`accounts::detect`). Saves only when the list changes.
+fn remember_detected(app: &AppHandle, snapshot: &Snapshot, seen: &[PathBuf]) {
+    let fresh: Vec<PathBuf> = snapshot
+        .accounts
+        .iter()
+        .filter(|a| a.source == Source::Detected && a.status != Status::LoggedOut)
+        .map(|a| PathBuf::from(&a.dir))
+        .filter(|d| !seen.contains(d))
+        .collect();
+    if fresh.is_empty() && seen.iter().all(|d| d.is_dir()) {
+        return;
+    }
+    crate::settings::update(app, |s| {
+        s.seen_detected.retain(|d| d.is_dir());
+        for d in fresh {
+            if !s.seen_detected.contains(&d) {
+                s.seen_detected.push(d);
+            }
+        }
+    });
 }
 
 async fn poll_once(
