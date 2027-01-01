@@ -4,6 +4,20 @@ Notable changes per release, newest first. Keep entries short: the app's Setting
 
 Format: a `## [x.y.z] - YYYY-MM-DD` heading per release, then `- ` bullets in plain text (the app shows them as-is, without Markdown). An `## [Unreleased]` section is allowed and is skipped by the app.
 
+## [1.0.0] - 2027-01-01
+
+- The Week bar marks, with chevrons, the weekly usage you can't reach before it resets (an estimate from your history, allowing 8 hours of sleep a day; needs Track usage)
+- Charts: click a chart's pill to keep it, hover values show at once in the title row, and legends highlight their line
+- New charts: tokens per day by account with a 7-day average, tokens by model, and tokens per 1% by account and by model, with markers where it jumped (e.g. a limit change)
+- The cache misses chart is gone; chart margins fit their labels, and the heatmap lines up with the calendar
+- Figures from a refresh over 30 minutes ago fade and say how old they are (e.g. with auto-refresh off)
+- A found account that logs out stays listed as Not logged in instead of disappearing
+- Quit from the widget: hover the close button (for desktops without a tray icon)
+- Accounts refresh at the same time, so several offline accounts no longer take turns timing out
+- Clearer messages and timing: a refused login (HTTP 403) says No access to usage, and server wait times given as dates are honoured
+- More reliable session counts on Windows, and transcripts rewritten by Claude Code are read again
+- Demo mode shows sample charts
+
 ## [0.3.2] - 2026-12-27
 
 - New logo: a cracked doughnut chart shaped like a C, in the app, the tray and the widget title
