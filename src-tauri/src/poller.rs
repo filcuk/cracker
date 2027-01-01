@@ -259,7 +259,7 @@ impl Backoff {
             // A rejected login isn't retried sooner than usual: Claude Code
             // has to refresh it, which the next interval's read will see.
             // Only a success steps the rate-limit cooldown down.
-            Ok(_) | Err(FetchError::Unauthorized) => {
+            Ok(_) | Err(FetchError::Unauthorized | FetchError::Forbidden) => {
                 let penalty = match result {
                     Ok(_) => self.penalty.saturating_sub(1),
                     Err(_) => self.penalty,
@@ -416,6 +416,7 @@ pub async fn run(poller: Arc<Poller>, app: AppHandle) {
             publish(&app, &snapshot);
             snapshot
         };
+        remember_detected(&app, &snapshot, &config.accounts.seen_detected);
         // SQLite writes off the async runtime (the transcript scan may hold
         // the connection for a while).
         let (recorded, at) = (snapshot.clone(), Utc::now());
@@ -765,6 +766,30 @@ fn to_cache(snapshot: &Snapshot, backoffs: &HashMap<String, Backoff>) -> Cache {
     Cache { accounts }
 }
 
+/// Adds detected folders that are logged in to `seen_detected` and drops
+/// ones that no longer exist, so a folder that logs out stays listed as
+/// *Not logged in* (`accounts::detect`). Saves only when the list changes.
+fn remember_detected(app: &AppHandle, snapshot: &Snapshot, seen: &[PathBuf]) {
+    let fresh: Vec<PathBuf> = snapshot
+        .accounts
+        .iter()
+        .filter(|a| a.source == Source::Detected && a.status != Status::LoggedOut)
+        .map(|a| PathBuf::from(&a.dir))
+        .filter(|d| !seen.contains(d))
+        .collect();
+    if fresh.is_empty() && seen.iter().all(|d| d.is_dir()) {
+        return;
+    }
+    crate::settings::update(app, |s| {
+        s.seen_detected.retain(|d| d.is_dir());
+        for d in fresh {
+            if !s.seen_detected.contains(&d) {
+                s.seen_detected.push(d);
+            }
+        }
+    });
+}
+
 async fn poll_once(
     poller: &Poller,
     client: &reqwest::Client,
@@ -789,23 +814,47 @@ async fn poll_once(
         .map(|a| (a.id.clone(), a))
         .collect();
 
+    // All accounts at once, so N accounts offline take one timeout, not N.
+    let tasks: Vec<_> = accounts
+        .iter()
+        .map(|account| {
+            let account = account.clone();
+            let prev = previous.remove(&account.id);
+            let mut backoff = backoffs.remove(&account.id).unwrap_or_default();
+            let reading = claude_cache::read(&account.dir, &home, Utc::now());
+            let (client, config) = (client.clone(), config.clone());
+            tauri::async_runtime::spawn(async move {
+                let mut pass = AccountPass {
+                    id: account.id.clone(),
+                    ..AccountPass::default()
+                };
+                let usage = poll_account(
+                    &account,
+                    prev,
+                    &mut backoff,
+                    reading,
+                    &client,
+                    &config,
+                    forced,
+                    &mut pass,
+                )
+                .await;
+                (usage, backoff, pass)
+            })
+        })
+        .collect();
     let mut out = Vec::with_capacity(accounts.len());
     let mut passes = Vec::with_capacity(accounts.len());
-    for account in &accounts {
-        let prev = previous.remove(&account.id);
-        let backoff = backoffs.entry(account.id.clone()).or_default();
-        let mut pass = AccountPass {
-            id: account.id.clone(),
-            ..AccountPass::default()
-        };
-        let reading = claude_cache::read(&account.dir, &home, Utc::now());
-        out.push(
-            poll_account(
-                account, prev, backoff, reading, client, config, forced, &mut pass,
-            )
-            .await,
-        );
-        passes.push(pass);
+    // Awaited in account order, so the widget's order is unchanged.
+    for (account, task) in accounts.iter().zip(tasks) {
+        match task.await {
+            Ok((usage, backoff, pass)) => {
+                backoffs.insert(account.id.clone(), backoff);
+                out.push(usage);
+                passes.push(pass);
+            }
+            Err(e) => log::error!("{}: poll task failed: {e}", log_name(account)),
+        }
     }
     backoffs.retain(|id, _| accounts.iter().any(|a| &a.id == id));
     (out, passes)
@@ -841,7 +890,12 @@ async fn poll_account(
     entry.source = account.source;
     // Read every pass (a cheap local file), so the plan shows even when the
     // account isn't due for a fetch. The token is only used if it is.
-    let creds = credentials::read(&account.dir);
+    // Blocking: on Windows a read can wait briefly for Claude Code to finish
+    // writing the file (`credentials::read`).
+    let dir = account.dir.clone();
+    let creds = tauri::async_runtime::spawn_blocking(move || credentials::read(&dir))
+        .await
+        .unwrap_or_else(|e| Err(CredentialsError::Invalid(e.to_string())));
     entry.plan = creds.as_ref().ok().and_then(|c| c.plan.clone());
     pass.plan = creds.as_ref().ok().map(|c| Plan {
         subscription_type: c.subscription_type.clone(),
@@ -922,6 +976,11 @@ async fn poll_account(
             log::warn!("{name}: login rejected");
             entry.status = Status::Stale;
             entry.message = Some("Not authenticated".into());
+        }
+        Err(FetchError::Forbidden) => {
+            log::warn!("{name}: login has no access to usage (403)");
+            entry.status = Status::Stale;
+            entry.message = Some("No access to usage".into());
         }
         Err(e) => {
             let delay = retry.unwrap_or_default();

@@ -32,6 +32,9 @@ pub struct Settings {
     pub labels: HashMap<String, String>,
     /// Hidden account ids.
     pub hidden: Vec<String>,
+    /// Detected folders seen logged in, so one that logs out shows *Not
+    /// logged in* instead of disappearing (kept up to date by the poller).
+    pub seen_detected: Vec<PathBuf>,
     pub poll_interval_secs: u64,
     /// Fetch every `poll_interval_secs`; off: only on *Refresh now* (and
     /// once for an account never fetched). The interval is kept for turning
@@ -83,6 +86,7 @@ impl Default for Settings {
             manual_dirs: Vec::new(),
             labels: HashMap::new(),
             hidden: Vec::new(),
+            seen_detected: Vec::new(),
             poll_interval_secs: 180,
             auto_refresh: true,
             keep_on_top: OnTop::Always,
@@ -246,6 +250,7 @@ impl Settings {
                 manual_dirs: self.manual_dirs.clone(),
                 labels: self.labels.clone(),
                 hidden: self.hidden.iter().cloned().collect(),
+                seen_detected: self.seen_detected.clone(),
             },
         }
     }
@@ -470,6 +475,7 @@ mod tests {
             manual_dirs: vec!["/a".into()],
             labels: HashMap::from([("/a".into(), "Work".into())]),
             hidden: vec!["/b".into()],
+            seen_detected: vec!["/c".into()],
             poll_interval_secs: 120,
             auto_refresh: false,
             keep_on_top: OnTop::Working,
@@ -500,6 +506,7 @@ mod tests {
             manual_dirs: vec!["/a".into(), "".into(), "/a".into(), "/b".into()],
             labels: HashMap::from([("/a".into(), "  Work ".into()), ("/b".into(), "  ".into())]),
             hidden: vec!["/x".into(), "/x".into()],
+            seen_detected: Vec::new(),
             poll_interval_secs: 1,
             auto_refresh: true,
             keep_on_top: OnTop::Off,

@@ -43,7 +43,7 @@ src-tauri/               Rust backend (Tauri 2)
     charts.rs            Chart data for the widget (aggregates from the history)
     estimate.rs          Weekly % per session % from the history (for the unreachable-usage hatch)
     notify.rs            Alerts (Claude finished, limit resets) to ntfy / Apprise API / desktop popup / sound
-    demo.rs              Demo mode: dummy accounts from a JSON file (CRACKER_DEMO)
+    demo.rs              Demo mode: dummy accounts from a JSON file (CRACKER_DEMO), made-up chart history
     widget.rs            Widget window: always on top, mini mode, show/hide/toggle, auto-minimise countdown (paused on hover), fit to content around the anchor, saved placement (widget.json)
     tray.rs              Tray icon, per-account usage menu, click handling
     settings.rs          Persisted settings (JSON) + applying changes

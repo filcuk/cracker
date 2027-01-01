@@ -18,8 +18,10 @@
   interface Props {
     account: AccountUsage;
     now: Date;
+    /** How long figures from the latest poll count as live (`liveFor`). */
+    liveForMs?: number;
   }
-  let { account, now }: Props = $props();
+  let { account, now, liveForMs }: Props = $props();
 
   const SIZE = 34;
   const STROKE = 3.5;
@@ -30,7 +32,7 @@
   const pct = $derived(session ? Math.min(100, Math.max(0, session.percent)) : null);
   const trend = $derived(projection(session, SESSION_MS, now));
   const spent = $derived(pct !== null && pct >= 100);
-  const age = $derived(asOf(account, now));
+  const age = $derived(asOf(account, now, liveForMs));
 
   const text = $derived.by(() => {
     if (pct === null) return account.usage === null && account.status === "loading" ? "…" : "n/a";
@@ -54,14 +56,18 @@
   const dash = (p: number) => `${(C * p) / 100} ${C}`;
 </script>
 
+<!-- Focusable so keyboard and screen reader users reach the tooltip's details (aria-valuetext). -->
+<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <div
   class={["ring", { dim: age !== null || account.status === "stale" || account.status === "error" }]}
   {title}
+  tabindex="0"
   role="progressbar"
   aria-label="{account.label} session"
   aria-valuemin="0"
   aria-valuemax="100"
   aria-valuenow={pct ?? undefined}
+  aria-valuetext={title.split("\n").slice(1).join(". ") || text}
 >
   <svg width={SIZE} height={SIZE} viewBox="0 0 {SIZE} {SIZE}" aria-hidden="true">
     <g transform="rotate(-90 {SIZE / 2} {SIZE / 2})" fill="none" stroke-width={STROKE}>
@@ -84,9 +90,14 @@
     height: 34px;
     flex: none;
   }
+  .ring:focus-visible {
+    outline: 1px solid var(--ok);
+    outline-offset: 1px;
+    border-radius: 50%;
+  }
   .dim {
-    opacity: 0.5;
-    filter: saturate(0.25);
+    opacity: var(--not-live-opacity);
+    filter: saturate(var(--not-live-saturate));
   }
   .text {
     position: absolute;
@@ -107,7 +118,7 @@
     transition: stroke-dasharray 0.4s ease;
   }
   .trend {
-    opacity: 0.3;
+    opacity: var(--trend-opacity);
   }
   .normal { stroke: var(--ok); }
   .warning { stroke: var(--warn); }

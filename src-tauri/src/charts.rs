@@ -4,7 +4,7 @@
 //! leave Rust. See DESIGN.md ("Charts").
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use chrono::{DateTime, Datelike, Local, NaiveDate, NaiveTime, TimeDelta, TimeZone, Timelike, Utc};
 use rusqlite::{Connection, params_from_iter, types::Value};
@@ -160,7 +160,14 @@ pub async fn get_charts(app: AppHandle) -> Charts {
         .map(|a| a.id)
         .collect();
     tauri::async_runtime::spawn_blocking(move || {
-        build(&app.state::<History>(), &accounts, Utc::now(), &Local)
+        let now = Utc::now();
+        if crate::demo::path_from_env().is_some() {
+            // Made up once per run; the real history isn't read.
+            static DEMO: OnceLock<History> = OnceLock::new();
+            let history = DEMO.get_or_init(|| crate::demo::history(now));
+            return build(history, &accounts, now, &Local);
+        }
+        build(&app.state::<History>(), &accounts, now, &Local)
     })
     .await
     .unwrap_or_default()

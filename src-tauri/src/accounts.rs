@@ -5,7 +5,6 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
-use serde_json::Value;
 
 use crate::credentials::CREDENTIALS_FILE;
 
@@ -39,11 +38,15 @@ pub struct AccountOptions {
     pub labels: HashMap<String, String>,
     /// Account ids the user has hidden.
     pub hidden: HashSet<String>,
+    /// Detected folders seen logged in before; still listed (as logged out)
+    /// while they exist without credentials.
+    pub seen_detected: Vec<PathBuf>,
 }
 
-/// Folders that look like Claude config dirs (contain a credentials file).
+/// Folders that look like Claude config dirs (contain a credentials file),
+/// plus folders in `seen` that still exist (logged out since).
 /// Order: `~/.claude`, `$CLAUDE_CONFIG_DIR`, then `~/.claude-*` alphabetically.
-pub fn detect(home: &Path, env_config_dir: Option<&Path>) -> Vec<PathBuf> {
+pub fn detect(home: &Path, env_config_dir: Option<&Path>, seen: &[PathBuf]) -> Vec<PathBuf> {
     let mut found = vec![home.join(DEFAULT_DIR)];
     if let Some(env) = env_config_dir {
         found.push(env.to_path_buf());
@@ -64,14 +67,14 @@ pub fn detect(home: &Path, env_config_dir: Option<&Path>) -> Vec<PathBuf> {
     found.extend(extra);
     found
         .into_iter()
-        .filter(|d| d.join(CREDENTIALS_FILE).is_file())
+        .filter(|d| d.join(CREDENTIALS_FILE).is_file() || (seen.contains(d) && d.is_dir()))
         .collect()
 }
 
 /// Final, de-duplicated account list: detected folders, then manual ones.
 /// Hidden accounts are included (flagged) so settings can list them.
 pub fn resolve(home: &Path, env_config_dir: Option<&Path>, opts: &AccountOptions) -> Vec<Account> {
-    let detected = detect(home, env_config_dir)
+    let detected = detect(home, env_config_dir, &opts.seen_detected)
         .into_iter()
         .map(|d| (d, Source::Detected));
     let manual = opts
@@ -113,9 +116,8 @@ fn email_for(dir: &Path, home: &Path) -> Option<String> {
     crate::claude_cache::claude_json_paths(dir, home)
         .iter()
         .find_map(|p| {
-            let text = std::fs::read_to_string(p).ok()?;
-            let json: Value = serde_json::from_str(&text).ok()?;
-            json.pointer("/oauthAccount/emailAddress")?
+            crate::claude_cache::load(p)?
+                .pointer("/oauthAccount/emailAddress")?
                 .as_str()
                 .filter(|s| !s.is_empty())
                 .map(str::to_owned)
@@ -155,7 +157,7 @@ mod tests {
         fs::create_dir_all(h.join(".claude-empty")).unwrap(); // no credentials
         fs::write(h.join(".claude-file"), "").unwrap(); // not a dir
 
-        let found = detect(h, None);
+        let found = detect(h, None, &[]);
         assert_eq!(
             found,
             vec![
@@ -164,6 +166,19 @@ mod tests {
                 h.join(".claude-work")
             ]
         );
+    }
+
+    #[test]
+    fn keeps_seen_folders_that_logged_out() {
+        let home = tempfile::tempdir().unwrap();
+        let h = home.path();
+        make_account(&h.join(".claude-work"), None);
+        fs::create_dir_all(h.join(".claude-old")).unwrap(); // logged out
+        fs::create_dir_all(h.join(".claude-never")).unwrap(); // never logged in
+        let seen = [h.join(".claude-old"), h.join(".claude-gone")];
+
+        let found = detect(h, None, &seen);
+        assert_eq!(found, vec![h.join(".claude-old"), h.join(".claude-work")]);
     }
 
     #[test]
@@ -205,6 +220,7 @@ mod tests {
             manual_dirs: vec![other.path().to_path_buf(), h.join(".claude-work")],
             labels: HashMap::from([(default_id.clone(), "Personal".into())]),
             hidden: HashSet::from([work_id]),
+            ..AccountOptions::default()
         };
         let accounts = resolve(h, Some(&h.join(".claude")), &opts);
         let summary: Vec<_> = accounts

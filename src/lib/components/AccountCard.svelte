@@ -17,12 +17,14 @@
   interface Props {
     account: AccountUsage;
     now: Date;
+    /** How long figures from the latest poll count as live (`liveFor`). */
+    liveForMs?: number;
     /** Just the name, time to session reset and % (no session counts, bars or note; the note moves to the tooltip). */
     compact?: boolean;
     /** Makes the card clickable (expand/collapse it). */
     onToggle?: () => void;
   }
-  let { account, now, compact = false, onToggle }: Props = $props();
+  let { account, now, liveForMs, compact = false, onToggle }: Props = $props();
 
   function key(e: KeyboardEvent) {
     if (e.key === "Enter" || e.key === " ") {
@@ -34,7 +36,7 @@
   const session = $derived(account.usage?.session ?? null);
   const week = $derived(account.usage?.week ?? null);
   const hasData = $derived(account.usage !== null);
-  const age = $derived(asOf(account, now));
+  const age = $derived(asOf(account, now, liveForMs));
   const note = $derived([account.message, age].filter(Boolean).join(" · "));
   /** One outline at a time: working wins over waiting. */
   const outline = $derived(
@@ -193,8 +195,8 @@
   /* Figures not from the latest poll: washed-out bars and values. */
   .dim :global(.track),
   .dim :global(.value) {
-    opacity: 0.5;
-    filter: saturate(0.25);
+    opacity: var(--not-live-opacity);
+    filter: saturate(var(--not-live-saturate));
   }
   .note {
     margin: 0;

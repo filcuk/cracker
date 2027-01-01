@@ -8,6 +8,11 @@
   --ok: #4fa3f7;
   --warn: #f0a83a;
   --crit: #ef5350;
+  /* Figures not from the latest poll (cards and mini rings). */
+  --not-live-opacity: 0.5;
+  --not-live-saturate: 0.25;
+  /* The burn-trend layer behind a bar or ring. */
+  --trend-opacity: 0.3;
   font-family: system-ui, -apple-system, "Segoe UI", Ubuntu, sans-serif;
   color: var(--text);
 }

@@ -60,3 +60,8 @@ jobs:
 
       - name: Rust tests
         run: cargo test --manifest-path src-tauri/Cargo.toml
+
+      # Catches tauri.conf.json and build config errors before a release tag
+      # (debug and unbundled, to keep it quick; release.yml does the full build).
+      - name: Tauri build
+        run: npm run tauri -- build --debug --no-bundle

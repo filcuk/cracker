@@ -22,6 +22,7 @@
     onSettingsChanged,
     onUsageUpdated,
     openSettings,
+    quitApp,
     refreshNow,
     setKeepOnTop,
     type OnTop,
@@ -47,7 +48,7 @@
   import X from "@lucide/svelte/icons/x";
   import HoverMenu from "#lib/components/HoverMenu.svelte";
   import { INTERVALS } from "#lib/options.ts";
-  import { formatCountdown, time } from "#lib/format.ts";
+  import { formatCountdown, liveFor, time } from "#lib/format.ts";
   import CountdownRing from "#lib/components/CountdownRing.svelte";
   import {
     type Cycle,
@@ -85,6 +86,8 @@
   let autoMode = $state<AutoMode>("off");
   let autoRefresh = $state(true);
   let pollIntervalSecs = $state(0);
+  /** Older figures get an "updated … ago" note and fade, even without an error. */
+  const liveForMs = $derived(liveFor(autoRefresh, pollIntervalSecs));
   /** Collapse idle accounts this long after they stop working. */
   let collapseDelaySecs = $state(0);
   let version = $state("");
@@ -462,7 +465,7 @@
         <span class="empty">No accounts</span>
       {:else}
         {#each snapshot.accounts as account (account.id)}
-          <SessionRing {account} {now} />
+          <SessionRing {account} {now} {liveForMs} />
         {/each}
       {/if}
       <button class="icon" title="Full view" aria-label="Leave mini mode" onclick={() => setMiniMode(false)}>
@@ -601,9 +604,25 @@
           <SettingsIcon size={14} />
           {#if update}<span class="badge" aria-hidden="true">!</span>{/if}
         </button>
-        <button class="icon" title="Hide to tray" aria-label="Hide to tray" onclick={() => appWindow.close()}>
-          <X size={14} />
-        </button>
+        <!-- Click: hide to the tray. Hover: also Quit (the only way out without a tray). -->
+        <HoverMenu
+          onroom={(px) => (menuRoom = px)}
+          sections={[
+            {
+              heading: "Window",
+              items: [
+                { label: "Hide to tray", onclick: () => appWindow.close() },
+                { label: "Quit Cracker", onclick: () => quitApp() },
+              ],
+            },
+          ]}
+        >
+          {#snippet trigger()}
+            <button class="icon" aria-label="Hide to tray" onclick={() => appWindow.close()}>
+              <X size={14} />
+            </button>
+          {/snippet}
+        </HoverMenu>
       </header>
 
       {#if snapshot === null}
@@ -616,6 +635,7 @@
           <AccountCard
             {account}
             {now}
+            {liveForMs}
             compact={isCompact(account)}
             onToggle={() => toggleCompact(account)}
           />

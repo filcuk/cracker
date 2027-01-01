@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_autostart::ManagerExt as _;
-use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
 
 use crate::accounts::{self, Source};
 use crate::credentials::CREDENTIALS_FILE;
@@ -199,27 +199,46 @@ pub fn set_autostart(app: AppHandle, enabled: bool) -> Result<SettingsView, Stri
     Ok(view(&app))
 }
 
-/// Native folder picker; `None` if cancelled.
-#[tauri::command]
-pub async fn pick_folder(app: AppHandle) -> Option<String> {
+/// Shows a native dialog over the Settings window and waits for the
+/// chosen path as a string; `None` if cancelled. `setup` sets the title and
+/// filters; `open` shows it (`pick_folder` or `pick_file`).
+async fn pick(
+    app: &AppHandle,
+    setup: impl FnOnce(FileDialogBuilder<tauri::Wry>) -> FileDialogBuilder<tauri::Wry>,
+    open: impl FnOnce(FileDialogBuilder<tauri::Wry>, Box<dyn FnOnce(Option<FilePath>) + Send>),
+) -> Option<String> {
     let (tx, rx) = tokio::sync::oneshot::channel();
-    let mut dialog = app
-        .dialog()
-        .file()
-        .set_title("Choose a Claude config folder");
-    if let Some(home) = dirs::home_dir() {
-        dialog = dialog.set_directory(home);
-    }
+    let mut dialog = setup(app.dialog().file());
     if let Some(win) = app.get_webview_window(WINDOW) {
         dialog = dialog.set_parent(&win);
     }
-    dialog.pick_folder(move |path| {
-        let _ = tx.send(path);
-    });
+    open(
+        dialog,
+        Box::new(move |path| {
+            let _ = tx.send(path);
+        }),
+    );
     let path = rx.await.ok().flatten()?;
     path.into_path()
         .ok()
         .map(|p| p.to_string_lossy().into_owned())
+}
+
+/// Native folder picker; `None` if cancelled.
+#[tauri::command]
+pub async fn pick_folder(app: AppHandle) -> Option<String> {
+    pick(
+        &app,
+        |d| {
+            let d = d.set_title("Choose a Claude config folder");
+            match dirs::home_dir() {
+                Some(home) => d.set_directory(home),
+                None => d,
+            }
+        },
+        |d, done| d.pick_folder(done),
+    )
+    .await
 }
 
 /// File picker for a custom notification sound. The choice is saved here,
@@ -228,20 +247,15 @@ pub async fn pick_folder(app: AppHandle) -> Option<String> {
 /// picked.
 #[tauri::command]
 pub async fn pick_sound_file(app: AppHandle) -> Option<String> {
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    let mut dialog = app
-        .dialog()
-        .file()
-        .set_title("Choose a notification sound")
-        .add_filter("Audio", &crate::notify::SOUND_EXTENSIONS);
-    if let Some(win) = app.get_webview_window(WINDOW) {
-        dialog = dialog.set_parent(&win);
-    }
-    dialog.pick_file(move |path| {
-        let _ = tx.send(path);
-    });
-    let path = rx.await.ok().flatten()?;
-    let path = path.into_path().ok()?.to_string_lossy().into_owned();
+    let path = pick(
+        &app,
+        |d| {
+            d.set_title("Choose a notification sound")
+                .add_filter("Audio", &crate::notify::SOUND_EXTENSIONS)
+        },
+        |d, done| d.pick_file(done),
+    )
+    .await?;
     settings::update(&app, |s| {
         s.notifications.sound.custom_file = Some(path.clone());
         s.notifications.sound.choice = crate::notify::CUSTOM_SOUND.into();

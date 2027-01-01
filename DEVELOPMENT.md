@@ -74,6 +74,8 @@ npm run demo -- demo/my-values.json     # your own file
 scripts/screenshot-linux.sh             # then take the screenshot
 ```
 
+The charts show made-up history for the first two accounts (26 weeks of tokens, usage, week peaks and session activity, with a model switch and a limit change 10 days ago), generated in memory from a fixed seed; the real history isn't read or written.
+
 Quit any running Cracker first; a second instance only shows the first one's widget. Settings (mini mode, transparency, position) still apply and are saved as usual.
 
 File format (every field optional; times in minutes relative to launch, so the burn trend looks the same every time):
@@ -147,7 +149,7 @@ Output: `src-tauri/target/release/bundle/`. On Linux, AppImageLauncher intercept
 
 | Workflow | Trigger | What it does |
 |---|---|---|
-| `.github/workflows/ci.yml` | push to `main`, PRs, manual | Type check, frontend build, `cargo fmt --check`, clippy, tests, on Ubuntu 22.04 and Windows |
+| `.github/workflows/ci.yml` | push to `main`, PRs, manual | Type check, frontend build, `cargo fmt --check`, clippy, tests and a debug `tauri build --no-bundle` (catches config errors before a release tag), on Ubuntu 22.04 and Windows |
 | `.github/workflows/release.yml` | tag `v*`, manual | Builds installers with `tauri-action` on both OSes. A tag creates a **draft** GitHub release with the files; a manual run only uploads workflow artifacts |
 
 ### Releasing

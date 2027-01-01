@@ -20,8 +20,9 @@ use crate::usage::{FetchError, Usage, Window};
 pub const FILE: &str = "history.sqlite3";
 /// Stored in `PRAGMA user_version`; bump with a migration when the schema changes.
 /// v2 only added tables, which `SCHEMA` creates on an older file; v3 added
-/// `session_counts.waiting`, v4 `usage.week_elsewhere` (see `migrate`).
-const SCHEMA_VERSION: i64 = 4;
+/// `session_counts.waiting`, v4 `usage.week_elsewhere`, v5
+/// `transcript_files.head` (see `migrate`).
+const SCHEMA_VERSION: i64 = 5;
 
 /// Window kinds for the session and weekly limits; extra windows use their
 /// field name in the usage response (e.g. `seven_day_opus`).
@@ -135,7 +136,10 @@ const SCHEMA: &str = "
     CREATE TABLE IF NOT EXISTS transcript_files (
         path    TEXT    PRIMARY KEY,
         account TEXT    NOT NULL,
-        offset  INTEGER NOT NULL
+        offset  INTEGER NOT NULL,
+        -- Hash of the file's first line (`transcripts::head`), to spot a
+        -- rewritten file; NULL if unknown.
+        head    INTEGER
     );
 ";
 
@@ -168,8 +172,8 @@ pub enum FetchOutcome {
     Ok,
     /// 429, with the server's Retry-After if given.
     RateLimited(Option<Duration>),
-    /// 401/403: token rejected.
-    Unauthorized,
+    /// 401 or 403 (the status): token rejected, or no access to usage.
+    Unauthorized(u16),
     /// Other HTTP error status.
     Http(u16),
     /// Didn't reach the server (DNS, connection, timeout).
@@ -188,7 +192,8 @@ impl FetchOutcome {
         match result {
             Ok(_) => Self::Ok,
             Err(FetchError::RateLimited(retry)) => Self::RateLimited(*retry),
-            Err(FetchError::Unauthorized) => Self::Unauthorized,
+            Err(FetchError::Unauthorized) => Self::Unauthorized(401),
+            Err(FetchError::Forbidden) => Self::Unauthorized(403),
             Err(FetchError::Http(code)) => Self::Http(*code),
             Err(FetchError::Network(_)) => Self::Network,
             Err(FetchError::Parse) => Self::Parse,
@@ -204,7 +209,7 @@ impl FetchOutcome {
                 Some(429),
                 retry.map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX)),
             ),
-            Self::Unauthorized => ("unauthorized", None, None),
+            Self::Unauthorized(code) => ("unauthorized", Some(code), None),
             Self::Http(code) => ("http", Some(code), None),
             Self::Network => ("network", None, None),
             Self::Parse => ("parse", None, None),
@@ -226,6 +231,15 @@ pub struct Plan {
 pub(crate) struct OpenWindow {
     pub resets_at: i64,
     pub peak: f64,
+}
+
+/// How far a transcript file was read.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ReadTo {
+    /// Bytes read (always at a line end).
+    pub offset: u64,
+    /// Hash of the first line then (`transcripts::head`); `None` if unknown.
+    pub head: Option<i64>,
 }
 
 pub struct History {
@@ -259,7 +273,25 @@ impl History {
                 .inspect_err(|e| log::warn!("usage history disabled ({}): {e}", path.display()))
                 .ok()
         });
-        let history = Self {
+        let history = Self::with(conn, retention_days);
+        history.prune(Utc::now());
+        history
+    }
+
+    /// A history kept in memory, for demo mode's charts (`demo::history`).
+    pub fn in_memory() -> Self {
+        let conn = Connection::open_in_memory()
+            .and_then(|c| {
+                c.execute_batch(SCHEMA)?;
+                Ok(c)
+            })
+            .inspect_err(|e| log::warn!("demo history disabled: {e}"))
+            .ok();
+        Self::with(conn, 0)
+    }
+
+    fn with(conn: Option<Connection>, retention_days: u32) -> Self {
+        Self {
             conn: Mutex::new(conn),
             retention_days: AtomicU32::new(retention_days),
             track_usage: AtomicBool::new(true),
@@ -269,9 +301,16 @@ impl History {
             plans: Mutex::new(HashMap::new()),
             sessions: Mutex::new(HashMap::new()),
             pruned_at: Mutex::new(None),
-        };
-        history.prune(Utc::now());
-        history
+        }
+    }
+
+    /// Writes rows directly, in one transaction (demo data).
+    pub(crate) fn seed(&self, f: impl FnOnce(&Connection) -> rusqlite::Result<()>) {
+        self.with_conn("seed demo history", |c| {
+            let tx = c.unchecked_transaction()?;
+            f(&tx)?;
+            tx.commit()
+        });
     }
 
     /// Appends one fetch (session, week and any extra windows), records the
@@ -496,17 +535,22 @@ impl History {
     }
 
     /// How far each of the account's transcript files has been read (bytes).
-    pub fn transcript_offsets(&self, account: &str) -> HashMap<String, u64> {
+    pub fn transcript_offsets(&self, account: &str) -> HashMap<String, ReadTo> {
         let mut out = HashMap::new();
         self.with_conn("read transcript offsets", |c| {
             let mut stmt =
-                c.prepare("SELECT path, offset FROM transcript_files WHERE account = ?1")?;
+                c.prepare("SELECT path, offset, head FROM transcript_files WHERE account = ?1")?;
             let rows = stmt.query_map(params![account], |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, Option<i64>>(2)?,
+                ))
             })?;
             for row in rows {
-                let (path, offset) = row?;
-                out.insert(path, u64::try_from(offset).unwrap_or(0));
+                let (path, offset, head) = row?;
+                let offset = u64::try_from(offset).unwrap_or(0);
+                out.insert(path, ReadTo { offset, head });
             }
             Ok(())
         });
@@ -516,7 +560,7 @@ impl History {
     /// Adds the token rows read from one transcript file and its new offset,
     /// in one transaction so a crash can't skip or double-count lines. A
     /// message seen before keeps the larger of each count. Session tracking only.
-    pub fn record_transcript(&self, account: &str, path: &str, offset: u64, rows: &[TokenRow]) {
+    pub fn record_transcript(&self, account: &str, path: &str, read: ReadTo, rows: &[TokenRow]) {
         if !self.tracks_sessions() {
             return;
         }
@@ -566,9 +610,15 @@ impl History {
                 }
             }
             tx.execute(
-                "INSERT INTO transcript_files (path, account, offset) VALUES (?1, ?2, ?3)
-                 ON CONFLICT (path) DO UPDATE SET account = excluded.account, offset = excluded.offset",
-                params![path, account, i64::try_from(offset).unwrap_or(i64::MAX)],
+                "INSERT INTO transcript_files (path, account, offset, head) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT (path) DO UPDATE SET account = excluded.account,
+                    offset = excluded.offset, head = excluded.head",
+                params![
+                    path,
+                    account,
+                    i64::try_from(read.offset).unwrap_or(i64::MAX),
+                    read.head
+                ],
             )?;
             tx.commit()
         });
@@ -759,6 +809,9 @@ fn migrate(conn: &Connection, version: i64) -> rusqlite::Result<()> {
     }
     if version < 4 && !has_column(conn, "usage", "week_elsewhere")? {
         conn.execute_batch("ALTER TABLE usage ADD COLUMN week_elsewhere REAL")?;
+    }
+    if version < 5 && !has_column(conn, "transcript_files", "head")? {
+        conn.execute_batch("ALTER TABLE transcript_files ADD COLUMN head INTEGER")?;
     }
     Ok(())
 }
@@ -1035,6 +1088,34 @@ mod tests {
     }
 
     #[test]
+    fn adds_head_to_a_version_4_transcript_table() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE);
+        {
+            let c = Connection::open(&path).unwrap();
+            c.execute_batch(
+                "CREATE TABLE transcript_files (path TEXT PRIMARY KEY, account TEXT NOT NULL,
+                    offset INTEGER NOT NULL);
+                 INSERT INTO transcript_files VALUES ('/t.jsonl', '/a', 40);
+                 PRAGMA user_version = 4;",
+            )
+            .unwrap();
+        }
+        let h = History::open(Some(dir.path().into()), 0);
+        let read = ReadTo {
+            offset: 40,
+            head: None,
+        };
+        assert_eq!(h.transcript_offsets("/a")["/t.jsonl"], read);
+        let read = ReadTo {
+            offset: 80,
+            head: Some(-5),
+        };
+        h.record_transcript("/a", "/t.jsonl", read, &[]);
+        assert_eq!(h.transcript_offsets("/a")["/t.jsonl"], read);
+    }
+
+    #[test]
     fn adds_waiting_to_a_version_2_file() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(FILE);
@@ -1116,7 +1197,11 @@ mod tests {
             ("rate_limited", Some(429), Some(30))
         );
         assert_eq!(of(FetchError::RateLimited(None)).2, None);
-        assert_eq!(of(FetchError::Unauthorized).0, "unauthorized");
+        assert_eq!(
+            of(FetchError::Unauthorized),
+            ("unauthorized", Some(401), None)
+        );
+        assert_eq!(of(FetchError::Forbidden), ("unauthorized", Some(403), None));
         assert_eq!(of(FetchError::Http(503)), ("http", Some(503), None));
         assert_eq!(of(FetchError::Network("x".into())).0, "network");
         assert_eq!(of(FetchError::Parse).0, "parse");

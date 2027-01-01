@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::SystemTime;
 
 use chrono::{DateTime, TimeDelta, Utc};
@@ -31,6 +32,52 @@ pub fn claude_json_paths(dir: &Path, home: &Path) -> Vec<PathBuf> {
     paths
 }
 
+/// Parsed `.claude.json` files, kept until the file's modification time or
+/// size changes (the file can be large and is read for every account on
+/// every pass).
+static PARSED: LazyLock<Mutex<Parsed>> = LazyLock::new(Mutex::default);
+
+/// Per file: when it was parsed (modification time and size) and the result.
+type Parsed = HashMap<PathBuf, (Stamp, Arc<Value>)>;
+/// A file's modification time and size.
+type Stamp = (SystemTime, u64);
+
+/// The parts of a `.claude.json` Cracker uses (`oauthAccount` and the usage
+/// reading), parsed again only when the file changed. `None` if it's missing
+/// or unreadable.
+pub fn load(path: &Path) -> Option<Arc<Value>> {
+    let meta = std::fs::metadata(path).ok()?;
+    let stamp = meta.modified().ok().map(|t| (t, meta.len()));
+    if let Some(stamp) = stamp
+        && let Some((seen, json)) = PARSED.lock().unwrap().get(path)
+        && *seen == stamp
+    {
+        return Some(json.clone());
+    }
+    let parsed = std::fs::read_to_string(path)
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .map(|full| {
+            let mut kept = serde_json::Map::new();
+            for key in ["oauthAccount", FIELD] {
+                if let Some(v) = full.get(key) {
+                    kept.insert(key.to_owned(), v.clone());
+                }
+            }
+            Arc::new(Value::Object(kept))
+        });
+    let mut cache = PARSED.lock().unwrap();
+    match (&parsed, stamp) {
+        (Some(json), Some(stamp)) => {
+            cache.insert(path.to_owned(), (stamp, json.clone()));
+        }
+        _ => {
+            cache.remove(path);
+        }
+    }
+    parsed
+}
+
 /// A usage reading Claude Code made.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Reading {
@@ -47,7 +94,7 @@ pub fn read(dir: &Path, home: &Path, now: DateTime<Utc>) -> Option<Reading> {
 }
 
 fn read_file(path: &Path, now: DateTime<Utc>) -> Option<Reading> {
-    let json: Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
+    let json = load(path)?;
     parse(&json, now)
 }
 
@@ -107,10 +154,7 @@ impl Watch {
                 if prev.is_some_and(|(t, _)| t == mtime) {
                     continue;
                 }
-                let json = std::fs::read_to_string(&path)
-                    .ok()
-                    .and_then(|t| serde_json::from_str::<Value>(&t).ok());
-                let at = json
+                let at = load(&path)
                     .as_ref()
                     .and_then(|j| j.get(FIELD))
                     .and_then(fetched_at);
@@ -132,6 +176,30 @@ impl Watch {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn load_keeps_a_parse_until_the_file_changes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join(FILE);
+        let email = |v: &Value| v.pointer("/oauthAccount/emailAddress").cloned();
+        std::fs::write(
+            &path,
+            r#"{"oauthAccount":{"emailAddress":"a@x"},"projects":{"big":1}}"#,
+        )
+        .unwrap();
+        let first = load(&path).unwrap();
+        assert_eq!(email(&first), Some(json!("a@x")));
+        // Only the used parts are kept.
+        assert!(first.get("projects").is_none());
+        assert!(Arc::ptr_eq(&first, &load(&path).unwrap()));
+
+        std::fs::write(&path, r#"{"oauthAccount":{"emailAddress":"bb@x"}}"#).unwrap();
+        assert_eq!(email(&load(&path).unwrap()), Some(json!("bb@x")));
+        std::fs::write(&path, "not json").unwrap();
+        assert!(load(&path).is_none());
+        std::fs::remove_file(&path).unwrap();
+        assert!(load(&path).is_none());
+    }
 
     const NOW_MS: i64 = 1_797_579_017_291;
 

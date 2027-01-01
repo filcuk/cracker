@@ -102,6 +102,13 @@ fn set_chart_lock(app: AppHandle, id: Option<String>) {
     settings::update(&app, |s| s.chart_lock = id);
 }
 
+/// Quits the app, as the tray's *Quit* does (the widget's close menu; the
+/// only way out where there's no tray, e.g. GNOME without AppIndicator).
+#[tauri::command]
+fn quit_app(app: AppHandle) {
+    app.exit(0);
+}
+
 #[tauri::command]
 fn set_auto_mode(app: AppHandle, mode: settings::AutoMode) {
     widget::set_auto_mode(&app, mode);
@@ -176,6 +183,7 @@ pub fn run() {
             set_auto_mode,
             set_show_charts,
             set_chart_lock,
+            quit_app,
             set_poll_interval,
             set_hovered,
             fit_widget,
