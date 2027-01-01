@@ -4,6 +4,7 @@ mod charts;
 mod claude_cache;
 mod credentials;
 mod demo;
+mod estimate;
 mod history;
 mod notify;
 mod poller;
@@ -95,6 +96,12 @@ fn set_show_charts(app: AppHandle, on: bool) {
     settings::update(&app, |s| s.show_charts = on);
 }
 
+/// Chart locked in the charts panel (`None`: unlocked).
+#[tauri::command]
+fn set_chart_lock(app: AppHandle, id: Option<String>) {
+    settings::update(&app, |s| s.chart_lock = id);
+}
+
 #[tauri::command]
 fn set_auto_mode(app: AppHandle, mode: settings::AutoMode) {
     widget::set_auto_mode(&app, mode);
@@ -168,6 +175,7 @@ pub fn run() {
             set_mini_mode,
             set_auto_mode,
             set_show_charts,
+            set_chart_lock,
             set_poll_interval,
             set_hovered,
             fit_widget,

@@ -8,6 +8,7 @@
     formatTimeLeft,
     formatTimeUntil,
     SESSION_MS,
+    weeklyReach,
     WEEK_MS,
   } from "#lib/format.ts";
   import RollingText from "#lib/components/RollingText.svelte";
@@ -91,6 +92,7 @@
         detail={formatTimeLeft(week?.resetsAt ?? null, now)}
         durationMs={WEEK_MS}
         {now}
+        reach={weeklyReach(account.usage, account.weekPerSession, now)}
         barAbove
       />
     </div>

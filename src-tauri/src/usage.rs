@@ -16,6 +16,11 @@ const BETA_HEADER: &str = "oauth-2025-04-20";
 /// extra limit (e.g. a per-model weekly one), kept for the history only.
 const SESSION_KEY: &str = "five_hour";
 const WEEK_KEY: &str = "seven_day";
+/// The weekly limit split by where it was used (`rows`: `key`,
+/// `percent_of_limit`), e.g. Claude Code, chats, Cowork.
+const BREAKDOWN_KEY: &str = "seven_day_breakdown";
+/// The breakdown row for Claude Code (any computer).
+const CLAUDE_CODE_ROW: &str = "claude_code";
 
 /// One limit window (session or week).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -38,6 +43,10 @@ pub struct Usage {
     /// (not sent to the frontend or cached).
     #[serde(skip)]
     pub extra: Vec<(String, Window)>,
+    /// Weekly limit % used outside Claude Code (chats, Cowork, other), from
+    /// `seven_day_breakdown`; `None` without one. History only, like `extra`.
+    #[serde(skip)]
+    pub week_elsewhere: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -107,11 +116,12 @@ pub fn parse(json: &Value) -> Usage {
     let mut extra = Vec::new();
     if let Some(obj) = json.as_object() {
         for (key, value) in obj {
-            if key == SESSION_KEY || key == WEEK_KEY {
+            if key == SESSION_KEY || key == WEEK_KEY || key == BREAKDOWN_KEY {
                 continue;
             }
-            note_unknown_key(key);
-            if let Some(w) = window(Some(value)) {
+            let w = window(Some(value));
+            note_unknown_key(key, w.is_some());
+            if let Some(w) = w {
                 extra.push((key.clone(), w));
             }
         }
@@ -120,17 +130,42 @@ pub fn parse(json: &Value) -> Usage {
         session: window(json.get(SESSION_KEY)),
         week: window(json.get(WEEK_KEY)),
         extra,
+        week_elsewhere: elsewhere(json.get(BREAKDOWN_KEY)),
     }
 }
 
-/// Logs each top-level field we don't show, once per run (name only), so
-/// new fields in the undocumented response get noticed.
-fn note_unknown_key(key: &str) {
+/// Logs each top-level field we don't show, once per run (name only): at
+/// info level when it holds a limit window (new limits get noticed), else
+/// at debug (most are `null` feature flags or billing details).
+fn note_unknown_key(key: &str, is_window: bool) {
     static SEEN: Mutex<Option<HashSet<String>>> = Mutex::new(None);
     let mut seen = SEEN.lock().unwrap();
     if seen.get_or_insert_default().insert(key.to_owned()) {
-        log::info!("usage response has field `{key}`");
+        if is_window {
+            log::info!("usage response has an extra limit window `{key}`");
+        } else {
+            log::debug!("usage response has field `{key}`");
+        }
     }
+}
+
+/// Weekly % used outside Claude Code: the sum of the other breakdown rows'
+/// `percent_of_limit`. `None` unless there's a `rows` list with a Claude
+/// Code row and readable numbers.
+fn elsewhere(v: Option<&Value>) -> Option<f64> {
+    let rows = v?.get("rows")?.as_array()?;
+    let mut has_claude_code = false;
+    let mut sum = 0.0;
+    for row in rows {
+        let key = row.get("key").and_then(Value::as_str)?;
+        let percent = row.get("percent_of_limit").and_then(Value::as_f64)?;
+        if key == CLAUDE_CODE_ROW {
+            has_claude_code = true;
+        } else {
+            sum += percent;
+        }
+    }
+    has_claude_code.then_some(sum.clamp(0.0, 100.0))
 }
 
 fn window(v: Option<&Value>) -> Option<Window> {
@@ -184,6 +219,29 @@ mod tests {
         );
         assert_eq!(u.week.unwrap().percent, 75.0);
         assert!(u.extra.is_empty(), "null and non-window fields are skipped");
+        assert_eq!(u.week_elsewhere, None);
+    }
+
+    #[test]
+    fn reads_the_weekly_breakdown() {
+        let v = json!({
+            "seven_day_breakdown": {"as_of": "2026-12-31T20:42:03+00:00", "rows": [
+                {"key": "claude_code", "display_name": "Claude Code", "percent": 80, "percent_of_limit": 24},
+                {"key": "chat", "percent": 15, "percent_of_limit": 4.5},
+                {"key": "cowork", "percent": 5, "percent_of_limit": 1.5},
+                {"key": "other", "percent": 0, "percent_of_limit": 0}
+            ]}
+        });
+        let u = parse(&v);
+        assert_eq!(u.week_elsewhere, Some(6.0));
+        assert!(u.extra.is_empty(), "not an extra window");
+        // No Claude Code row, or a malformed one: unknown.
+        let v = json!({"seven_day_breakdown": {"rows": [{"key": "chat", "percent_of_limit": 1}]}});
+        assert_eq!(parse(&v).week_elsewhere, None);
+        let v = json!({"seven_day_breakdown": {"rows": [
+            {"key": "claude_code", "percent_of_limit": 1}, {"key": "chat", "percent_of_limit": "x"}
+        ]}});
+        assert_eq!(parse(&v).week_elsewhere, None);
     }
 
     #[test]

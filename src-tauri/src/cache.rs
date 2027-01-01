@@ -75,6 +75,7 @@ mod tests {
                         }),
                         week: None,
                         extra: Vec::new(),
+                        week_elsewhere: None,
                     }),
                     updated_at: Some(Utc::now()),
                     fetched_at: Some(Utc::now()),

@@ -12,7 +12,8 @@
       "plan": "Pro",
       "sessions": { "active": 0, "idle": 1 },
       "session": { "percent": 44, "resetsInMins": 150 },
-      "week": { "percent": 52, "resetsInMins": 4320 }
+      "week": { "percent": 52, "resetsInMins": 4320 },
+      "weekPerSession": 0.03
     }
   ]
 }

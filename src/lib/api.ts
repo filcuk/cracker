@@ -41,6 +41,9 @@ export interface AccountUsage {
   /** The last fetch was rate limited (status is then "error"). */
   rateLimited: boolean;
   sessions: SessionCounts;
+  /** Weekly % one session % costs, learned from the usage history; null
+   *  without enough history or with *Track usage* off. */
+  weekPerSession: number | null;
 }
 
 export interface Snapshot {
@@ -60,6 +63,21 @@ export interface DayTokens {
   tokens: number;
 }
 
+/** Tokens per 1% of the session limit on `day` for the series `key` (an
+ *  account id or a model id). */
+export interface PerPercent {
+  day: string;
+  key: string;
+  tokens: number;
+}
+
+/** From `day`, the series `key`'s tokens per 1% moved by `factor`. */
+export interface PerPercentChange {
+  day: string;
+  key: string;
+  factor: number;
+}
+
 /** Chart data (see src-tauri/src/charts.rs), for the snapshot's accounts. */
 export interface Charts {
   /** Which history toggles are on (Settings › History). */
@@ -77,13 +95,23 @@ export interface Charts {
   /** Top 6 projects, last 30 days; `name` is the short form of `folder`. */
   projects: { name: string; folder: string; tokens: number }[];
   /** Estimated tokens per 1% of the session limit, per day and account. */
-  perPercent: { day: string; account: string; tokens: number }[];
-  /** Last 30 days: input, cache writes and cache reads. */
-  cache: { day: string; input: number; write: number; read: number }[];
+  perPercent: PerPercent[];
+  /** Estimated tokens per 1% per day and model (accounts summed). */
+  perPercentModels: PerPercent[];
+  /** Last 30 days per account (days without tokens left out). */
+  dailyAccounts: { day: string; account: string; tokens: number }[];
+  /** Tokens per model and account over the last 30 days, biggest model
+   *  first (full ids). */
+  models: { model: string; account: string; tokens: number }[];
+  /** Steps in `perPercent` (by account): from `day`, × `factor`. */
+  changes: PerPercentChange[];
+  /** Steps in `perPercentModels`. */
+  modelChanges: PerPercentChange[];
 }
 
 export const getCharts = () => invoke<Charts>("get_charts");
 export const setShowCharts = (on: boolean) => invoke<void>("set_show_charts", { on });
+export const setChartLock = (id: string | null) => invoke<void>("set_chart_lock", { id });
 export const refreshNow = () => invoke<void>("refresh_now");
 
 export const onUsageUpdated = (cb: (s: Snapshot) => void): Promise<UnlistenFn> =>
@@ -181,6 +209,8 @@ export interface Settings {
   transparent: boolean;
   /** Charts panel below the accounts (default off). */
   showCharts: boolean;
+  /** Chart locked by clicking its pill; null: the panel follows hover. */
+  chartLock: string | null;
   /** Look for a newer release on GitHub daily (default on). */
   checkForUpdates: boolean;
   /** The point of the widget that stays put when it resizes (default top-left). */

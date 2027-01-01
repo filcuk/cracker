@@ -622,6 +622,7 @@ mod tests {
             updated_at: None,
             plan: None,
             rate_limited: false,
+            week_per_session: None,
             sessions: SessionCounts {
                 active,
                 ..SessionCounts::default()

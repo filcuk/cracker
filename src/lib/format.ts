@@ -1,5 +1,5 @@
 // Display formatting for usage figures. `now` is passed in so views can tick.
-import type { AccountUsage, LimitWindow } from "#lib/api.ts";
+import type { AccountUsage, LimitWindow, Usage } from "#lib/api.ts";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -125,6 +125,52 @@ export function formatEarly(runsOutAt: Date, resetsAt: string): string {
   }
   if (hours >= 1) return hours === 1 ? "1 hour" : `${hours} hours`;
   return `${Math.max(1, Math.round(ms / MINUTE))} min`;
+}
+
+/** Share of the day awake (8h sleep) for the unreachable-usage estimate. */
+const AWAKE_SHARE = 16 / 24;
+/** Below this much unreachable weekly %, the hatch isn't shown. */
+const MIN_LOST = 2;
+
+export interface WeeklyReach {
+  /** Most weekly % still usable before reset (≥ the current week %). */
+  reachable: number;
+  /** 100 − reachable. */
+  lost: number;
+  /** Weekly % one full session costs. */
+  perSession: number;
+}
+
+/**
+ * Rough estimate of how much of the week can't be used before it resets,
+ * given `weekPerSession` (weekly % per session %, see DESIGN.md): the rest
+ * of the current session, plus full sessions during waking hours until the
+ * week resets. Null when unknown or too small to show.
+ */
+export function weeklyReach(
+  usage: Usage | null,
+  weekPerSession: number | null,
+  now: Date,
+): WeeklyReach | null {
+  const week = usage?.week;
+  if (!weekPerSession || weekPerSession <= 0 || !week?.resetsAt || week.percent >= 100) return null;
+  const weekEnd = new Date(week.resetsAt).getTime();
+  const session = usage?.session;
+  const sessionEnd = session?.resetsAt ? new Date(session.resetsAt).getTime() : 0;
+  const running = session != null && sessionEnd > now.getTime();
+  const current = running ? Math.max(0, 100 - session.percent) * weekPerSession : 0;
+  const from = running ? sessionEnd : now.getTime();
+  const later = (Math.max(0, weekEnd - from) * AWAKE_SHARE) / SESSION_MS;
+  const reachable = Math.min(100, week.percent + current + later * 100 * weekPerSession);
+  const lost = 100 - Math.max(reachable, week.percent);
+  if (lost < MIN_LOST) return null;
+  return { reachable: 100 - lost, lost, perSession: 100 * weekPerSession };
+}
+
+/** Tooltip line for `weeklyReach`. */
+export function describeReach(r: WeeklyReach | null): string {
+  if (!r) return "";
+  return `~${formatPercent(r.lost)} can't be used before reset (a full session ≈ ${formatPercent(r.perSession)} of the week; assumes 8h sleep a day)`;
 }
 
 /** Tooltip line describing a projection. */

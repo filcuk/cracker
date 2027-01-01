@@ -13,6 +13,44 @@ export const ROW_H = (CHART_H - ROW_STRIP_H) / 7;
 /** Calendar weeks (square cells, same pitch as the rows) that fit the width. */
 export const CALENDAR_COLS = Math.floor((CHART_W - ROW_LABEL_W + 1) / ROW_H);
 
+/** Axis label size (`.axis` in the charts) and the gap to the plot. */
+const AXIS_PX = 9;
+const AXIS_GAP = 4;
+
+let measure: CanvasRenderingContext2D | null | undefined;
+let family = "";
+
+/** Rendered width of chart text at `px` (axis labels by default), measured
+ *  with the widget's font (an estimate per character if there's no canvas). */
+export function textWidth(text: string, px = AXIS_PX): number {
+  if (measure === undefined) {
+    measure = document.createElement("canvas").getContext("2d");
+    family = getComputedStyle(document.body).fontFamily;
+  }
+  if (!measure) return text.length * px * 0.6;
+  measure.font = `${px}px ${family}`;
+  return measure.measureText(text).width;
+}
+
+/** `text`, cut with "…" to fit `maxW` at `px` (SVG text doesn't ellipsise). */
+export function ellipsize(text: string, maxW: number, px = AXIS_PX): string {
+  if (textWidth(text, px) <= maxW) return text;
+  let n = text.length - 1;
+  while (n > 0 && textWidth(`${text.slice(0, n).trimEnd()}…`, px) > maxW) n--;
+  return `${text.slice(0, n).trimEnd()}…`;
+}
+
+/** Margin for a y axis: its widest label plus the gap (and 1px slack for
+ *  tabular digits, which the canvas measures proportionally). */
+export const axisWidth = (labels: string[]) =>
+  Math.ceil(Math.max(0, ...labels.map((l) => textWidth(l)))) + AXIS_GAP + 1;
+
+/** Centre for an x-axis label at `x`, moved in so it stays within `lo`–`hi`. */
+export function fitLabel(x: number, text: string, lo = 0, hi = CHART_W): number {
+  const half = textWidth(text) / 2;
+  return Math.min(hi - half, Math.max(lo + half, x));
+}
+
 /** Line colours for per-account series, in snapshot order. */
 export const SERIES = ["#4fa3f7", "#c08cf2", "#4fc9a8", "#f07fb0", "#e8d45a"];
 
@@ -63,3 +101,22 @@ export function step(value: number, max: number): number {
 
 /** Fill opacity per `step`. */
 export const STEP_OPACITY = [0, 0.3, 0.5, 0.75, 1];
+
+/** Hover readout from a chart to the panel's title row (null: none). */
+export type Hover = (text: string | null) => void;
+
+/** Pointer handler for a chart's `<svg>`: reports the `data-hover` text of
+ *  the mark under the pointer (one handler, so marks need no ARIA role) and,
+ *  for per-account charts, the `data-series` id of the dot or legend entry
+ *  under it. */
+export const hoverOn = (onhover: Hover, onseries?: (id: string | null) => void) => (e: PointerEvent) => {
+  const mark = (e.target as Element).closest("[data-hover]");
+  onhover(mark?.getAttribute("data-hover") ?? null);
+  onseries?.((e.target as Element).closest("[data-series]")?.getAttribute("data-series") ?? null);
+};
+
+/** Short account name for legends: the label before any `@`. */
+export const shortAccount = (label: string) => label.split("@")[0] || label;
+
+/** Short model name: `claude-opus-5-6` → `opus-5-6`. */
+export const shortModel = (model: string) => model.replace(/^claude-/, "");

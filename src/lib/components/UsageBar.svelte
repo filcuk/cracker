@@ -3,12 +3,14 @@
   import RollingText from "#lib/components/RollingText.svelte";
   import {
     describeProjection,
+    describeReach,
     elapsedShare,
     formatFull,
     formatEarly,
     formatPercent,
     level,
     projection,
+    type WeeklyReach,
   } from "#lib/format.ts";
 
   interface Props {
@@ -21,8 +23,10 @@
     now: Date;
     /** Draw the bar above the label row instead of below it. */
     barAbove?: boolean;
+    /** Usage that can't be reached before reset, hatched at the right end. */
+    reach?: WeeklyReach | null;
   }
-  let { label, window, detail, durationMs, now, barAbove = false }: Props = $props();
+  let { label, window, detail, durationMs, now, barAbove = false, reach = null }: Props = $props();
 
   const pct = $derived(window ? window.percent : null);
   const trend = $derived(projection(window, durationMs, now));
@@ -35,7 +39,7 @@
       : null,
   );
   const title = $derived(
-    [window?.resetsAt ? `Resets ${formatFull(window.resetsAt)}` : "", describeProjection(trend, now)]
+    [window?.resetsAt ? `Resets ${formatFull(window.resetsAt)}` : "", describeProjection(trend, now), describeReach(reach)]
       .filter(Boolean)
       .join("\n") || undefined,
   );
@@ -61,6 +65,10 @@
     {/if}
     {#if pct !== null}
       <div class="fill {level(pct)}" style:width="{pct}%"></div>
+    {/if}
+    {#if reach && pct !== null}
+      <!-- Can't be used before reset (rough estimate); starts at or past the fill. -->
+      <div class="lost" style:left="{Math.max(reach.reachable, pct)}%"></div>
     {/if}
     {#if pace !== null && pct !== null}
       <!-- Even-pace tick: fill past it means burning faster than the window allows. -->
@@ -118,6 +126,20 @@
   }
   .trend {
     opacity: 0.3;
+  }
+  /* Chevrons (›››), one per 5px cell: each half's 50% line runs corner to
+     corner, so the top "\" and bottom "/" meet at the cell's right middle. */
+  .lost {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    right: 0;
+    --stroke: transparent calc(50% - 0.8px), var(--muted) 0 calc(50% + 0.8px), transparent 0;
+    background:
+      linear-gradient(to bottom left, var(--stroke)) left top / 5px 50% repeat-x,
+      linear-gradient(to top left, var(--stroke)) left bottom / 5px 50% repeat-x;
+    opacity: 0.7;
+    transition: left 0.4s ease;
   }
   .pace {
     position: absolute;

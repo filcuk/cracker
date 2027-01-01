@@ -45,6 +45,9 @@ struct DemoAccount {
     sessions: DemoSessions,
     /// How old the figures are, e.g. for `cached`/`error` "as of" notes.
     updated_mins_ago: i64,
+    /// Weekly % per session % (normally from the history), for the
+    /// unreachable-usage hatch on the week bar.
+    week_per_session: Option<f64>,
 }
 
 impl Default for DemoAccount {
@@ -59,6 +62,7 @@ impl Default for DemoAccount {
             week: None,
             sessions: DemoSessions::default(),
             updated_mins_ago: 0,
+            week_per_session: None,
         }
     }
 }
@@ -104,6 +108,7 @@ pub fn snapshot(path: &Path, now: DateTime<Utc>) -> Snapshot {
                 updated_at: None,
                 plan: None,
                 rate_limited: false,
+                week_per_session: None,
                 sessions: SessionCounts::default(),
             }]
         }
@@ -134,12 +139,14 @@ fn to_account(i: usize, a: DemoAccount, now: DateTime<Utc>) -> AccountUsage {
             session: window(a.session),
             week: window(a.week),
             extra: Vec::new(),
+            week_elsewhere: None,
         }),
         updated_at: has_usage
             .then(|| minutes_from(now, a.updated_mins_ago.saturating_neg()))
             .flatten(),
         plan: a.plan,
         rate_limited: a.rate_limited,
+        week_per_session: a.week_per_session,
         sessions: SessionCounts {
             active: a.sessions.active,
             waiting: a.sessions.waiting,
