@@ -8,14 +8,14 @@
 
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{BufRead, BufReader, Seek, SeekFrom};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use chrono::DateTime;
 use serde_json::Value;
 
-use crate::history::History;
+use crate::history::{History, ReadTo};
 
 const PROJECTS_DIR: &str = "projects";
 const EXTENSION: &str = "jsonl";
@@ -81,20 +81,25 @@ fn scan_account(history: &History, account: &str, dir: &Path) {
     let cutoff = history.cutoff_ms();
     for path in files(&root) {
         let key = path.to_string_lossy().into_owned();
-        let offset = offsets.remove(&key).unwrap_or(0);
+        let stored = offsets.remove(&key).unwrap_or_default();
         let Ok(len) = std::fs::metadata(&path).map(|m| m.len()) else {
             continue;
         };
-        if len == offset {
+        if len == stored.offset {
             continue;
         }
-        // Smaller than what we've read: the file was replaced; start over
-        // (rows are deduped by message id, so re-reading is harmless).
-        let offset = if len < offset { 0 } else { offset };
+        let head = head(&path);
+        // Smaller than what we've read, or starting differently: the file was
+        // replaced; start over (rows are deduped by message id, so re-reading
+        // is harmless).
+        let replaced =
+            len < stored.offset || (stored.head.is_some() && head.is_some() && stored.head != head);
+        let offset = if replaced { 0 } else { stored.offset };
         let project = project_of(&root, &path);
         match read_from(&path, offset, project.as_deref(), cutoff) {
-            Ok((rows, end)) if end != offset => {
-                history.record_transcript(account, &key, end, &rows);
+            // Also rewritten when only the head was missing before.
+            Ok((rows, end)) if end != offset || stored.head != head => {
+                history.record_transcript(account, &key, ReadTo { offset: end, head }, &rows);
             }
             Ok(_) => {}
             Err(e) => log::warn!("can't read transcript {}: {e}", path.display()),
@@ -137,6 +142,29 @@ fn project_of(root: &Path, path: &Path) -> Option<String> {
     // A file directly in `projects/` has no project folder.
     parts.next()?;
     Some(first.as_os_str().to_string_lossy().into_owned())
+}
+
+/// Longest start of a file hashed by [`head`].
+const HEAD_BYTES: usize = 1024;
+
+/// FNV-1a hash of the file's first complete line (at most `HEAD_BYTES`),
+/// which a growing transcript never changes; `None` until it has one.
+fn head(path: &Path) -> Option<i64> {
+    let mut start = Vec::with_capacity(HEAD_BYTES);
+    File::open(path)
+        .ok()?
+        .take(HEAD_BYTES as u64)
+        .read_to_end(&mut start)
+        .ok()?;
+    let line = match start.iter().position(|&b| b == b'\n') {
+        Some(end) => &start[..end],
+        None if start.len() == HEAD_BYTES => &start[..],
+        None => return None,
+    };
+    let hash = line.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    });
+    Some(hash as i64)
 }
 
 /// Reads complete lines from `offset`; returns their token rows and the
@@ -441,7 +469,7 @@ mod tests {
         assert_eq!(tokens(&f.data), [("m1".into(), 9), ("m2".into(), 4)]);
         let offsets = f.history.transcript_offsets("/a");
         let len = std::fs::metadata(&path).unwrap().len();
-        assert_eq!(offsets[&path.to_string_lossy().into_owned()], len);
+        assert_eq!(offsets[&path.to_string_lossy().into_owned()].offset, len);
     }
 
     #[test]
@@ -465,6 +493,27 @@ mod tests {
         let t = tokens(&f.data);
         assert_eq!(t.len(), 3);
         assert!(t.contains(&("m1".into(), 5)));
+    }
+
+    #[test]
+    fn a_rewritten_file_that_grew_is_read_again() {
+        let f = Fixture::new(90);
+        let path = f.transcript();
+        let now = now_str();
+        append(&path, &line("m1", 3, &now));
+        f.scan();
+
+        // Rewritten with other messages, now longer than the stored offset.
+        std::fs::write(&path, line("m2", 4, &now) + &line("m3", 5, &now)).unwrap();
+        f.scan();
+        let t = tokens(&f.data);
+        assert_eq!(t.len(), 3, "{t:?}");
+        assert!(t.contains(&("m2".into(), 4)));
+
+        // Plain growth carries on from the offset.
+        append(&path, &line("m4", 1, &now));
+        f.scan();
+        assert_eq!(tokens(&f.data).len(), 4);
     }
 
     #[test]

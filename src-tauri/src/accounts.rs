@@ -5,7 +5,6 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
-use serde_json::Value;
 
 use crate::credentials::CREDENTIALS_FILE;
 
@@ -113,9 +112,8 @@ fn email_for(dir: &Path, home: &Path) -> Option<String> {
     crate::claude_cache::claude_json_paths(dir, home)
         .iter()
         .find_map(|p| {
-            let text = std::fs::read_to_string(p).ok()?;
-            let json: Value = serde_json::from_str(&text).ok()?;
-            json.pointer("/oauthAccount/emailAddress")?
+            crate::claude_cache::load(p)?
+                .pointer("/oauthAccount/emailAddress")?
                 .as_str()
                 .filter(|s| !s.is_empty())
                 .map(str::to_owned)
