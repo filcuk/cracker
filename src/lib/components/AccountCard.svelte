@@ -195,8 +195,8 @@
   /* Figures not from the latest poll: washed-out bars and values. */
   .dim :global(.track),
   .dim :global(.value) {
-    opacity: 0.5;
-    filter: saturate(0.25);
+    opacity: var(--not-live-opacity);
+    filter: saturate(var(--not-live-saturate));
   }
   .note {
     margin: 0;

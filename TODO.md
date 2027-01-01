@@ -105,17 +105,13 @@ Open work and things that still need checking. See [AGENTS.md](AGENTS.md#todo) f
   - [ ] *Claude needs input* alert: with its Desktop channel ticked, a permission prompt pops one alert and no *Claude finished*; approving and letting the turn end gives *Claude finished* once
 - [ ] **Logged-out detected accounts:** log in with a `~/.claude-*` folder, let one poll run (it's added to `seenDetected` in `settings.json`), then move its `.credentials.json` away: the card stays and shows *Not logged in*; put it back and it returns to normal. Deleting the folder removes the card and its `seenDetected` entry.
 - [ ] **Quit from the widget:** hover ✕: the menu shows *Hide to tray* and *Quit Cracker*; Quit exits (session counts are closed in the history as with the tray's Quit). Click on ✕ still hides.
+- [ ] **Mini ring focus:** in mini mode, Tab reaches each ring (blue outline) and a screen reader reads its session %, reset time, trend and any age note. Cards, bars and rings still look the same faded and with the same trend layer after moving those values to `app.css`.
+- [ ] **Settings after the clean-up:** the *Minimise widget after* and *Collapse idle accounts after* selects and the *Refresh every* choices work as before, including a value set by hand in `settings.json` (e.g. `"autoMiniDelaySecs": 7` shows `7 seconds`); *Add folder* and the custom sound picker still open, over the Settings window.
+- [ ] **CI Tauri build:** check the new `Tauri build` step in `ci.yml` passes on Ubuntu and Windows (it ran locally on Windows).
 
 ## To do
 
 - [ ] **Other useful usage fields:** the response also has `meter` (`show_from` 70, `warning` 75, `critical` 90: the server's own warning levels; our bar colours use 70/90 in `format.ts` `level()`) and `limits` (the same windows as a list with `severity`, `is_active` and precise %). Consider following `meter` for the bar colours, and `limits` if new windows start appearing there rather than as top-level fields.
-- [ ] **Code signing (Windows):** installers aren't signed, so SmartScreen warns on install. Needs a code-signing certificate and `bundle.windows` signing config in `tauri.conf.json` plus a CI secret.
-- [ ] **Auto-updater:** only an update *notification* exists (`updates.rs`). Installing updates needs `tauri-plugin-updater`, a signing key pair and a release feed (`latest.json`) published by `release.yml`.
-- [ ] **Later (from the v0.1.0 review):** known gaps not worth fixing before the first release:
-  - [ ] a CI `tauri build --no-bundle` run, so bundle config errors show before a release tag
-  - [ ] keyboard focus for mini-mode rings (their tooltip details can't be reached by keyboard)
-  - [ ] shared CSS for the not-live dimming and trend styles repeated in `AccountCard` and `SessionRing`
-  - [ ] one snippet for the Settings selects with a custom-value option (repeated three times)
-  - [ ] one helper for the folder and sound pickers in `settings_ui.rs`
+- [ ] **Auto-updater (not yet planned):** only an update *notification* exists (`updates.rs`). Installing updates needs `tauri-plugin-updater`, a signing key pair and a release feed (`latest.json`) published by `release.yml`.
 - [ ] **Sound credits:** maintainer to confirm the README wording for the ElevenLabs sounds (licence/attribution) in `static/sounds/`.
 

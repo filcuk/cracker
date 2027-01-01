@@ -59,6 +59,15 @@
     { secs: 300, label: "5 minutes" },
   ];
 
+  /**
+   * `options` plus the saved value when it isn't one of them (set by hand
+   * in `settings.json`, or offered by an older version), so a select or
+   * segmented control still shows what's in effect.
+   */
+  function withSaved<T extends { secs: number }>(options: T[], secs: number, extra: (secs: number) => T): T[] {
+    return options.some((o) => o.secs === secs) ? options : [...options, extra(secs)];
+  }
+
   const CHANNELS: { key: Channel; label: string }[] = [
     { key: "ntfy", label: "ntfy" },
     { key: "apprise", label: "Apprise" },
@@ -283,6 +292,15 @@
   }
 </script>
 
+<!-- A delay picker over AUTO_MINI_DELAYS (auto-minimise and collapse). -->
+{#snippet delaySelect(secs: number, set: (secs: number) => void)}
+  <select class="select" value={secs} onchange={(e) => set(Number(e.currentTarget.value))}>
+    {#each withSaved(AUTO_MINI_DELAYS, secs, (s) => ({ secs: s, label: `${s} seconds` })) as opt (opt.secs)}
+      <option value={opt.secs}>{opt.label}</option>
+    {/each}
+  </select>
+{/snippet}
+
 {#snippet previewFull()}<ViewPreview mode="full" />{/snippet}
 {#snippet previewMini()}<ViewPreview mode="mini" />{/snippet}
 {#snippet previewAutoCollapse()}<ViewPreview mode="auto-collapse" />{/snippet}
@@ -345,21 +363,7 @@
       {#if viewMode === "auto-mini"}
         <label class="field" transition:slide={{ duration: motion(180) }}>
           <span>Minimise widget after</span>
-          <select
-            class="select"
-            value={view.settings.autoMiniDelaySecs}
-            onchange={(e) => {
-              const v = Number(e.currentTarget.value);
-              save((s) => (s.autoMiniDelaySecs = v));
-            }}
-          >
-            {#each AUTO_MINI_DELAYS as opt (opt.secs)}
-              <option value={opt.secs}>{opt.label}</option>
-            {/each}
-            {#if !AUTO_MINI_DELAYS.some((o) => o.secs === view?.settings.autoMiniDelaySecs)}
-              <option value={view.settings.autoMiniDelaySecs}>{view.settings.autoMiniDelaySecs} seconds</option>
-            {/if}
-          </select>
+          {@render delaySelect(view.settings.autoMiniDelaySecs, (v) => save((s) => (s.autoMiniDelaySecs = v)))}
         </label>
       {/if}
       {#if viewMode === "auto-collapse" || viewMode === "auto-mini"}
@@ -369,21 +373,7 @@
           transition:slide={{ duration: motion(180) }}
         >
           <span>Collapse idle accounts after</span>
-          <select
-            class="select"
-            value={view.settings.collapseIdleDelaySecs}
-            onchange={(e) => {
-              const v = Number(e.currentTarget.value);
-              save((s) => (s.collapseIdleDelaySecs = v));
-            }}
-          >
-            {#each AUTO_MINI_DELAYS as opt (opt.secs)}
-              <option value={opt.secs}>{opt.label}</option>
-            {/each}
-            {#if !AUTO_MINI_DELAYS.some((o) => o.secs === view?.settings.collapseIdleDelaySecs)}
-              <option value={view.settings.collapseIdleDelaySecs}>{view.settings.collapseIdleDelaySecs} seconds</option>
-            {/if}
-          </select>
+          {@render delaySelect(view.settings.collapseIdleDelaySecs, (v) => save((s) => (s.collapseIdleDelaySecs = v)))}
         </label>
       {/if}
       <!-- Same setting as the widget's pin and its hover menu. -->
@@ -668,15 +658,11 @@
           })}
         options={[
           { value: "off", label: "Off", tip: "Only when you click ↻ in the widget." },
-          ...INTERVALS.map((o) => ({ value: String(o.secs), label: o.short })),
-          ...(INTERVALS.some((o) => o.secs === view?.settings.pollIntervalSecs)
-            ? []
-            : [
-                {
-                  value: String(view.settings.pollIntervalSecs),
-                  label: `${view.settings.pollIntervalSecs} s`,
-                },
-              ]),
+          ...withSaved(INTERVALS, view.settings.pollIntervalSecs, (secs) => ({
+            secs,
+            label: `${secs} s`,
+            short: `${secs} s`,
+          })).map((o) => ({ value: String(o.secs), label: o.short })),
         ]}
       />
       <label class="check">

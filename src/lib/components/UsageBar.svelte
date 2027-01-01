@@ -125,7 +125,7 @@
     transition: width 0.4s ease;
   }
   .trend {
-    opacity: 0.3;
+    opacity: var(--trend-opacity);
   }
   /* Chevrons (›››), one per 5px cell: each half's 50% line runs corner to
      corner, so the top "\" and bottom "/" meet at the cell's right middle. */

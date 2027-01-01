@@ -149,7 +149,7 @@ Output: `src-tauri/target/release/bundle/`. On Linux, AppImageLauncher intercept
 
 | Workflow | Trigger | What it does |
 |---|---|---|
-| `.github/workflows/ci.yml` | push to `main`, PRs, manual | Type check, frontend build, `cargo fmt --check`, clippy, tests, on Ubuntu 22.04 and Windows |
+| `.github/workflows/ci.yml` | push to `main`, PRs, manual | Type check, frontend build, `cargo fmt --check`, clippy, tests and a debug `tauri build --no-bundle` (catches config errors before a release tag), on Ubuntu 22.04 and Windows |
 | `.github/workflows/release.yml` | tag `v*`, manual | Builds installers with `tauri-action` on both OSes. A tag creates a **draft** GitHub release with the files; a manual run only uploads workflow artifacts |
 
 ### Releasing
