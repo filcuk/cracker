@@ -74,6 +74,8 @@ npm run demo -- demo/my-values.json     # your own file
 scripts/screenshot-linux.sh             # then take the screenshot
 ```
 
+The charts show made-up history for the first two accounts (26 weeks of tokens, usage, week peaks and session activity, with a model switch and a limit change 10 days ago), generated in memory from a fixed seed; the real history isn't read or written.
+
 Quit any running Cracker first; a second instance only shows the first one's widget. Settings (mini mode, transparency, position) still apply and are saved as usual.
 
 File format (every field optional; times in minutes relative to launch, so the burn trend looks the same every time):

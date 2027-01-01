@@ -20,6 +20,7 @@ Open work and things that still need checking. See [AGENTS.md](AGENTS.md#todo) f
   - [ ] *Keep on top* select and *Start at login* checkbox
   - [ ] in a dev build (`npm run tauri dev`) *Start at login* is disabled with the "Dev build" note; with an old dev entry it's ticked and unticking removes it (Windows: `Cracker` gone from `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`); an installed build still turns it on with the installed exe path
 - [ ] **Demo mode:** run `npm run demo` and check both accounts show (first ahead of pace with `out ~… early`, second slightly behind), the session counts, and that *Refresh now* reloads the file. Also check on Windows (`scripts/demo.mjs` uses `shell: true` for `npm`).
+  - [ ] every chart is filled and plausible (26 weeks in the calendar, both accounts stacked in *Tokens per day*, change markers 10 days ago on both *Tokens/1%* charts), and none of it lands in the real `history.sqlite3`. Maybe refresh `assets/screenshot.png` with the charts open.
 - [ ] **Not-live styling:** check the faded bars/rings and age note (`5 minutes ago`, exact time on hover) look right for a `cached` account (quit, wait past the next refresh with the network off, start) and a rate-limited one, in full and mini mode.
 - [ ] **Refresh now while rate limited:** check *Refresh now* fetches straight away, even while an account is rate limited. (Fetch timing across restarts is checked.)
 - [ ] **Restart within an interval:** let a refresh happen, quit, restart within the interval and check the figures show live (not faded, no age note) and the ↻ ring carries on; restart after the next refresh was due and check they're faded until it's fetched. Also after a failed or rate-limited fetch: faded straight away.
@@ -102,8 +103,6 @@ Open work and things that still need checking. See [AGENTS.md](AGENTS.md#todo) f
   - [ ] *Claude needs input* alert: with its Desktop channel ticked, a permission prompt pops one alert and no *Claude finished*; approving and letting the turn end gives *Claude finished* once
 
 ## To do
-
-- [ ] **Demo chart data:** demo mode has no history, so the charts are empty there (and in screenshots). Let the demo file carry chart data (`demo.rs`), and maybe show the charts in `assets/screenshot.png`.
 
 - [ ] **Age with auto-refresh off:** figures stay shown as live (no fading, no age note) however old they get, since nothing marks them out of date without a schedule. Decide whether to fade them after e.g. 30 minutes.
 - [ ] **Other useful usage fields:** the response also has `meter` (`show_from` 70, `warning` 75, `critical` 90: the server's own warning levels; our bar colours use 70/90 in `format.ts` `level()`) and `limits` (the same windows as a list with `severity`, `is_active` and precise %). Consider following `meter` for the bar colours, and `limits` if new windows start appearing there rather than as top-level fields.

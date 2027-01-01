@@ -259,7 +259,25 @@ impl History {
                 .inspect_err(|e| log::warn!("usage history disabled ({}): {e}", path.display()))
                 .ok()
         });
-        let history = Self {
+        let history = Self::with(conn, retention_days);
+        history.prune(Utc::now());
+        history
+    }
+
+    /// A history kept in memory, for demo mode's charts (`demo::history`).
+    pub fn in_memory() -> Self {
+        let conn = Connection::open_in_memory()
+            .and_then(|c| {
+                c.execute_batch(SCHEMA)?;
+                Ok(c)
+            })
+            .inspect_err(|e| log::warn!("demo history disabled: {e}"))
+            .ok();
+        Self::with(conn, 0)
+    }
+
+    fn with(conn: Option<Connection>, retention_days: u32) -> Self {
+        Self {
             conn: Mutex::new(conn),
             retention_days: AtomicU32::new(retention_days),
             track_usage: AtomicBool::new(true),
@@ -269,9 +287,16 @@ impl History {
             plans: Mutex::new(HashMap::new()),
             sessions: Mutex::new(HashMap::new()),
             pruned_at: Mutex::new(None),
-        };
-        history.prune(Utc::now());
-        history
+        }
+    }
+
+    /// Writes rows directly, in one transaction (demo data).
+    pub(crate) fn seed(&self, f: impl FnOnce(&Connection) -> rusqlite::Result<()>) {
+        self.with_conn("seed demo history", |c| {
+            let tx = c.unchecked_transaction()?;
+            f(&tx)?;
+            tx.commit()
+        });
     }
 
     /// Appends one fetch (session, week and any extra windows), records the

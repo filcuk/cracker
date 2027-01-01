@@ -22,7 +22,7 @@
 
 ## Demo mode
 
-`CRACKER_DEMO=<file.json>` replaces real accounts with dummy ones, for UI testing and screenshots (format in DEVELOPMENT.md). It's handled entirely in the poller (`demo.rs`): no credentials, network or cache, so it can't leak or overwrite real data. The frontend doesn't know about it. Times are relative to load so screenshots are reproducible.
+`CRACKER_DEMO=<file.json>` replaces real accounts with dummy ones, for UI testing and screenshots (format in DEVELOPMENT.md). It's handled entirely in the poller (`demo.rs`): no credentials, network or cache, so it can't leak or overwrite real data. The frontend doesn't know about it. Times are relative to load so screenshots are reproducible. The charts read a made-up in-memory history (`demo::history`, fixed seed, for the first two accounts) instead of the real one.
 
 ## Never refresh tokens
 
@@ -63,7 +63,7 @@ The refresh token is single-use: refreshing it ourselves would log Claude Code o
 
 ## Charts
 
-- **Data:** `charts.rs`, command `get_charts`, run on a blocking thread. It returns aggregates only (no rows) for the accounts in the current snapshot: hidden or removed accounts' rows are left out, and demo accounts have none. Days and hours are **local** (`chrono::Local`; a DST-gap midnight falls back to UTC midnight). `tracking` says which history toggles are on, so the UI can say why a chart is empty.
+- **Data:** `charts.rs`, command `get_charts`, run on a blocking thread. It returns aggregates only (no rows) for the accounts in the current snapshot: hidden or removed accounts' rows are left out, and in demo mode it reads the made-up demo history instead. Days and hours are **local** (`chrono::Local`; a DST-gap midnight falls back to UTC midnight). `tracking` says which history toggles are on, so the UI can say why a chart is empty.
 - **Tokens** means input + output + cache writes (5m and 1h); cache reads are left out, since they are cheap and would swamp the rest.
   - `daily`: the last 30 days. `calendar`: 26 weeks from a Monday, to today (the widget shows the latest weeks that fit). `heatmap`: 7 × 24 cells (Monday first, local hour) over the last 60 days.
   - `projects`: the top 6 project folders over 30 days. `name` drops the longest dashed prefix the folder shares with any other project folder of the period, cut at a `-`, and trims edge dashes (`C--Users-me-GitHub-app` → `app` when another `C--Users-me-GitHub-…` is there; `--nas1-docker-` → `nas1-docker`); the full folder is in `folder`.
