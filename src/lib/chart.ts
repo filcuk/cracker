@@ -102,18 +102,11 @@ export function step(value: number, max: number): number {
 /** Fill opacity per `step`. */
 export const STEP_OPACITY = [0, 0.3, 0.5, 0.75, 1];
 
-/** Hover readout from a chart to the panel's title row (null: none). */
-export type Hover = (text: string | null) => void;
-
-/** Pointer handler for a chart's `<svg>`: reports the `data-hover` text of
- *  the mark under the pointer (one handler, so marks need no ARIA role) and,
- *  for per-account charts, the `data-series` id of the dot or legend entry
- *  under it. */
-export const hoverOn = (onhover: Hover, onseries?: (id: string | null) => void) => (e: PointerEvent) => {
-  const mark = (e.target as Element).closest("[data-hover]");
-  onhover(mark?.getAttribute("data-hover") ?? null);
-  onseries?.((e.target as Element).closest("[data-series]")?.getAttribute("data-series") ?? null);
-};
+/** Pointer handler for a chart's `<svg>`: reports the `data-series` id of the
+ *  mark or legend entry under the pointer (the other series dim). One
+ *  handler, so marks need no ARIA role. */
+export const seriesOn = (onseries: (id: string | null) => void) => (e: PointerEvent) =>
+  onseries((e.target as Element).closest("[data-series]")?.getAttribute("data-series") ?? null);
 
 /** Short account name for legends: the label before any `@`. */
 export const shortAccount = (label: string) => label.split("@")[0] || label;

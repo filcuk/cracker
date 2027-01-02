@@ -10,6 +10,7 @@
     formatPercent,
     formatResetTime,
     formatTimeUntil,
+    isOutdated,
     level,
     projection,
     SESSION_MS,
@@ -18,7 +19,7 @@
   interface Props {
     account: AccountUsage;
     now: Date;
-    /** How long figures from the latest poll count as live (`liveFor`). */
+    /** How long figures count as live (`liveFor`). */
     liveForMs?: number;
   }
   let { account, now, liveForMs }: Props = $props();
@@ -59,7 +60,7 @@
 <!-- Focusable so keyboard and screen reader users reach the tooltip's details (aria-valuetext). -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <div
-  class={["ring", { dim: age !== null || account.status === "stale" || account.status === "error" }]}
+  class={["ring", { dim: isOutdated(account, now, liveForMs) }]}
   {title}
   tabindex="0"
   role="progressbar"

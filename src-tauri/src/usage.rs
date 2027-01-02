@@ -68,7 +68,7 @@ impl fmt::Display for FetchError {
             Self::Unauthorized => write!(f, "login expired"),
             Self::Forbidden => write!(f, "login has no access to usage"),
             Self::RateLimited(_) => write!(f, "rate limited"),
-            Self::Http(code) => write!(f, "server error (HTTP {code})"),
+            Self::Http(code) => write!(f, "server error {code}"),
             Self::Network(why) => write!(f, "network error: {why}"),
             Self::Parse => write!(f, "unexpected response"),
         }

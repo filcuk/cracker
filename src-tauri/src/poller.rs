@@ -934,13 +934,21 @@ async fn poll_account(
         Err(e) => {
             backoff.skipped(now);
             entry.rate_limited = false;
-            if matches!(e, CredentialsError::Missing) {
-                entry.status = Status::LoggedOut;
-                entry.message = Some("Not logged in".into());
-                entry.usage = None;
-            } else {
-                entry.status = Status::Error;
-                entry.message = Some(capitalize(&e.to_string()));
+            match e {
+                CredentialsError::Missing => {
+                    entry.status = Status::LoggedOut;
+                    entry.message = Some("Not logged in".into());
+                    entry.usage = None;
+                }
+                CredentialsError::NoToken => {
+                    entry.status = Status::Stale;
+                    entry.message = Some("Not authenticated".into());
+                }
+                CredentialsError::Invalid(_) => {
+                    log::warn!("{}: {e}", log_name(account));
+                    entry.status = Status::Error;
+                    entry.message = Some("Can't read login".into());
+                }
             }
             return entry;
         }
@@ -986,7 +994,11 @@ async fn poll_account(
             let delay = retry.unwrap_or_default();
             log::warn!("{name}: {e}; retrying in {}s", delay.as_secs());
             entry.status = Status::Error;
-            entry.message = Some(capitalize(&e.to_string()));
+            // Short enough for one line on the card; the log has the reason.
+            entry.message = Some(match e {
+                FetchError::Network(_) => "Network error".into(),
+                e => capitalize(&e.to_string()),
+            });
         }
     }
     entry

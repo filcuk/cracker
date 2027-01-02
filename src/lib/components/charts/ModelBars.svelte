@@ -13,17 +13,16 @@
     shortAccount,
     shortModel,
     textWidth,
-    hoverOn,
-    type Hover,
+    seriesOn,
   } from "#lib/chart.ts";
+  import { tip, type Tip } from "#lib/tip.svelte.ts";
 
   interface Props {
     /** Per model and account, biggest model first. */
     models: Charts["models"];
     accounts: { id: string; label: string }[];
-    onhover: Hover;
   }
-  let { models, accounts, onhover }: Props = $props();
+  let { models, accounts }: Props = $props();
 
   const FONT_PX = 10;
   /** Widest name column; longer names are cut with "…". */
@@ -81,17 +80,27 @@
       return [seg];
     });
   };
+  /** What the row doesn't show: the account split, and the full model id(s)
+   *  when the name is cut or stands for several. */
+  function rowTip(r: Row, shownName: string): Tip | null {
+    const rest = r.name === "other";
+    if (!stacked && !rest && shownName === r.name) return null;
+    return {
+      heading: rest ? "Other models" : r.full,
+      rows: stacked
+        ? segments(r).map((g) => ({ swatch: "block", color: g.s.color, label: g.s.label, value: formatTokens(g.v) }))
+        : undefined,
+      text: rest ? r.full : undefined,
+    };
+  }
   const slot = $derived(CHART_W / Math.max(1, series.length));
   /** Account of the hovered segment or legend entry; the others dim. */
   let hot = $state<string | null>(null);
 </script>
 
 <svg
-  onpointerover={hoverOn(onhover, (id) => (hot = id))}
-  onpointerleave={() => {
-    onhover(null);
-    hot = null;
-  }}
+  onpointerover={seriesOn((id) => (hot = id))}
+  onpointerleave={() => (hot = null)}
   width={CHART_W}
   height={CHART_H}
   viewBox="0 0 {CHART_W} {CHART_H}"
@@ -103,7 +112,7 @@
       <g
         class={["legend-item", { dim: hot && hot !== s.id }]}
         data-series={s.id}
-        data-hover={s.label}
+        {@attach tip(() => (s.label === s.short ? null : { text: s.label }), { mark: true })}
         transform="translate({i * slot} 5)"
       >
         <rect x="0" y="-3" width="7" height="7" rx="1.5" fill={s.color} />
@@ -113,19 +122,16 @@
   {/if}
   {#each rows as r, i (r.full)}
     {const y = $derived(top + i * rowH)}
-    {const short = $derived(`${r.name}: ${formatTokens(r.tokens)} tokens (${share(r.tokens)})`)}
-    {const split = $derived(segments(r).map((g) => `${g.s.short} ${formatTokens(g.v)}`).join(", "))}
-    <g class="row" data-hover={short}>
-      <title>{r.full}: {formatTokens(r.tokens)} tokens ({share(r.tokens)}){stacked ? ` (${split})` : ""}</title>
+    {const name = $derived(ellipsize(r.name, nameW, FONT_PX))}
+    <g class="row" {@attach tip(() => rowTip(r, name), { mark: true })}>
       <rect class="hit" x="0" {y} width={CHART_W} height={rowH} />
-      <text class="name" x={nameW} y={y + rowH / 2} text-anchor="end" dominant-baseline="middle">{ellipsize(r.name, nameW, FONT_PX)}</text>
+      <text class="name" x={nameW} y={y + rowH / 2} text-anchor="end" dominant-baseline="middle">{name}</text>
       <rect class="track" x={barX} y={y + rowH / 2 - 4} width={barW} height="8" rx="2" />
       {#if stacked}
         {#each segments(r) as g (g.s.id)}
           <rect
             class={["seg", { dim: hot && hot !== g.s.id }]}
             data-series={g.s.id}
-            data-hover={`${r.name}: ${formatTokens(r.tokens)} tokens (${share(r.tokens)}) · ${g.s.short} ${formatTokens(g.v)}`}
             x={g.x}
             y={y + rowH / 2 - 4}
             width={Math.max(1, g.w)}

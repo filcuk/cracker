@@ -7,17 +7,20 @@
     formatResetTime,
     formatTimeLeft,
     formatTimeUntil,
+    isOutdated,
     SESSION_MS,
+    sessionReach,
     weeklyReach,
     WEEK_MS,
   } from "#lib/format.ts";
   import RollingText from "#lib/components/RollingText.svelte";
   import UsageBar from "#lib/components/UsageBar.svelte";
+  import { tip } from "#lib/tip.svelte.ts";
 
   interface Props {
     account: AccountUsage;
     now: Date;
-    /** How long figures from the latest poll count as live (`liveFor`). */
+    /** How long figures count as live (`liveFor`). */
     liveForMs?: number;
     /** Just the name, time to session reset and % (no session counts, bars or note; the note moves to the tooltip). */
     compact?: boolean;
@@ -38,6 +41,16 @@
   const hasData = $derived(account.usage !== null);
   const age = $derived(asOf(account, now, liveForMs));
   const note = $derived([account.message, age].filter(Boolean).join(" · "));
+  const noteId = $props.id();
+  /** The whole note (it's cut to one line on the card) and the exact time. */
+  const noteTitle = $derived([note, age && asOfExact(account)].filter(Boolean).join("\n"));
+  let noteEl = $state<HTMLElement>();
+  /** The note's own tooltip: only what the card doesn't already show. */
+  function noteTip() {
+    const cut = noteEl && noteEl.scrollWidth > noteEl.clientWidth;
+    const text = cut ? noteTitle : age && asOfExact(account);
+    return text ? { text } : null;
+  }
   /** One outline at a time: working wins over waiting. */
   const outline = $derived(
     account.sessions.active > 0 ? "busy" : account.sessions.waiting > 0 ? "waiting" : null,
@@ -47,29 +60,36 @@
 <!-- The role is set to "button" whenever tabindex is (clickable cards); the check can't see that. -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <section
-  class={["card", outline, { dim: age !== null, compact, clickable: !!onToggle }]}
+  class={["card", outline, { dim: isOutdated(account, now, liveForMs), compact, clickable: !!onToggle }]}
   role={onToggle ? "button" : undefined}
   tabindex={onToggle ? 0 : undefined}
   aria-expanded={onToggle ? !compact : undefined}
   onclick={onToggle}
   onkeydown={onToggle ? key : undefined}
-  title={compact && note ? [note, age && asOfExact(account)].filter(Boolean).join("\n") : undefined}
+  aria-describedby={compact && note ? noteId : undefined}
+  {@attach tip(() => (compact && note ? { text: noteTitle } : null))}
 >
   <header>
     <span class="name">
-      <span class="label" title={account.dir}>{account.label}</span>
+      <span class="label" {@attach tip(() => ({ text: account.dir }))}>{account.label}</span>
       {#if account.plan}<span class="plan">· {account.plan}</span>{/if}
     </span>
     {#if compact}
-      {#if session?.resetsAt}<span class="reset" title={formatResetTime(session.resetsAt, now)}
+      {#if session?.resetsAt}<span class="reset" {@attach tip(() => ({ text: formatResetTime(session.resetsAt, now) }))}
           >{formatTimeUntil(session.resetsAt, now) || "resetting"}</span
         >{/if}
       <span class="value"><RollingText text={session ? formatPercent(session.percent) : "n/a"} /></span>
     {:else}
       <span
         class="sessions"
-        title={`Claude Code sessions on this computer: ${account.sessions.active} working, ` +
-          `${account.sessions.waiting} waiting for your input, ${account.sessions.idle} idle`}
+        {@attach tip(() => ({
+          heading: "Claude Code sessions on this computer",
+          rows: [
+            { swatch: "dot busy", label: "Working", value: `${account.sessions.active}` },
+            { swatch: "dot waiting", label: "Waiting for your input", value: `${account.sessions.waiting}` },
+            { swatch: "dot idle", label: "Idle", value: `${account.sessions.idle}` },
+          ],
+        }))}
         >sessions <span class={{ busy: account.sessions.active > 0 }}>{account.sessions.active}</span>
         · <span class={{ waiting: account.sessions.waiting > 0 }}>{account.sessions.waiting}</span>
         · {account.sessions.idle}</span
@@ -78,7 +98,8 @@
   </header>
 
   {#if compact}
-    <!-- Header line only. -->
+    <!-- Header line only; the note is in the tooltip, and here for screen readers. -->
+    {#if note}<span id={noteId} hidden>{noteTitle}</span>{/if}
   {:else if hasData}
     <div class="bars">
       <UsageBar
@@ -95,6 +116,7 @@
         durationMs={WEEK_MS}
         {now}
         reach={weeklyReach(account.usage, account.weekPerSession, now)}
+        sessionReach={sessionReach(account.usage, account.weekPerSession, now)}
         barAbove
       />
     </div>
@@ -103,7 +125,7 @@
   {/if}
 
   {#if note && !compact}
-    <p class="note {account.status}" title={age ? asOfExact(account) : undefined}>{note}</p>
+    <p class="note {account.status}" bind:this={noteEl} {@attach tip(noteTip)}>{note}</p>
   {/if}
 </section>
 
@@ -192,7 +214,7 @@
   .sessions .waiting {
     color: var(--warn);
   }
-  /* Figures not from the latest poll: washed-out bars and values. */
+  /* Outdated figures (`isOutdated`): washed-out bars and values. */
   .dim :global(.track),
   .dim :global(.value) {
     opacity: var(--not-live-opacity);
@@ -202,6 +224,9 @@
     margin: 0;
     font-size: 11px;
     color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .note.error,
   .note.stale {

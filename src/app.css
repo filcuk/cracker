@@ -4,6 +4,8 @@
   --card: rgba(255, 255, 255, 0.05);
   --text: #ececf1;
   --muted: #9a9aa6;
+  /* Behind what the open tooltip describes, on a hovered card. */
+  --highlight: #3c3d42;
   --track: rgba(255, 255, 255, 0.1);
   --ok: #4fa3f7;
   --warn: #f0a83a;
@@ -13,6 +15,14 @@
   --not-live-saturate: 0.25;
   /* The burn-trend layer behind a bar or ring. */
   --trend-opacity: 0.3;
+  /* The Week bar's other estimates, also drawn in its tooltip's legend. */
+  --session-rest-opacity: 0.35;
+  /* Chevrons (›››), one per 5px cell: each half's 50% line runs corner to
+     corner, so the top "\" and bottom "/" meet at the cell's right middle. */
+  --lost-stroke: transparent calc(50% - 0.8px), var(--muted) 0 calc(50% + 0.8px), transparent 0;
+  --lost-hatch:
+    linear-gradient(to bottom left, var(--lost-stroke)) left top / 5px 50% repeat-x,
+    linear-gradient(to top left, var(--lost-stroke)) left bottom / 5px 50% repeat-x;
   font-family: system-ui, -apple-system, "Segoe UI", Ubuntu, sans-serif;
   color: var(--text);
 }
@@ -30,4 +40,14 @@ body {
 button {
   font: inherit;
   color: inherit;
+}
+
+/* What the open tooltip is about (tip.svelte.ts). The shadows pad it (3px,
+   7px at the sides) without moving anything; opaque, as they overlap. Buttons and cards have their own hover style. */
+[data-tip-open]:not(button, .card) {
+  border-radius: 2px;
+  background: var(--highlight);
+  box-shadow:
+    -4px 0 0 3px var(--highlight),
+    4px 0 0 3px var(--highlight);
 }

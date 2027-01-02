@@ -2,15 +2,15 @@
   // Chart 4: highest weekly-limit % each week reached, a line per account;
   // the current week (peak so far) is a hollow dot.
   import type { Charts } from "#lib/api.ts";
-  import { CHART_H, CHART_W, SERIES, axisWidth, formatDay, hoverOn, type Hover } from "#lib/chart.ts";
+  import { CHART_H, CHART_W, SERIES, axisWidth, formatDay, seriesOn } from "#lib/chart.ts";
+  import { tip } from "#lib/tip.svelte.ts";
 
   interface Props {
     peaks: Charts["weekPeaks"];
     /** Shown accounts, in widget order (sets each line's colour). */
     accounts: { id: string; label: string }[];
-    onhover: Hover;
   }
-  let { peaks, accounts, onhover }: Props = $props();
+  let { peaks, accounts }: Props = $props();
 
   const LEFT = axisWidth(["100%"]);
   const RIGHT = 6;
@@ -47,11 +47,8 @@
 </script>
 
 <svg
-  onpointerover={hoverOn(onhover, (id) => (hot = id))}
-  onpointerleave={() => {
-    onhover(null);
-    hot = null;
-  }}
+  onpointerover={seriesOn((id) => (hot = id))}
+  onpointerleave={() => (hot = null)}
   width={CHART_W}
   height={CHART_H}
   viewBox="0 0 {CHART_W} {CHART_H}"
@@ -59,7 +56,7 @@
   aria-label="Weekly limit peaks">
   {#if series.length > 1}
     {#each series as s, i (s.id)}
-      <g class={["legend-item", { dim: hot && hot !== s.id }]} data-series={s.id} data-hover={s.label} transform="translate({LEFT + i * ((CHART_W - LEFT) / series.length)} 6)">
+      <g class={["legend-item", { dim: hot && hot !== s.id }]} data-series={s.id} {@attach tip(() => (s.label === s.short ? null : { text: s.label }), { mark: true })} transform="translate({LEFT + i * ((CHART_W - LEFT) / series.length)} 6)">
         <circle cx="3" cy="0" r="3" fill={s.color} />
         <text class="legend" x="9" y="0" dominant-baseline="middle">{s.short}</text>
       </g>
@@ -76,11 +73,19 @@
     <g class={{ dim: hot && hot !== s.id }}>
       <polyline points={s.points.map((p) => `${x(p.t)},${y(p.peak)}`).join(" ")} fill="none" stroke={s.color} stroke-width="1.5" />
       {#each s.points as p (p.t)}
-        {const label = $derived(`${s.label} · week resetting ${formatDay(new Date(p.t))}: ${Math.round(p.peak)}%${p.open ? " so far" : ""}`)}
-        {const short = $derived(`Week to ${formatDay(new Date(p.t))}: ${Math.round(p.peak)}%${p.open ? " so far" : ""}`)}
-        <circle data-hover={short} data-series={s.id} class={["dot", { open: p.open }]} cx={x(p.t)} cy={y(p.peak)} r="3" stroke={s.color} fill={p.open ? "var(--bg-opaque)" : s.color}>
-          <title>{label}</title>
-        </circle>
+        {const value = $derived(`${Math.round(p.peak)}%${p.open ? " so far" : ""}`)}
+        <circle
+          {@attach tip(
+            () => ({
+              heading: `Week to ${formatDay(new Date(p.t))}`,
+              ...(series.length > 1
+                ? { rows: [{ swatch: "block", color: s.color, label: s.label, value }] }
+                : { text: value }),
+            }),
+            { mark: true },
+          )}
+          data-series={s.id} class={["dot", { open: p.open }]} cx={x(p.t)} cy={y(p.peak)} r="3" stroke={s.color} fill={p.open ? "var(--bg-opaque)" : s.color}
+        />
       {/each}
     </g>
   {/each}

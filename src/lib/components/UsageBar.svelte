@@ -2,16 +2,17 @@
   import type { LimitWindow } from "#lib/api.ts";
   import RollingText from "#lib/components/RollingText.svelte";
   import {
-    describeProjection,
-    describeReach,
     elapsedShare,
     formatFull,
     formatEarly,
     formatPercent,
+    formatWhen,
     level,
     projection,
+    type SessionReach,
     type WeeklyReach,
   } from "#lib/format.ts";
+  import { tip, type TipRow } from "#lib/tip.svelte.ts";
 
   interface Props {
     label: string;
@@ -25,8 +26,19 @@
     barAbove?: boolean;
     /** Usage that can't be reached before reset, hatched at the right end. */
     reach?: WeeklyReach | null;
+    /** Where usage would be with the current session used up, as a segment past the fill. */
+    sessionReach?: SessionReach | null;
   }
-  let { label, window, detail, durationMs, now, barAbove = false, reach = null }: Props = $props();
+  let {
+    label,
+    window,
+    detail,
+    durationMs,
+    now,
+    barAbove = false,
+    reach = null,
+    sessionReach = null,
+  }: Props = $props();
 
   const pct = $derived(window ? window.percent : null);
   const trend = $derived(projection(window, durationMs, now));
@@ -38,14 +50,50 @@
       ? `out ~${formatEarly(trend.runsOutAt, window.resetsAt)} early`
       : null,
   );
-  const title = $derived(
-    [window?.resetsAt ? `Resets ${formatFull(window.resetsAt)}` : "", describeProjection(trend, now), describeReach(reach)]
-      .filter(Boolean)
-      .join("\n") || undefined,
+  const resets = $derived(window?.resetsAt ? `Resets ${formatFull(window.resetsAt)}` : "");
+  /** The tooltip's legend: a row per layer drawn on the bar. */
+  const legend = $derived.by(() => {
+    const rows: TipRow[] = [];
+    if (pct === null) return rows;
+    rows.push({ swatch: `fill ${level(pct)}`, label: "Current usage", value: formatPercent(pct) });
+    if (sessionReach)
+      rows.push({
+        swatch: "session-rest",
+        label: "If this session is used up",
+        value: `~${formatPercent(sessionReach.percent)} (+${formatPercent(sessionReach.added)})`,
+      });
+    if (trend)
+      rows.push({
+        swatch: `trend ${level(trend.percent)}`,
+        ...(trend.runsOutAt
+          ? { label: "On pace to run out", value: `~${formatWhen(trend.runsOutAt, now)}` }
+          : { label: "Expected at reset", value: `~${formatPercent(trend.percent)}` }),
+      });
+    if (pace !== null)
+      rows.push({ swatch: "pace", label: "Even pace", value: formatPercent(pace * 100) });
+    if (reach)
+      rows.push({
+        swatch: "lost",
+        label: "Estimated lost usage",
+        value: `~${formatPercent(reach.lost)}`,
+      });
+    return rows;
+  });
+  const footnote = $derived(
+    reach
+      ? "Lost: too few sessions left before the reset " +
+          `(~${formatPercent(reach.perSession)} of the week each, 8h sleep a day)`
+      : undefined,
+  );
+  const spoken = $derived(
+    [...legend.map((r) => `${r.label} ${r.value}`), resets].filter(Boolean).join(", "),
   );
 </script>
 
-<div class={["usage", { "bar-above": barAbove }]} {title}>
+<div
+  class={["usage", { "bar-above": barAbove }]}
+  {@attach tip(() => ({ heading: resets, rows: legend, text: footnote }))}
+>
   <div class="row">
     <span class="label">{label}</span>
     <span class={["detail", { out: runsOut }]}>{runsOut ?? detail}</span>
@@ -58,10 +106,15 @@
     aria-valuemin="0"
     aria-valuemax="100"
     aria-valuenow={pct ?? undefined}
+    aria-valuetext={spoken || undefined}
   >
     {#if trend}
       <!-- Secondary layer: projected usage at reset, under the actual fill. -->
       <div class="trend {level(trend.percent)}" style:width="{trend.percent}%"></div>
+    {/if}
+    {#if sessionReach}
+      <!-- Rest of the current session; the fill covers all but the part past it. -->
+      <div class="session-rest" style:width="{sessionReach.percent}%"></div>
     {/if}
     {#if pct !== null}
       <div class="fill {level(pct)}" style:width="{pct}%"></div>
@@ -117,6 +170,7 @@
     overflow: hidden;
   }
   .fill,
+  .session-rest,
   .trend {
     position: absolute;
     inset: 0 auto 0 0;
@@ -127,17 +181,17 @@
   .trend {
     opacity: var(--trend-opacity);
   }
-  /* Chevrons (›››), one per 5px cell: each half's 50% line runs corner to
-     corner, so the top "\" and bottom "/" meet at the cell's right middle. */
+  /* Neutral, so it stands apart from the coloured trend under it. */
+  .session-rest {
+    background: var(--text);
+    opacity: var(--session-rest-opacity);
+  }
   .lost {
     position: absolute;
     top: 0;
     bottom: 0;
     right: 0;
-    --stroke: transparent calc(50% - 0.8px), var(--muted) 0 calc(50% + 0.8px), transparent 0;
-    background:
-      linear-gradient(to bottom left, var(--stroke)) left top / 5px 50% repeat-x,
-      linear-gradient(to top left, var(--stroke)) left bottom / 5px 50% repeat-x;
+    background: var(--lost-hatch);
     opacity: 0.7;
     transition: left 0.4s ease;
   }
