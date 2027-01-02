@@ -4,12 +4,14 @@
   import {
     describeProjection,
     describeReach,
+    describeSessionReach,
     elapsedShare,
     formatFull,
     formatEarly,
     formatPercent,
     level,
     projection,
+    type SessionReach,
     type WeeklyReach,
   } from "#lib/format.ts";
 
@@ -25,8 +27,19 @@
     barAbove?: boolean;
     /** Usage that can't be reached before reset, hatched at the right end. */
     reach?: WeeklyReach | null;
+    /** Where usage would be with the current session used up, as a segment past the fill. */
+    sessionReach?: SessionReach | null;
   }
-  let { label, window, detail, durationMs, now, barAbove = false, reach = null }: Props = $props();
+  let {
+    label,
+    window,
+    detail,
+    durationMs,
+    now,
+    barAbove = false,
+    reach = null,
+    sessionReach = null,
+  }: Props = $props();
 
   const pct = $derived(window ? window.percent : null);
   const trend = $derived(projection(window, durationMs, now));
@@ -39,7 +52,12 @@
       : null,
   );
   const title = $derived(
-    [window?.resetsAt ? `Resets ${formatFull(window.resetsAt)}` : "", describeProjection(trend, now), describeReach(reach)]
+    [
+      window?.resetsAt ? `Resets ${formatFull(window.resetsAt)}` : "",
+      describeProjection(trend, now),
+      describeSessionReach(sessionReach),
+      describeReach(reach),
+    ]
       .filter(Boolean)
       .join("\n") || undefined,
   );
@@ -62,6 +80,10 @@
     {#if trend}
       <!-- Secondary layer: projected usage at reset, under the actual fill. -->
       <div class="trend {level(trend.percent)}" style:width="{trend.percent}%"></div>
+    {/if}
+    {#if sessionReach}
+      <!-- Rest of the current session; the fill covers all but the part past it. -->
+      <div class="session-rest" style:width="{sessionReach.percent}%"></div>
     {/if}
     {#if pct !== null}
       <div class="fill {level(pct)}" style:width="{pct}%"></div>
@@ -117,6 +139,7 @@
     overflow: hidden;
   }
   .fill,
+  .session-rest,
   .trend {
     position: absolute;
     inset: 0 auto 0 0;
@@ -126,6 +149,11 @@
   }
   .trend {
     opacity: var(--trend-opacity);
+  }
+  /* Neutral, so it stands apart from the coloured trend under it. */
+  .session-rest {
+    background: var(--text);
+    opacity: 0.35;
   }
   /* Chevrons (›››), one per 5px cell: each half's 50% line runs corner to
      corner, so the top "\" and bottom "/" meet at the cell's right middle. */

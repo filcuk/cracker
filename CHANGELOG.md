@@ -6,6 +6,7 @@ Format: a `## [x.y.z] - YYYY-MM-DD` heading per release, then `- ` bullets in pl
 
 ## [Unreleased]
 
+- The Week bar shows, as a light segment, how much of the week using up the current session would take (an estimate; needs Track usage)
 - Account warnings are shorter and always fit on one line; a login without a token just says Not authenticated
 
 ## [1.0.0] - 2027-01-01

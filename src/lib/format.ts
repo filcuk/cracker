@@ -142,6 +142,17 @@ export interface WeeklyReach {
 }
 
 /**
+ * The session still running at `now`: when it ends, and the weekly % that
+ * using up the rest of it would cost. Null when none is running.
+ */
+function restOfSession(session: LimitWindow | null | undefined, weekPerSession: number, now: Date) {
+  if (!session?.resetsAt) return null;
+  const end = new Date(session.resetsAt).getTime();
+  if (end <= now.getTime()) return null;
+  return { end, cost: Math.max(0, 100 - session.percent) * weekPerSession };
+}
+
+/**
  * Rough estimate of how much of the week can't be used before it resets,
  * given `weekPerSession` (weekly % per session %, see DESIGN.md): the rest
  * of the current session, plus full sessions during waking hours until the
@@ -155,11 +166,9 @@ export function weeklyReach(
   const week = usage?.week;
   if (!weekPerSession || weekPerSession <= 0 || !week?.resetsAt || week.percent >= 100) return null;
   const weekEnd = new Date(week.resetsAt).getTime();
-  const session = usage?.session;
-  const sessionEnd = session?.resetsAt ? new Date(session.resetsAt).getTime() : 0;
-  const running = session != null && sessionEnd > now.getTime();
-  const current = running ? Math.max(0, 100 - session.percent) * weekPerSession : 0;
-  const from = running ? sessionEnd : now.getTime();
+  const session = restOfSession(usage?.session, weekPerSession, now);
+  const current = session?.cost ?? 0;
+  const from = session?.end ?? now.getTime();
   const later = (Math.max(0, weekEnd - from) * AWAKE_SHARE) / SESSION_MS;
   const reachable = Math.min(100, week.percent + current + later * 100 * weekPerSession);
   const lost = 100 - Math.max(reachable, week.percent);
@@ -171,6 +180,43 @@ export function weeklyReach(
 export function describeReach(r: WeeklyReach | null): string {
   if (!r) return "";
   return `~${formatPercent(r.lost)} can't be used before reset (a full session ≈ ${formatPercent(r.perSession)} of the week; assumes 8h sleep a day)`;
+}
+
+/** Below this much added weekly %, the rest-of-session segment isn't shown. */
+const MIN_ADDED = 1;
+
+export interface SessionReach {
+  /** Weekly % once the current session is used to 100%, capped at 100. */
+  percent: number;
+  /** `percent` minus the current week %. */
+  added: number;
+}
+
+/**
+ * Rough estimate of where the week would be with the current session used to
+ * 100% (same `weekPerSession` as `weeklyReach`). Null when unknown, with no
+ * session running, or too small to show.
+ */
+export function sessionReach(
+  usage: Usage | null,
+  weekPerSession: number | null,
+  now: Date,
+): SessionReach | null {
+  const week = usage?.week;
+  if (!weekPerSession || weekPerSession <= 0 || !week || week.percent >= 100) return null;
+  // The week has reset since these figures; its % no longer applies.
+  if (week.resetsAt && new Date(week.resetsAt).getTime() <= now.getTime()) return null;
+  const session = restOfSession(usage?.session, weekPerSession, now);
+  if (!session) return null;
+  const percent = Math.min(100, week.percent + session.cost);
+  const added = percent - week.percent;
+  return added < MIN_ADDED ? null : { percent, added };
+}
+
+/** Tooltip line for `sessionReach`. */
+export function describeSessionReach(r: SessionReach | null): string {
+  if (!r) return "";
+  return `Using all of this session takes the week to ~${formatPercent(r.percent)} (+${formatPercent(r.added)})`;
 }
 
 /** Tooltip line describing a projection. */

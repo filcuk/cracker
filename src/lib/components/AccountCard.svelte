@@ -8,6 +8,7 @@
     formatTimeLeft,
     formatTimeUntil,
     SESSION_MS,
+    sessionReach,
     weeklyReach,
     WEEK_MS,
   } from "#lib/format.ts";
@@ -97,6 +98,7 @@
         durationMs={WEEK_MS}
         {now}
         reach={weeklyReach(account.usage, account.weekPerSession, now)}
+        sessionReach={sessionReach(account.usage, account.weekPerSession, now)}
         barAbove
       />
     </div>

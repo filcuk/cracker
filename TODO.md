@@ -109,6 +109,7 @@ Open work and things that still need checking. See [AGENTS.md](AGENTS.md#todo) f
 - [ ] **Settings after the clean-up:** the *Minimise widget after* and *Collapse idle accounts after* selects and the *Refresh every* choices work as before, including a value set by hand in `settings.json` (e.g. `"autoMiniDelaySecs": 7` shows `7 seconds`); *Add folder* and the custom sound picker still open, over the Settings window.
 - [ ] **CI Tauri build:** check the new `Tauri build` step in `ci.yml` passes on Ubuntu and Windows (it ran locally on Windows).
 - [ ] **One-line warnings:** a `.credentials.json` without a token shows *Not authenticated* (↻ not red), a broken one *Can't read login* (↻ red, reason in the log), and offline *Network error*; each stays on one line with its age. In demo mode a very long `message` ends in `…` and shows in full on hover. With no accounts, *No accounts: log in with Claude Code* fits on one line. Linux and Windows.
+- [ ] **Rest-of-session segment:** checked so far only with `sessionReach` run by hand on sample figures. `npm run demo`: the second account's Week bar shows a short light segment from 52% to ~54%, before the chevrons, and its tooltip has the `Using all of this session…` line; raise `weekPerSession` to 0.15 and *Refresh now* for a longer one (to ~60%), and it shrinks as the session % goes up. The first account (no estimate) shows none. Check it stands apart from the trend layer and the pace tick. Linux and Windows.
 
 ## To do
 
