@@ -108,6 +108,7 @@ Open work and things that still need checking. See [AGENTS.md](AGENTS.md#todo) f
 - [ ] **Mini ring focus:** in mini mode, Tab reaches each ring (blue outline) and a screen reader reads its session %, reset time, trend and any age note. Cards, bars and rings still look the same faded and with the same trend layer after moving those values to `app.css`.
 - [ ] **Settings after the clean-up:** the *Minimise widget after* and *Collapse idle accounts after* selects and the *Refresh every* choices work as before, including a value set by hand in `settings.json` (e.g. `"autoMiniDelaySecs": 7` shows `7 seconds`); *Add folder* and the custom sound picker still open, over the Settings window.
 - [ ] **CI Tauri build:** check the new `Tauri build` step in `ci.yml` passes on Ubuntu and Windows (it ran locally on Windows).
+- [ ] **One-line warnings:** a `.credentials.json` without a token shows *Not authenticated* (↻ not red), a broken one *Can't read login* (↻ red, reason in the log), and offline *Network error*; each stays on one line with its age. In demo mode a very long `message` ends in `…` and shows in full on hover. With no accounts, *No accounts: log in with Claude Code* fits on one line. Linux and Windows.
 
 ## To do
 

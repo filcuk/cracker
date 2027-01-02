@@ -30,8 +30,9 @@
 The refresh token is single-use: refreshing it ourselves would log Claude Code out. So Cracker only ever **reads** the credentials:
 
 - Re-read `.credentials.json` on every poll, to pick up tokens Claude Code has refreshed.
-- If `expiresAt` is in the past or the API returns 401/403, mark the account **stale** (*Not authenticated*; a 403, a valid token that can't read usage, says *No access to usage*). An expired token skips the call. A rejected one resets the backoff like a success (no faster retries: Claude Code has to refresh the login). On Windows a credentials read that hits a sharing violation (Claude Code rewriting the file) is retried once after 100 ms, on a blocking thread. Accounts that are due but make no request (expired, logged out, unreadable credentials) are checked again an interval later (`Backoff::checked_at`, not saved), not on every pass.
+- If `expiresAt` is in the past or the API returns 401/403, mark the account **stale** (*Not authenticated*; a 403, a valid token that can't read usage, says *No access to usage*). A credentials file without a token (Claude Code logged out but kept the file) is stale too. An expired token skips the call. A rejected one resets the backoff like a success (no faster retries: Claude Code has to refresh the login). On Windows a credentials read that hits a sharing violation (Claude Code rewriting the file) is retried once after 100 ms, on a blocking thread. Accounts that are due but make no request (expired, logged out, no token, unreadable credentials) are checked again an interval later (`Backoff::checked_at`, not saved), not on every pass.
 - Never write to any Claude config file.
+- **Account messages are one short line** (`Not authenticated`, `Can't read login`, `Network error`): the reason goes to the log only. The card never wraps the note; anything too long ends in `…`, with the full text in its tooltip.
 
 ## Polling
 

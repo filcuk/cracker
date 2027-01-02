@@ -43,7 +43,9 @@ impl fmt::Debug for Credentials {
 pub enum CredentialsError {
     /// No credentials file: the account is not logged in.
     Missing,
-    /// File exists but can't be read or has no usable token.
+    /// File is readable but holds no login (e.g. Claude Code logged out).
+    NoToken,
+    /// File exists but can't be read or isn't JSON.
     Invalid(String),
 }
 
@@ -51,6 +53,7 @@ impl fmt::Display for CredentialsError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Missing => write!(f, "not logged in"),
+            Self::NoToken => write!(f, "no access token"),
             Self::Invalid(why) => write!(f, "unreadable credentials: {why}"),
         }
     }
@@ -92,14 +95,12 @@ fn is_busy(e: &std::io::Error) -> bool {
 pub fn parse(text: &str) -> Result<Credentials, CredentialsError> {
     let json: Value = serde_json::from_str(text)
         .map_err(|_| CredentialsError::Invalid("not valid JSON".into()))?;
-    let oauth = json
-        .get("claudeAiOauth")
-        .ok_or_else(|| CredentialsError::Invalid("no claudeAiOauth entry".into()))?;
+    let oauth = json.get("claudeAiOauth").ok_or(CredentialsError::NoToken)?;
     let access_token = oauth
         .get("accessToken")
         .and_then(Value::as_str)
         .filter(|t| !t.is_empty())
-        .ok_or_else(|| CredentialsError::Invalid("no access token".into()))?
+        .ok_or(CredentialsError::NoToken)?
         .to_owned();
     let expires_at = oauth
         .get("expiresAt")
@@ -227,11 +228,13 @@ mod tests {
     #[test]
     fn rejects_bad_input() {
         assert!(matches!(parse("nope"), Err(CredentialsError::Invalid(_))));
-        assert!(matches!(parse("{}"), Err(CredentialsError::Invalid(_))));
-        assert!(matches!(
-            parse(r#"{"claudeAiOauth":{"accessToken":""}}"#),
-            Err(CredentialsError::Invalid(_))
-        ));
+        for no_token in [
+            "{}",
+            r#"{"claudeAiOauth":{}}"#,
+            r#"{"claudeAiOauth":{"accessToken":""}}"#,
+        ] {
+            assert_eq!(parse(no_token).unwrap_err(), CredentialsError::NoToken);
+        }
     }
 
     #[test]

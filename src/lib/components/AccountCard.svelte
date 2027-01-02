@@ -38,6 +38,8 @@
   const hasData = $derived(account.usage !== null);
   const age = $derived(asOf(account, now, liveForMs));
   const note = $derived([account.message, age].filter(Boolean).join(" · "));
+  /** The whole note (it's cut to one line on the card) and the exact time. */
+  const noteTitle = $derived([note, age && asOfExact(account)].filter(Boolean).join("\n"));
   /** One outline at a time: working wins over waiting. */
   const outline = $derived(
     account.sessions.active > 0 ? "busy" : account.sessions.waiting > 0 ? "waiting" : null,
@@ -53,7 +55,7 @@
   aria-expanded={onToggle ? !compact : undefined}
   onclick={onToggle}
   onkeydown={onToggle ? key : undefined}
-  title={compact && note ? [note, age && asOfExact(account)].filter(Boolean).join("\n") : undefined}
+  title={compact && note ? noteTitle : undefined}
 >
   <header>
     <span class="name">
@@ -103,7 +105,7 @@
   {/if}
 
   {#if note && !compact}
-    <p class="note {account.status}" title={age ? asOfExact(account) : undefined}>{note}</p>
+    <p class="note {account.status}" title={noteTitle}>{note}</p>
   {/if}
 </section>
 
@@ -202,6 +204,9 @@
     margin: 0;
     font-size: 11px;
     color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .note.error,
   .note.stale {

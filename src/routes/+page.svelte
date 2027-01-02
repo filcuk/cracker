@@ -628,7 +628,7 @@
       {#if snapshot === null}
         <p class="empty">Loading…</p>
       {:else if snapshot.accounts.length === 0}
-        <p class="empty">No Claude accounts found. Log in with Claude Code first.</p>
+        <p class="empty">No accounts: log in with Claude Code</p>
       {:else}
         {#each snapshot.accounts as account (account.id)}
           <!-- Unless auto-minimise is off, idle accounts collapse to one line; click any card to collapse or expand it. -->
@@ -785,5 +785,6 @@
     margin: 4px;
     font-size: 12px;
     color: var(--muted);
+    white-space: nowrap;
   }
 </style>

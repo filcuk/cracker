@@ -4,6 +4,10 @@ Notable changes per release, newest first. Keep entries short: the app's Setting
 
 Format: a `## [x.y.z] - YYYY-MM-DD` heading per release, then `- ` bullets in plain text (the app shows them as-is, without Markdown). An `## [Unreleased]` section is allowed and is skipped by the app.
 
+## [Unreleased]
+
+- Account warnings are shorter and always fit on one line; a login without a token just says Not authenticated
+
 ## [1.0.0] - 2027-01-01
 
 - The Week bar marks, with chevrons, the weekly usage you can't reach before it resets (an estimate from your history, allowing 8 hours of sleep a day; needs Track usage)
