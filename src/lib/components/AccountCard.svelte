@@ -7,6 +7,7 @@
     formatResetTime,
     formatTimeLeft,
     formatTimeUntil,
+    isOutdated,
     SESSION_MS,
     sessionReach,
     weeklyReach,
@@ -18,7 +19,7 @@
   interface Props {
     account: AccountUsage;
     now: Date;
-    /** How long figures from the latest poll count as live (`liveFor`). */
+    /** How long figures count as live (`liveFor`). */
     liveForMs?: number;
     /** Just the name, time to session reset and % (no session counts, bars or note; the note moves to the tooltip). */
     compact?: boolean;
@@ -50,7 +51,7 @@
 <!-- The role is set to "button" whenever tabindex is (clickable cards); the check can't see that. -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <section
-  class={["card", outline, { dim: age !== null, compact, clickable: !!onToggle }]}
+  class={["card", outline, { dim: isOutdated(account, now, liveForMs), compact, clickable: !!onToggle }]}
   role={onToggle ? "button" : undefined}
   tabindex={onToggle ? 0 : undefined}
   aria-expanded={onToggle ? !compact : undefined}
@@ -196,7 +197,7 @@
   .sessions .waiting {
     color: var(--warn);
   }
-  /* Figures not from the latest poll: washed-out bars and values. */
+  /* Outdated figures (`isOutdated`): washed-out bars and values. */
   .dim :global(.track),
   .dim :global(.value) {
     opacity: var(--not-live-opacity);

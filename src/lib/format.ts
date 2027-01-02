@@ -227,19 +227,26 @@ export function describeProjection(p: Projection | null, now: Date): string {
 }
 
 /**
- * "5 minutes ago" when the shown figures didn't come from the latest poll
- * (saved from a previous run, rate limited, stale…), or "updated 2 hours ago"
- * when they did but that was over `liveForMs` ago (auto-refresh off, or
- * left paused); null when they're live.
+ * Whether the shown figures are over `liveForMs` old, so they're faded. Only
+ * their age counts: a failed or rate-limited refresh doesn't make figures
+ * from minutes ago outdated.
+ */
+export function isOutdated(account: AccountUsage, now: Date, liveForMs = LIVE_FOR_MS): boolean {
+  if (account.usage === null || !account.updatedAt) return false;
+  return now.getTime() - new Date(account.updatedAt).getTime() > liveForMs;
+}
+
+/**
+ * "updated 5 minutes ago": how fresh the figures are, when there's a status
+ * message (rate limited, network error…) or they're outdated; else null.
  */
 export function asOf(account: AccountUsage, now: Date, liveForMs = LIVE_FOR_MS): string | null {
   if (account.usage === null || !account.updatedAt) return null;
-  const updated = new Date(account.updatedAt);
-  if (account.status !== "ok") return timeAgo(updated, now);
-  return now.getTime() - updated.getTime() > liveForMs ? `updated ${timeAgo(updated, now)}` : null;
+  if (!account.message && !isOutdated(account, now, liveForMs)) return null;
+  return `updated ${timeAgo(new Date(account.updatedAt), now)}`;
 }
 
-/** Figures from the latest poll count as live for at least this long. */
+/** Figures count as live for at least this long. */
 export const LIVE_FOR_MS = 30 * MINUTE;
 
 /** How long figures count as live: 30 minutes, or two poll intervals if longer. */

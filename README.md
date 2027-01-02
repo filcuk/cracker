@@ -71,8 +71,8 @@ Settings live in `~/.config/net.filcuk.cracker/` (Linux) or `%APPDATA%\net.filcu
 | Problem | Fix |
 |---|---|
 | No tray icon on GNOME | Install and enable the *AppIndicator and KStatusNotifierItem Support* extension. Without it, quit from the widget: hover **✕** and choose *Quit Cracker* (don't hide the widget first, or you'll need to end the process). |
-| Figures look faded with "5 minutes ago" (or similar) | They're not from the latest refresh: saved from the last run, rate limited or stale. They update on the next successful refresh. |
-| Figures look faded with "updated 2 hours ago" | The last refresh was over 30 minutes ago (or two refresh intervals, if longer), usually because auto-refresh is off. Refresh to update them. |
+| A note like "Rate limited · updated 3 minutes ago" | The last refresh failed, so these are the figures from 3 minutes ago. They update on the next successful refresh. |
+| Figures look faded with "updated 2 hours ago" | They're over 30 minutes old (or two refresh intervals, if longer): auto-refresh is off, or refreshes keep failing. Refresh to update them. |
 | Account shows **Not authenticated** | Run Claude Code with that account (`CLAUDE_CONFIG_DIR=… claude`) so it refreshes its login. |
 | Account shows **No access to usage** | The server accepted the login but refused the usage request (HTTP 403). Log in again with `claude` (`/login`); if it persists, the account or plan may not expose usage. |
 | Account missing | Add its config folder in Settings. Folders are only found automatically once they contain `.credentials.json` (log in with Claude Code there); an added folder shows *Not logged in* until then. A found folder that later logs out stays listed as *Not logged in* (hide it in Settings if you don't need it). |
