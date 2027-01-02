@@ -39,7 +39,7 @@
     let y = below;
     if (target.mark && above >= EDGE) y = above;
     else if (below > lowest) {
-      if (above >= EDGE) y = above;
+      if (above >= EDGE && !(target.below && !pastScreen(below + height))) y = above;
       // Room below the widget is no use past the bottom of the screen:
       // cover part of the widget instead.
       else if (pastScreen(below + height) && area.height >= height) y = Math.max(0, lowest);

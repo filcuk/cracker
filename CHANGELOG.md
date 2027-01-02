@@ -4,7 +4,7 @@ Notable changes per release, newest first. Keep entries short: the app's Setting
 
 Format: a `## [x.y.z] - YYYY-MM-DD` heading per release, then `- ` bullets in plain text (the app shows them as-is, without Markdown). An `## [Unreleased]` section is allowed and is skipped by the app.
 
-## [Unreleased]
+## [1.0.1] - 2027-01-02
 
 - Tooltips in the widget have a new look: hovering a usage bar shows a legend of its colours and marks with their values, and highlights the bar it describes
 - The Week bar shows, as a light segment, how much of the week using up the current session would take (an estimate; needs Track usage)

@@ -13,6 +13,7 @@
   import { getCharts, setChartLock, type Charts } from "#lib/api.ts";
   import { CALENDAR_COLS, CHART_H, SERIES, formatDay, formatTokens, shortAccount, shortModel } from "#lib/chart.ts";
   import type { PerPercentChange } from "#lib/api.ts";
+  import { tip } from "#lib/tip.svelte.ts";
   import TokenBars from "#lib/components/charts/TokenBars.svelte";
   import CalendarGrid from "#lib/components/charts/CalendarGrid.svelte";
   import HourHeatmap from "#lib/components/charts/HourHeatmap.svelte";
@@ -250,7 +251,10 @@
         role="tab"
         id="chart-tab-{c.id}"
         aria-label={i === lockIndex ? `${c.title} (locked)` : c.title}
-        title={i === lockIndex ? "Locked: click to unlock" : "Click to keep this chart"}
+        {@attach tip(
+          () => ({ text: i === lockIndex ? "Locked: click to unlock" : "Click to keep this chart" }),
+          { below: true },
+        )}
         aria-selected={i === index}
         aria-controls="chart-plot"
         tabindex={i === index ? 0 : -1}

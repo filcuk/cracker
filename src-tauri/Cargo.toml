@@ -1,6 +1,6 @@
 [package]
 name = "cracker"
-version = "1.0.0"
+version = "1.0.1"
 description = "Claude plan usage widget and tray app"
 authors = ["Filip Kraus"]
 license = "MIT"

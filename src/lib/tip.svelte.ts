@@ -36,6 +36,8 @@ interface Target {
   content: () => Tip | null;
   /** A chart mark: opens at once, above it if there's room. */
   mark: boolean;
+  /** Stays below, growing the window if needed, so it doesn't cover what's above. */
+  below: boolean;
 }
 
 /** Delay before the first tooltip, so passing over doesn't flash one. */
@@ -76,9 +78,9 @@ function dismiss() {
 
 /** Shows a tooltip while the element is hovered: `{@attach tip(() => …)}`.
  *  The content is read while it's open, so it stays current; null shows none. */
-export function tip(content: () => Tip | null, { mark = false } = {}): Attachment {
+export function tip(content: () => Tip | null, { mark = false, below = false } = {}): Attachment {
   return (anchor) => {
-    const target = { anchor, content, mark };
+    const target = { anchor, content, mark, below };
     const leave = () => {
       if (!hovered.includes(target)) return;
       hovered = hovered.filter((t) => t !== target);
