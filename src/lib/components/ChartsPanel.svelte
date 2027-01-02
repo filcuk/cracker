@@ -111,13 +111,6 @@
   }
 
   const chart = $derived(CHARTS[index]);
-  /** Text of the mark under the pointer, shown instead of the subtitle. */
-  let hovered = $state<string | null>(null);
-  const onhover = (text: string | null) => (hovered = text);
-  $effect(() => {
-    void index;
-    hovered = null;
-  });
   /** The calendar's latest weeks that fit the width (it starts on a Monday). */
   const calendar = $derived.by(() => {
     const days = charts?.calendar ?? [];
@@ -210,36 +203,30 @@
 
 <section class="charts" aria-label="Charts">
   <header>
-    {#if hovered}
-      <!-- The hovered mark's text takes the whole row. -->
-      <span class="readout">{hovered}</span>
-    {:else}
-      <span class="title">{chart.title}</span>
-      <span class="sub">{subtitle}</span>
-    {/if}
+    <span class="title">{chart.title}</span>
+    <span class="sub">{subtitle}</span>
   </header>
   <div class="plot" id="chart-plot" role="tabpanel" aria-labelledby="chart-tab-{chart.id}" style:height="{CHART_H}px">
     {#if empty || !charts}
       <p class="empty">{empty}</p>
     {:else if chart.id === "daily"}
-      <TokenBars {onhover} days={charts.daily} perAccount={charts.dailyAccounts} {accounts} />
+      <TokenBars days={charts.daily} perAccount={charts.dailyAccounts} {accounts} />
     {:else if chart.id === "calendar"}
-      <CalendarGrid {onhover} days={calendar} />
+      <CalendarGrid days={calendar} />
     {:else if chart.id === "heatmap"}
-      <HourHeatmap {onhover} cells={charts.heatmap} now={loadedNow} />
+      <HourHeatmap cells={charts.heatmap} now={loadedNow} />
     {:else if chart.id === "peaks"}
-      <PeakTrend {onhover} peaks={charts.weekPeaks} {accounts} />
+      <PeakTrend peaks={charts.weekPeaks} {accounts} />
     {:else if chart.id === "activity"}
-      <ActivityCombo {onhover} days={charts.activity} />
+      <ActivityCombo days={charts.activity} />
     {:else if chart.id === "projects"}
-      <ProjectBars {onhover} projects={charts.projects} />
+      <ProjectBars projects={charts.projects} />
     {:else if chart.id === "models"}
-      <ModelBars {onhover} models={charts.models} {accounts} />
+      <ModelBars models={charts.models} {accounts} />
     {:else if chart.id === "perPercent"}
-      <PerPercentLine {onhover} points={charts.perPercent} changes={charts.changes} days={charts.daily.map((d) => d.day)} lines={accountLines} />
+      <PerPercentLine points={charts.perPercent} changes={charts.changes} days={charts.daily.map((d) => d.day)} lines={accountLines} />
     {:else if chart.id === "perPercentModels"}
       <PerPercentLine
-        {onhover}
         points={charts.perPercentModels}
         changes={charts.modelChanges}
         days={charts.daily.map((d) => d.day)}
@@ -302,14 +289,6 @@
     font-weight: 600;
   }
   .sub {
-    font-variant-numeric: tabular-nums;
-  }
-  .readout {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    color: var(--text);
     font-variant-numeric: tabular-nums;
   }
   .plot {

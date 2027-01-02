@@ -16,12 +16,11 @@
     formatTokens,
     parseDay,
     step,
-    hoverOn,
-    type Hover,
   } from "#lib/chart.ts";
+  import { tip } from "#lib/tip.svelte.ts";
 
   /** Starts on a Monday; already cut to `CALENDAR_COLS` weeks. */
-  let { days, onhover }: { days: DayTokens[]; onhover: Hover } = $props();
+  let { days }: { days: DayTokens[] } = $props();
 
   const cols = $derived(Math.min(CALENDAR_COLS, Math.ceil(days.length / 7)));
   const max = $derived(Math.max(0, ...days.map((d) => d.tokens)));
@@ -47,7 +46,7 @@
   });
 </script>
 
-<svg onpointerover={hoverOn(onhover)} onpointerleave={() => onhover(null)} width={CHART_W} height={CHART_H} viewBox="0 0 {CHART_W} {CHART_H}" role="img" aria-label="Tokens per day, by week">
+<svg width={CHART_W} height={CHART_H} viewBox="0 0 {CHART_W} {CHART_H}" role="img" aria-label="Tokens per day, by week">
   {#each WEEKDAYS as name, row (name)}
     <text class="axis" x={ROW_LABEL_W - 4} y={ROW_STRIP_H + (row + 0.5) * ROW_H} text-anchor="end" dominant-baseline="middle">{name}</text>
   {/each}
@@ -56,8 +55,8 @@
   {/each}
   {#each days as d, i (d.day)}
     {const s = $derived(step(d.tokens, max))}
-    {const label = $derived(`${formatDay(d.day)}: ${formatTokens(d.tokens)} tokens`)}
-    <rect data-hover={label}
+    <rect
+      {@attach tip(() => ({ heading: formatDay(d.day), text: `${formatTokens(d.tokens)} tokens` }), { mark: true })}
       class={["cell", { empty: s === 0, now: i === days.length - 1 }]}
       x={x0 + Math.floor(i / 7) * ROW_H + 0.5}
       y={ROW_STRIP_H + (i % 7) * ROW_H + 0.5}
@@ -65,9 +64,7 @@
       height={ROW_H - 1}
       rx="2"
       fill-opacity={s === 0 ? 1 : STEP_OPACITY[s]}
-    >
-      <title>{label}</title>
-    </rect>
+    />
   {/each}
 </svg>
 

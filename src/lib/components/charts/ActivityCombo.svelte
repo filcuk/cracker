@@ -3,9 +3,10 @@
   // minutes one was waiting for the user (line, right axis). Hovering a
   // legend entry dims the other measure.
   import type { Charts } from "#lib/api.ts";
-  import { CHART_H, CHART_W, axisWidth, fitLabel, formatDay, niceMax, hoverOn, type Hover } from "#lib/chart.ts";
+  import { CHART_H, CHART_W, axisWidth, fitLabel, formatDay, niceMax, seriesOn } from "#lib/chart.ts";
+  import { tip } from "#lib/tip.svelte.ts";
 
-  let { days, onhover }: { days: Charts["activity"]; onhover: Hover } = $props();
+  let { days }: { days: Charts["activity"] } = $props();
 
   const TOP = 16;
   const BOTTOM = 14;
@@ -47,11 +48,8 @@
 </script>
 
 <svg
-  onpointerover={hoverOn(onhover, (id) => (hot = id))}
-  onpointerleave={() => {
-    onhover(null);
-    hot = null;
-  }}
+  onpointerover={seriesOn((id) => (hot = id))}
+  onpointerleave={() => (hot = null)}
   width={CHART_W}
   height={CHART_H}
   viewBox="0 0 {CHART_W} {CHART_H}"
@@ -59,12 +57,12 @@
   aria-label="Time working and waiting per day"
 >
   <g transform="translate({LEFT} 6)">
-    <g class={["legend-item", { dim: dim("working") }]} data-series="working" data-hover="Hours a session was working (left axis)">
+    <g class={["legend-item", { dim: dim("working") }]} data-series="working" {@attach tip(() => ({ text: "Hours a session was working (left axis)" }), { mark: true })}>
       <rect class="hit" x="-2" y="-6" width="72" height="12" />
       <rect x="0" y="-3" width="7" height="7" rx="1.5" class="swatch" />
       <text class="legend" x="10" y="0" dominant-baseline="middle">working (h)</text>
     </g>
-    <g class={["legend-item", { dim: dim("waiting") }]} data-series="waiting" data-hover="Minutes a session waited for you (right axis)">
+    <g class={["legend-item", { dim: dim("waiting") }]} data-series="waiting" {@attach tip(() => ({ text: "Minutes a session waited for you (right axis)" }), { mark: true })}>
       <rect class="hit" x="74" y="-6" width="110" height="12" />
       <line x1="76" x2="88" y1="0" y2="0" class="line" />
       <text class="legend" x="92" y="0" dominant-baseline="middle">waiting for you (min)</text>
@@ -76,18 +74,28 @@
     <text class={["axis", "waiting", { dim: dim("waiting") }]} x={CHART_W - RIGHT + 4} y={TOP + plotH * (1 - f)} dominant-baseline="middle">{round(maxM * f)}</text>
   {/each}
   {#each days as d, i (d.day)}
-    {const label = $derived(`${formatDay(d.day)}: ${span(d.activeSecs)} working · ${span(d.waitingSecs)} waiting`)}
-    <g class="day" data-hover={label}>
-      <title>{label}</title>
+    <g
+      class="day"
+      {@attach tip(
+        () => ({
+          heading: formatDay(d.day),
+          rows: [
+            { swatch: "block", color: "var(--ok)", label: "Working", value: span(d.activeSecs) },
+            { swatch: "line", color: "var(--warn)", label: "Waiting for you", value: span(d.waitingSecs) },
+          ],
+        }),
+        { mark: true },
+      )}
+    >
       <rect class="hit" x={LEFT + i * step} y={TOP} width={step} height={plotH} />
       {#if d.activeSecs > 0}
         {const top = $derived(Math.min(yH(hours[i]), TOP + plotH - 1))}
         <rect class={["bar", { dim: dim("working") }]} x={LEFT + i * step + 1.5} y={top} width={Math.max(1, step - 3)} height={TOP + plotH - top} rx="1" />
       {/if}
-      {#if (days.length - 1 - i) % 7 === 0}
-        <text class="axis" x={fitLabel(cx(i), formatDay(d.day))} y={CHART_H - 2} text-anchor="middle">{formatDay(d.day)}</text>
-      {/if}
     </g>
+    {#if (days.length - 1 - i) % 7 === 0}
+      <text class="axis" x={fitLabel(cx(i), formatDay(d.day))} y={CHART_H - 2} text-anchor="middle">{formatDay(d.day)}</text>
+    {/if}
   {/each}
   <g class={{ dim: dim("waiting") }}>
     {#each runs as run, r (r)}

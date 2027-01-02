@@ -11,10 +11,15 @@ export type Swatch =
   | "lost"
   | "dot busy"
   | "dot waiting"
-  | "dot idle";
+  | "dot idle"
+  /** Chart marks, in the row's `color`; "none" keeps the column empty. */
+  | "block"
+  | "line"
+  | "none";
 
 export interface TipRow {
   swatch: Swatch;
+  color?: string;
   label: string;
   value: string;
 }
@@ -29,25 +34,30 @@ export interface Tip {
 interface Target {
   anchor: Element;
   content: () => Tip | null;
+  /** A chart mark: opens at once, above it if there's room. */
+  mark: boolean;
 }
 
 /** Delay before the first tooltip, so passing over doesn't flash one. */
 const OPEN_MS = 350;
+/** Lingers this long, so the gaps between chart cells don't make it blink. */
+const CLOSE_MS = 80;
 
 /** Hovered elements with a tooltip, outermost first. */
 let hovered: Target[] = [];
 let shown = $state.raw<Target | null>(null);
 let timer: ReturnType<typeof setTimeout> | undefined;
 
-/** The tooltip to draw now: the innermost hovered element's. */
+/** The tooltip to draw now: the innermost hovered element's, or the last
+ *  one's just after leaving it. */
 export const shownTip = () => shown;
 
 function update() {
   clearTimeout(timer);
   const next = hovered.at(-1) ?? null;
   // Moving between elements while one is open switches at once.
-  if (shown || !next) show(next);
-  else timer = setTimeout(() => show(next), OPEN_MS);
+  if (next && (shown || next.mark)) show(next);
+  else if (next || shown) timer = setTimeout(() => show(next), next ? OPEN_MS : CLOSE_MS);
 }
 
 /** Opens `next`'s tooltip and marks its element, which app.css highlights. */
@@ -60,14 +70,15 @@ function show(next: Target | null) {
 /** Hides the tooltip until the pointer enters another element (click, drag). */
 function dismiss() {
   hovered = [];
-  update();
+  clearTimeout(timer);
+  show(null);
 }
 
 /** Shows a tooltip while the element is hovered: `{@attach tip(() => …)}`.
  *  The content is read while it's open, so it stays current; null shows none. */
-export function tip(content: () => Tip | null): Attachment {
+export function tip(content: () => Tip | null, { mark = false } = {}): Attachment {
   return (anchor) => {
-    const target = { anchor, content };
+    const target = { anchor, content, mark };
     const leave = () => {
       if (!hovered.includes(target)) return;
       hovered = hovered.filter((t) => t !== target);
@@ -85,6 +96,8 @@ export function tip(content: () => Tip | null): Attachment {
       anchor.removeEventListener("pointerleave", leave);
       anchor.removeEventListener("pointerdown", dismiss);
       leave();
+      // Gone from the page: nothing to linger on.
+      if (shown === target) show(hovered.at(-1) ?? null);
     };
   };
 }

@@ -1,6 +1,7 @@
 <script lang="ts">
   // Draws the open tooltip (see tip.svelte.ts) inside the widget's window:
-  // under the hovered element, or above it where there's no room. Purely
+  // under the hovered element, or above it where there's no room (chart
+  // marks: the other way round). Purely
   // visual: it never takes the pointer, and screen readers get the same
   // details from the elements themselves.
   import { shownTip } from "#lib/tip.svelte.ts";
@@ -36,7 +37,8 @@
     const above = at.top - EDGE - height;
     const lowest = area.bottom - EDGE - height;
     let y = below;
-    if (below > lowest) {
+    if (target.mark && above >= EDGE) y = above;
+    else if (below > lowest) {
       if (above >= EDGE) y = above;
       // Room below the widget is no use past the bottom of the screen:
       // cover part of the widget instead.
@@ -72,9 +74,9 @@
     {/if}
     {#if body.rows}
       <div class="rows">
-        {#each body.rows as row (row.swatch)}
-          <span class={["swatch", row.swatch]}></span>
-          <span>{row.label}</span>
+        {#each body.rows as row, i (i)}
+          <span class={["swatch", row.swatch]} style:background={row.color}></span>
+          <span class="label">{row.label}</span>
           <span class="value">{row.value}</span>
         {/each}
       </div>
@@ -111,10 +113,14 @@
   }
   .rows {
     display: grid;
-    grid-template-columns: auto 1fr auto;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
     gap: 3px 7px;
     white-space: nowrap;
+  }
+  .label {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .value {
     padding-left: 8px;
@@ -161,6 +167,10 @@
     justify-self: center;
     background: var(--text);
     opacity: 0.7;
+  }
+  .line {
+    height: 2px;
+    border-radius: 1px;
   }
   .dot {
     width: 6px;

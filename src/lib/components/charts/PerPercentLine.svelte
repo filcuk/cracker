@@ -12,12 +12,12 @@
     formatDay,
     formatTokens,
     niceMax,
-    hoverOn,
-    type Hover,
+    seriesOn,
   } from "#lib/chart.ts";
+  import { tip } from "#lib/tip.svelte.ts";
 
-  /** A line: `key` matches `PerPercent.key`; `name` goes in the legend and
-   *  hover text, `full` in tooltips. */
+  /** A line: `key` matches `PerPercent.key`; `name` goes in the legend,
+   *  `full` in tooltips. */
   export interface Line {
     key: string;
     name: string;
@@ -32,9 +32,8 @@
     days: string[];
     /** In legend order; lines without data are left out. */
     lines: Line[];
-    onhover: Hover;
   }
-  let { points, changes, days, lines, onhover }: Props = $props();
+  let { points, changes, days, lines }: Props = $props();
 
   const RIGHT = 4;
   const BOTTOM = 14;
@@ -86,11 +85,8 @@
 </script>
 
 <svg
-  onpointerover={hoverOn(onhover, (id) => (hot = id))}
-  onpointerleave={() => {
-    onhover(null);
-    hot = null;
-  }}
+  onpointerover={seriesOn((id) => (hot = id))}
+  onpointerleave={() => (hot = null)}
   width={CHART_W}
   height={CHART_H}
   viewBox="0 0 {CHART_W} {CHART_H}"
@@ -102,7 +98,7 @@
       <g
         class={["legend-item", { dim: hot && hot !== s.key }]}
         data-series={s.key}
-        data-hover={s.full}
+        {@attach tip(() => (s.full === s.name ? null : { text: s.full }), { mark: true })}
         transform="translate({LEFT + (i % perRow) * slot} {6 + Math.floor(i / perRow) * LEGEND_ROW_H})"
       >
         <circle cx="3" cy="0" r="3" fill={s.color} />
@@ -120,9 +116,18 @@
     {/if}
   {/each}
   {#each markers as m (`${m.s.key}|${m.day}`)}
-    {const text = $derived(`From ${formatDay(m.day)}: ${factorText(m.factor)} per 1%${many ? ` · ${m.s.name}` : ""}`)}
-    <g class={["marker", { dim: hot && hot !== m.s.key }]} data-series={m.s.key} data-hover={text}>
-      <title>From {formatDay(m.day)}, ~{m.factor.toFixed(1)}× the tokens per 1% before ({m.s.full})</title>
+    <g class={["marker", { dim: hot && hot !== m.s.key }]} data-series={m.s.key}
+      {@attach tip(
+        () => ({
+          heading: `From ${formatDay(m.day)}`,
+          rows: many
+            ? [{ swatch: "block", color: m.s.color, label: m.s.full, value: factorText(m.factor) }]
+            : undefined,
+          text: many ? "Change in tokens per 1%" : `${factorText(m.factor)} tokens per 1%`,
+        }),
+        { mark: true },
+      )}
+    >
       <line class="marker-line" x1={x(m.i)} x2={x(m.i)} y1={top} y2={CHART_H - BOTTOM} stroke={m.s.color} />
       <!-- Wider invisible line to hover. -->
       <line class="marker-hit" x1={x(m.i)} x2={x(m.i)} y1={top} y2={CHART_H - BOTTOM} />
@@ -134,11 +139,18 @@
       {#each s.runs as run, r (r)}
         <polyline points={run.map((p) => `${x(p.i)},${y(p.v)}`).join(" ")} fill="none" stroke={s.color} stroke-width="1.5" />
         {#each run as p (p.i)}
-          {const label = $derived(`${s.full} · ${formatDay(days[p.i])}: ~${formatTokens(p.v)} tokens per 1%`)}
-          {const short = $derived(`${formatDay(days[p.i])}: ~${formatTokens(p.v)} per 1%${many ? ` · ${s.name}` : ""}`)}
-          <circle data-hover={short} data-series={s.key} class="dot" cx={x(p.i)} cy={y(p.v)} r="2.5" fill={s.color}>
-            <title>{label}</title>
-          </circle>
+          <circle
+            {@attach tip(
+              () => ({
+                heading: formatDay(days[p.i]),
+                ...(many
+                  ? { rows: [{ swatch: "block", color: s.color, label: s.full, value: `~${formatTokens(p.v)} per 1%` }] }
+                  : { text: `~${formatTokens(p.v)} tokens per 1%` }),
+              }),
+              { mark: true },
+            )}
+            data-series={s.key} class="dot" cx={x(p.i)} cy={y(p.v)} r="2.5" fill={s.color}
+          />
         {/each}
       {/each}
     </g>

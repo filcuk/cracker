@@ -15,9 +15,9 @@
     formatTokens,
     niceMax,
     shortAccount,
-    hoverOn,
-    type Hover,
+    seriesOn,
   } from "#lib/chart.ts";
+  import { tip, type Tip } from "#lib/tip.svelte.ts";
 
   interface Props {
     /** Totals, last 30 days, oldest first. */
@@ -25,9 +25,8 @@
     /** The same days per account (days without tokens left out). */
     perAccount: Charts["dailyAccounts"];
     accounts: { id: string; label: string }[];
-    onhover: Hover;
   }
-  let { days, perAccount, accounts, onhover }: Props = $props();
+  let { days, perAccount, accounts }: Props = $props();
 
   const BOTTOM = 14;
   const AVG_DAYS = 7;
@@ -79,7 +78,26 @@
   const avgPoints = $derived(
     avg.flatMap((v, i) => (v === null ? [] : [`${LEFT + (i + 0.5) * barW},${y(v)}`])).join(" "),
   );
-  const avgText = (i: number) => (avg[i] === null ? "" : ` · 7-day avg ${formatTokens(avg[i]!)}`);
+  /** A day's tooltip: each account (top of the stack first), total, average. */
+  function dayTip(i: number): Tip {
+    const total = formatTokens(days[i].tokens);
+    return {
+      heading: formatDay(days[i].day),
+      rows: [
+        ...(stacked
+          ? [
+              ...segments[i]
+                .map((g) => ({ swatch: "block" as const, color: g.s.color, label: g.s.label, value: formatTokens(g.v) }))
+                .reverse(),
+              { swatch: "none" as const, label: "Total tokens", value: total },
+            ]
+          : [{ swatch: "block" as const, color: "var(--ok)", label: "Tokens", value: total }]),
+        ...(avg[i] === null
+          ? []
+          : [{ swatch: "line" as const, color: "var(--text)", label: "7-day average", value: formatTokens(avg[i]!) }]),
+      ],
+    };
+  }
   const slot = $derived((CHART_W - LEFT) / Math.max(1, series.length));
 
   /** Account of the hovered segment or legend entry; the others dim. */
@@ -87,11 +105,8 @@
 </script>
 
 <svg
-  onpointerover={hoverOn(onhover, (id) => (hot = id))}
-  onpointerleave={() => {
-    onhover(null);
-    hot = null;
-  }}
+  onpointerover={seriesOn((id) => (hot = id))}
+  onpointerleave={() => (hot = null)}
   width={CHART_W}
   height={CHART_H}
   viewBox="0 0 {CHART_W} {CHART_H}"
@@ -103,7 +118,7 @@
       <g
         class={["legend-item", { dim: hot && hot !== s.id }]}
         data-series={s.id}
-        data-hover={s.label}
+        {@attach tip(() => (s.label === s.short ? null : { text: s.label }), { mark: true })}
         transform="translate({LEFT + i * slot} 6)"
       >
         <rect x="0" y="-3" width="7" height="7" rx="1.5" fill={s.color} />
@@ -116,10 +131,7 @@
     <text class="axis" x={LEFT - 4} y={y(tick)} text-anchor="end" dominant-baseline="middle">{formatTokens(tick)}</text>
   {/each}
   {#each days as d, i (d.day)}
-    {const label = $derived(`${formatDay(d.day)}: ${formatTokens(d.tokens)} tokens${avgText(i)}`)}
-    {const split = $derived(segments[i].map((g) => `${g.s.short} ${formatTokens(g.v)}`).join(", "))}
-    <g class="day" data-hover={label}>
-      <title>{label}{stacked && split ? ` (${split})` : ""}</title>
+    <g class="day" {@attach tip(() => dayTip(i), { mark: true })}>
       <rect class="hit" x={LEFT + i * barW} y={TOP} width={barW} height={plotH} />
       {#if stacked}
         {#each segments[i] as g (g.s.id)}
@@ -128,7 +140,6 @@
           <rect
             class={["seg", { dim: hot && hot !== g.s.id }]}
             data-series={g.s.id}
-            data-hover={`${formatDay(d.day)}: ${formatTokens(d.tokens)} tokens · ${g.s.short} ${formatTokens(g.v)}${avgText(i)}`}
             x={LEFT + i * barW + 0.75}
             y={top}
             width={Math.max(1, barW - 1.5)}
@@ -140,10 +151,10 @@
         {const top = $derived(Math.min(y(d.tokens), TOP + plotH - 1))}
         <rect class="bar" x={LEFT + i * barW + 0.75} y={top} width={Math.max(1, barW - 1.5)} height={TOP + plotH - top} rx="1" />
       {/if}
-      {#if (days.length - 1 - i) % 7 === 0}
-        <text class="axis" x={fitLabel(LEFT + (i + 0.5) * barW, formatDay(d.day))} y={CHART_H - 2} text-anchor="middle">{formatDay(d.day)}</text>
-      {/if}
     </g>
+    {#if (days.length - 1 - i) % 7 === 0}
+      <text class="axis" x={fitLabel(LEFT + (i + 0.5) * barW, formatDay(d.day))} y={CHART_H - 2} text-anchor="middle">{formatDay(d.day)}</text>
+    {/if}
   {/each}
   <!-- Above the bars; not a hover target. -->
   <polyline class="avg" points={avgPoints} fill="none" />

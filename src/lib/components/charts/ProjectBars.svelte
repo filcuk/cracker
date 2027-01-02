@@ -1,9 +1,10 @@
 <script lang="ts">
   // Chart 6: tokens per project (top 6), longest bar first.
   import type { Charts } from "#lib/api.ts";
-  import { CHART_H, CHART_W, ellipsize, formatTokens, textWidth, hoverOn, type Hover } from "#lib/chart.ts";
+  import { CHART_H, CHART_W, ellipsize, formatTokens, textWidth } from "#lib/chart.ts";
+  import { tip } from "#lib/tip.svelte.ts";
 
-  let { projects, onhover }: { projects: Charts["projects"]; onhover: Hover } = $props();
+  let { projects }: { projects: Charts["projects"] } = $props();
 
   const FONT_PX = 10;
   /** Widest name column; longer names are cut with "…". */
@@ -20,15 +21,14 @@
   const barW = $derived(CHART_W - barX - valueW);
 </script>
 
-<svg onpointerover={hoverOn(onhover)} onpointerleave={() => onhover(null)} width={CHART_W} height={CHART_H} viewBox="0 0 {CHART_W} {CHART_H}" role="img" aria-label="Tokens per project">
+<svg width={CHART_W} height={CHART_H} viewBox="0 0 {CHART_W} {CHART_H}" role="img" aria-label="Tokens per project">
   {#each projects as p, i (p.folder)}
     {const y = $derived(i * rowH)}
-    {const label = $derived(`${p.folder}: ${formatTokens(p.tokens)} tokens`)}
-    {const short = $derived(`${p.name}: ${formatTokens(p.tokens)} tokens`)}
-    <g data-hover={short}>
-      <title>{label}</title>
+    {const name = $derived(ellipsize(p.name, nameW, FONT_PX))}
+    <!-- The row shows the rest; the tooltip adds the full folder name. -->
+    <g {@attach tip(() => (p.folder === name ? null : { text: p.folder }), { mark: true })}>
       <rect class="hit" x="0" {y} width={CHART_W} height={rowH} />
-      <text class="name" x={nameW} y={y + rowH / 2} text-anchor="end" dominant-baseline="middle">{ellipsize(p.name, nameW, FONT_PX)}</text>
+      <text class="name" x={nameW} y={y + rowH / 2} text-anchor="end" dominant-baseline="middle">{name}</text>
       <rect class="track" x={barX} y={y + rowH / 2 - 4} width={barW} height="8" rx="2" />
       <rect class="bar" x={barX} y={y + rowH / 2 - 4} width={Math.max(2, (p.tokens / max) * barW)} height="8" rx="2" />
       <text class="value" x={CHART_W} y={y + rowH / 2} text-anchor="end" dominant-baseline="middle">{formatTokens(p.tokens)}</text>
