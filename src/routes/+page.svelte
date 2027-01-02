@@ -62,6 +62,8 @@
   import AccountCard from "#lib/components/AccountCard.svelte";
   import ChartsPanel from "#lib/components/ChartsPanel.svelte";
   import SessionRing from "#lib/components/SessionRing.svelte";
+  import Tooltip from "#lib/components/Tooltip.svelte";
+  import { tip } from "#lib/tip.svelte.ts";
   // Simplified logo (flat colours) for small sizes like the header.
   import logo from "../../assets/icon-small.svg";
 
@@ -221,12 +223,15 @@
     clearTimeout(endTimer);
     clearTimeout(finishTimer);
   });
-  let root: HTMLElement;
+  let root = $state<HTMLElement>()!;
   /** Transparent box around `main` that the window is sized to; taller than
-   *  `main` only while the auto-minimise menu needs the room. */
+   *  `main` only while a header menu or tooltip needs the room. */
   let frame: HTMLElement;
   /** Height the frame needs while a header menu is open (0: none open). */
   let menuRoom = $state(0);
+  /** The same for an open tooltip. */
+  let tipRoom = $state(0);
+  const room = $derived(Math.max(menuRoom, tipRoom));
 
   onMount(() => {
     getSnapshot().then((s) => (snapshot = s));
@@ -446,7 +451,7 @@
   };
 </script>
 
-<div class="frame" bind:this={frame} style:min-height={menuRoom ? `${menuRoom}px` : null}>
+<div class="frame" bind:this={frame} style:min-height={room ? `${room}px` : null}>
   <!-- Dragging is a mouse-only affordance; all actions are real buttons. -->
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <main
@@ -477,7 +482,7 @@
         <!-- Charts panel under the accounts (hidden while every account is collapsed). -->
         <button
           class={["icon", { active: showCharts }]}
-          title={showCharts ? "Hide charts" : "Show charts"}
+          {@attach tip(() => ({ text: showCharts ? "Hide charts" : "Show charts" }))}
           aria-label="Charts"
           aria-pressed={showCharts}
           onclick={() => setShowCharts(!showCharts)}
@@ -597,7 +602,9 @@
         </HoverMenu>
         <button
           class="icon"
-          title={update ? `Settings · Cracker v${update.version} is available` : "Settings"}
+          {@attach tip(() => ({
+            text: update ? `Settings · Cracker v${update.version} is available` : "Settings",
+          }))}
           aria-label={update ? `Settings (update to v${update.version} available)` : "Settings"}
           onclick={openSettings}
         >
@@ -647,6 +654,7 @@
       {/if}
     {/if}
   </main>
+  <Tooltip content={root} onroom={(px) => (tipRoom = px)} />
 </div>
 
 <style>

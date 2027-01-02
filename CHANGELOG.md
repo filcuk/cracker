@@ -6,6 +6,7 @@ Format: a `## [x.y.z] - YYYY-MM-DD` heading per release, then `- ` bullets in pl
 
 ## [Unreleased]
 
+- Tooltips in the widget have a new look: hovering a usage bar shows a legend of its colours and marks with their values, and highlights the bar it describes
 - The Week bar shows, as a light segment, how much of the week using up the current session would take (an estimate; needs Track usage)
 - Account warnings are shorter and always fit on one line; a login without a token just says Not authenticated
 - Figures only fade once they're over 30 minutes old, not as soon as a refresh fails or is rate limited, and the note says when they were updated (Rate limited · updated 3 minutes ago)

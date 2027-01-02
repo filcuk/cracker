@@ -176,12 +176,6 @@ export function weeklyReach(
   return { reachable: 100 - lost, lost, perSession: 100 * weekPerSession };
 }
 
-/** Tooltip line for `weeklyReach`. */
-export function describeReach(r: WeeklyReach | null): string {
-  if (!r) return "";
-  return `~${formatPercent(r.lost)} can't be used before reset (a full session ≈ ${formatPercent(r.perSession)} of the week; assumes 8h sleep a day)`;
-}
-
 /** Below this much added weekly %, the rest-of-session segment isn't shown. */
 const MIN_ADDED = 1;
 
@@ -211,12 +205,6 @@ export function sessionReach(
   const percent = Math.min(100, week.percent + session.cost);
   const added = percent - week.percent;
   return added < MIN_ADDED ? null : { percent, added };
-}
-
-/** Tooltip line for `sessionReach`. */
-export function describeSessionReach(r: SessionReach | null): string {
-  if (!r) return "";
-  return `Using all of this session takes the week to ~${formatPercent(r.percent)} (+${formatPercent(r.added)})`;
 }
 
 /** Tooltip line describing a projection. */
